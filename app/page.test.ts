@@ -38,7 +38,7 @@ describe('suggest a route preference note (#227)', () => {
         expect(page).toContain('setSuggestNote(data.note ?? null)');
         expect(page).toMatch(/\{suggestNote && \(/);
         // A floating card over the map, not a bar across the whole screen.
-        expect(page).toMatch(/\{suggestNote && \(\s+<div className="absolute top-20 left-1\/2[^"]*w-\[min\(28rem/);
+        expect(page).toMatch(/\{suggestNote && \(\s+<div className="absolute top-28 max-md:top-\[10\.5rem\] left-1\/2[^"]*w-\[min\(28rem/);
         expect(page).toContain('onClick={() => setSuggestNote(null)}');
     });
 });
@@ -171,5 +171,53 @@ describe('header and mode toolbar consistency (#249)', () => {
         expect(page).not.toContain('Routing Preferences');
         expect(page).toContain('<SwitchRow label="Avoid Gravel"');
         expect(page).toContain('New Road Preference: {routingOptions.riddenPenalty}x');
+    });
+});
+
+describe('phone layout (#251)', () => {
+    const bottomBar = page.slice(page.indexOf('{/* Mobile bottom action bar'), page.indexOf('{/* Routing Status Pill */}'));
+    const mobileMenu = page.slice(page.indexOf('{showMobileMenu && ('), page.indexOf('</header>'));
+
+    it('puts the bottom bar in the page flow so it never covers the route stats', () => {
+        expect(bottomBar).toContain('className="md:hidden order-last shrink-0 relative');
+        expect(bottomBar).not.toMatch(/md:hidden absolute/);
+    });
+
+    it('moves undo and redo from the phone menu to the bottom bar', () => {
+        expect(bottomBar).toContain('aria-label="Undo"');
+        expect(bottomBar).toContain('aria-label="Redo"');
+        expect(mobileMenu).not.toContain('handleUndo');
+    });
+
+    it('groups every phone export behind one Export menu', () => {
+        expect(bottomBar).toContain('aria-label="Export"');
+        expect(bottomBar).toContain('downloadGPX(); setShowMobileExport(false);');
+        expect(bottomBar).not.toContain('onClick={downloadGPX}');
+    });
+
+    it('puts Delete account last in the phone menu, below a divider', () => {
+        const deleteAt = mobileMenu.indexOf('Delete account');
+        expect(deleteAt).toBeGreaterThan(mobileMenu.indexOf('How To / About'));
+        expect(mobileMenu.slice(0, deleteAt)).toMatch(/border-t border-gray-200 mt-1"\s*>\s*$/);
+    });
+
+    it('stacks mode labels under their icons on a phone so all five buttons fit', () => {
+        expect(page.split('max-md:min-h-[44px] max-md:flex-col max-md:gap-0.5').length - 1).toBe(5);
+    });
+
+    it('keeps status pills below the mode toolbar and layer picker', () => {
+        expect(page).not.toContain('absolute top-6 left-1/2');
+        expect(page.split('absolute top-16 max-md:top-[7.5rem] left-1/2').length - 1).toBe(4);
+        expect(page).toContain('rounded-xl shadow-2xl border border-orange-100');
+    });
+
+    it('shows the mode hint at the bottom of the map on a phone, clear of the status pills', () => {
+        expect(page).toContain("max-md:top-auto ${elevationData ? 'max-md:bottom-[13rem]' : 'max-md:bottom-12'}");
+    });
+});
+
+describe('phone layer picker (#251)', () => {
+    it('drops below the mode toolbar on a phone instead of covering it', () => {
+        expect(fs.readFileSync('components/Map.tsx', 'utf8')).toContain('<div className="absolute top-3 left-3 max-md:top-[4.5rem] z-[1000]">');
     });
 });
