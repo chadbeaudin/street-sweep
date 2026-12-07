@@ -30,17 +30,35 @@ export function straightLineBufferFor(gapDeg: number): number {
     return Math.min(STRAIGHT_LINE_BUFFER_MAX_DEG, Math.max(STRAIGHT_LINE_BUFFER_MIN_DEG, gapDeg * STRAIGHT_LINE_BUFFER_FRACTION));
 }
 
+export const MAX_CELLS = 20_000;
+export const MAX_SPLIT_REGIONS = 256;
+
+export class FetchRegionTooLargeError extends Error {
+    constructor(message = 'Selected area is too large to rasterize') {
+        super(message);
+        this.name = 'FetchRegionTooLargeError';
+    }
+}
+
 const cellKey = (row: number, col: number) => `${row},${col}`;
 
 function addCell(cells: Set<string>, row: number, col: number) {
+    if (cells.size >= MAX_CELLS && !cells.has(cellKey(row, col))) {
+        throw new FetchRegionTooLargeError();
+    }
     cells.add(cellKey(row, col));
 }
 
 function markBbox(cells: Set<string>, bbox: BoundingBox, cellDeg: number) {
+    if (bbox.north < bbox.south || bbox.east < bbox.west) return;
     const rowStart = Math.floor(bbox.south / cellDeg);
     const rowEnd = Math.floor(bbox.north / cellDeg);
     const colStart = Math.floor(bbox.west / cellDeg);
     const colEnd = Math.floor(bbox.east / cellDeg);
+    const count = (rowEnd - rowStart + 1) * (colEnd - colStart + 1);
+    if (!Number.isFinite(count) || count > MAX_CELLS) {
+        throw new FetchRegionTooLargeError();
+    }
     for (let r = rowStart; r <= rowEnd; r++) {
         for (let c = colStart; c <= colEnd; c++) addCell(cells, r, c);
     }
@@ -64,6 +82,7 @@ function markPath(cells: Set<string>, path: [number, number][], bufferDeg: numbe
         const dLon = lon2 - lon1;
         const segLen = Math.hypot(dLat, dLon);
         const steps = Math.max(1, Math.ceil(segLen / step));
+        if (steps > MAX_CELLS) throw new FetchRegionTooLargeError();
         for (let s = 0; s <= steps; s++) {
             const t = s / steps;
             const lat = lat1 + dLat * t;
@@ -287,21 +306,27 @@ export function buildFetchRegions(input: FetchRegionInput): BoundingBox[] {
 export const MAX_REGION_SPAN_DEG = 0.4;
 
 export function splitOversizedRegions(regions: BoundingBox[], maxSpanDeg = MAX_REGION_SPAN_DEG): BoundingBox[] {
-    return regions.flatMap(region => {
+    const out: BoundingBox[] = [];
+    for (const region of regions) {
         const rows = Math.max(1, Math.ceil((region.north - region.south) / maxSpanDeg));
         const cols = Math.max(1, Math.ceil((region.east - region.west) / maxSpanDeg));
-        if (rows === 1 && cols === 1) return [region];
+        if (out.length + rows * cols > MAX_SPLIT_REGIONS) {
+            throw new FetchRegionTooLargeError();
+        }
+        if (rows === 1 && cols === 1) {
+            out.push(region);
+            continue;
+        }
         const latStep = (region.north - region.south) / rows;
         const lonStep = (region.east - region.west) / cols;
-        const pieces: BoundingBox[] = [];
         for (let r = 0; r < rows; r++) {
             for (let c = 0; c < cols; c++) {
-                pieces.push({
+                out.push({
                     south: region.south + latStep * r, north: region.south + latStep * (r + 1),
                     west: region.west + lonStep * c, east: region.west + lonStep * (c + 1),
                 });
             }
         }
-        return pieces;
-    });
+    }
+    return out;
 }

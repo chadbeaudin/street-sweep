@@ -52,4 +52,13 @@ describe('tokenCrypto', () => {
         const { encryptToken } = require('./tokenCrypto');
         expect(() => encryptToken('x')).toThrow('32 bytes');
     });
+
+    it('rejects a truncated GCM auth tag or wrong-length IV (#252)', () => {
+        const { encryptToken, decryptToken } = require('./tokenCrypto');
+        const parts = (encryptToken('secret') as string).split(':');
+        const shortTag = Buffer.from(parts[2], 'base64').subarray(0, 4).toString('base64');
+        expect(() => decryptToken([parts[0], parts[1], shortTag, parts[3]].join(':'))).toThrow('Failed to decrypt token');
+        const shortIv = Buffer.from(parts[1], 'base64').subarray(0, 8).toString('base64');
+        expect(() => decryptToken([parts[0], shortIv, parts[2], parts[3]].join(':'))).toThrow('Failed to decrypt token');
+    });
 });

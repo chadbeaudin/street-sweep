@@ -15,8 +15,7 @@ jest.mock('@/lib/riddenRoadsRefresh', () => ({
     riddenRoadsCacheKey: (athleteId: string, mode: string) => (mode === 'running' ? `${athleteId}__running` : athleteId),
     refreshRiddenRoadsInBackground: (...args: any[]) => mockRefreshInBackground(...args),
     getCachedRiddenTiles: (...args: any[]) => mockGetCachedRiddenTiles(...args),
-    tilesForBbox: () => ['1,2', '1,3'],
-    capTilesNearCenter: (...args: any[]) => mockCapTiles(...args),
+    cappedTilesForBbox: (...args: any[]) => mockCapTiles(...args),
     MAX_TILES: 400,
 }));
 
@@ -39,7 +38,7 @@ beforeEach(() => {
     jest.clearAllMocks();
     mockedResolveCreds.mockResolvedValue(SIGNED_IN);
     mockResolveAthleteId.mockResolvedValue('athlete-1');
-    mockCapTiles.mockImplementation((tiles: string[]) => ({ tiles, truncated: false }));
+    mockCapTiles.mockImplementation(() => ({ tiles: ['1,2', '1,3'], truncated: false }));
 });
 
 describe('POST /api/ridden-roads', () => {
@@ -101,9 +100,15 @@ describe('POST /api/ridden-roads', () => {
         mockCapTiles.mockReturnValue({ tiles: ['1,3'], truncated: true });
         mockGetCachedRiddenTiles.mockResolvedValue({ tiles: {}, refreshedAt: null, missing: ['1,3'] });
         await POST(makeRequest({ stravaCredentials: { refreshToken: 'tok' }, bbox }));
-        expect(mockCapTiles).toHaveBeenCalledWith(['1,2', '1,3'], bbox, 400);
+        expect(mockCapTiles).toHaveBeenCalledWith(bbox, 400);
         expect(mockGetCachedRiddenTiles).toHaveBeenCalledWith('athlete-1', ['1,3'], expect.any(Number));
         const [data] = mockJson.mock.calls[0];
         expect(data.truncated).toBe(true);
+    });
+
+    it('rejects an out-of-range or inverted bbox (#252)', async () => {
+        await POST(makeRequest({ bbox: { south: 10, north: 5, west: 0, east: 1 } }));
+        expect(mockJson.mock.calls[0][1]?.status).toBe(400);
+        expect(mockCapTiles).not.toHaveBeenCalled();
     });
 });

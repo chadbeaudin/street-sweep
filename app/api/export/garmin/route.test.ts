@@ -18,10 +18,12 @@ import { POST } from './route';
 import { GarminConnect } from 'garmin-connect';
 import { getServerSession } from 'next-auth';
 import { haversineM } from '@/lib/geometry';
+import { resetRateLimits } from '@/lib/rateLimit';
 
 const mockedSession = getServerSession as jest.Mock;
 
 beforeEach(() => {
+    resetRateLimits();
     (haversineM as jest.Mock).mockReturnValue(100);
     mockedSession.mockResolvedValue({ user: { id: 'user-1' } });
 });
@@ -107,6 +109,16 @@ describe('POST /api/export/garmin — security', () => {
         await POST(makeRequest({ route: [[-104.7, 39.02, 100]], email: 'a@b.com', password: 'my_secret' }));
         expect(JSON.stringify(spy.mock.calls)).not.toContain('my_secret');
         spy.mockRestore();
+    });
+
+    it('rate-limits repeated requests after 5 attempts (#252)', async () => {
+        mockedSession.mockResolvedValue(null);
+        for (let i = 0; i < 5; i++) {
+            await POST(makeRequest(body));
+            expect(mockJson.mock.lastCall?.[1]?.status).toBe(401);
+        }
+        await POST(makeRequest(body));
+        expect(mockJson.mock.lastCall?.[1]?.status).toBe(429);
     });
 });
 

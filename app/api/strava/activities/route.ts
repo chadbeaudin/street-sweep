@@ -1,4 +1,5 @@
 import { withApiMetrics } from '@/lib/metrics';
+import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
 import { errorResponse } from '@/lib/apiErrors';
 import { fetchCyclingRiddenRoads, forceSyncStravaActivities } from '@/lib/strava';
@@ -38,4 +39,4 @@ async function handlePOST(req: Request) {
     }
 }
 
-export const POST = withApiMetrics('POST', '/api/strava/activities', handlePOST);
+export const POST = withApiMetrics('POST', '/api/strava/activities', withRateLimit('stravaActivities', handlePOST));

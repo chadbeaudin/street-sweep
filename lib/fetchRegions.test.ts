@@ -1,4 +1,4 @@
-import { buildFetchRegions, bboxArea, CELL_DEG, CORRIDOR_BUFFER_DEG, splitOversizedRegions } from './fetchRegions';
+import { buildFetchRegions, bboxArea, CELL_DEG, CORRIDOR_BUFFER_DEG, splitOversizedRegions, FetchRegionTooLargeError } from './fetchRegions';
 import type { BoundingBox } from './types';
 
 function enclosingRect(regions: BoundingBox[]): BoundingBox {
@@ -235,5 +235,10 @@ describe('splitOversizedRegions', () => {
 
     it('cuts in both directions when a region is too tall and too wide', () => {
         expect(splitOversizedRegions([{ south: 47, north: 47.9, west: -118, east: -117.1 }])).toHaveLength(9);
+    });
+
+    it('throws FetchRegionTooLargeError on oversized rasterization inputs (#252)', () => {
+        expect(() => buildFetchRegions({ areaBboxes: [{ south: 0, north: 50, west: 0, east: 50 }] })).toThrow(FetchRegionTooLargeError);
+        expect(() => splitOversizedRegions([{ south: 0, north: 50, west: 0, east: 50 }])).toThrow(FetchRegionTooLargeError);
     });
 });
