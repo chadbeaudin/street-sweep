@@ -3,6 +3,15 @@ import { z } from 'zod';
 import { UserFacingError } from './apiErrors';
 
 const RWGPS_BASE = 'https://ridewithgps.com';
+const MAX_ROUTE_PAGES = 50;
+
+function assertRwgpsOrigin(rawUrl: string): string {
+    const resolved = new URL(rawUrl, RWGPS_BASE);
+    if (resolved.origin !== RWGPS_BASE) {
+        throw new Error(`Refusing to send RideWithGPS credentials to unexpected origin: ${resolved.origin}`);
+    }
+    return resolved.toString();
+}
 
 // An expired or revoked connection is something the user can fix, so it's shown;
 // anything else is logged by the route and replaced with a generic message (#196).
@@ -62,12 +71,14 @@ export async function listRoutes(accessToken: string): Promise<RwgpsRouteSummary
     const apiKey = requireApiKey();
     const routes: RwgpsRouteSummary[] = [];
     let url: string | null = `${RWGPS_BASE}/api/v1/routes.json?page=1&page_size=200`;
-    while (url) {
-        const res: Response = await fetch(url, { headers: authHeaders(apiKey, accessToken) });
+    let pages = 0;
+    while (url && pages < MAX_ROUTE_PAGES) {
+        const res: Response = await fetch(assertRwgpsOrigin(url), { headers: authHeaders(apiKey, accessToken) });
         if (!res.ok) throw failure('routes list', res);
         const data = await res.json();
         routes.push(...(data.routes ?? []).map(toRouteSummary));
         url = data.meta?.pagination?.next_page_url ?? null;
+        pages++;
     }
     return routes;
 }
@@ -184,10 +195,10 @@ export async function uploadRouteToRwgps(accessToken: string, gpxContent: string
     }
 
     const locationHeader = uploadRes.headers.get('Location');
-    const taskUrl = locationHeader || (await uploadRes.json())?.task?.url;
-    if (!taskUrl) throw new Error('RideWithGPS did not return a task URL to poll.');
+    const rawTaskUrl = locationHeader || (await uploadRes.json())?.task?.url;
+    if (!rawTaskUrl) throw new Error('RideWithGPS did not return a task URL to poll.');
 
-    const task = await pollTask(taskUrl, apiKey, accessToken);
+    const task = await pollTask(assertRwgpsOrigin(rawTaskUrl), apiKey, accessToken);
 
     if (task.errors?.length) {
         console.warn(`RideWithGPS could not import the route: ${task.errors[0]?.code || 'unknown error'}`);

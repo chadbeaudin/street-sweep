@@ -1,4 +1,5 @@
 import { withApiMetrics } from '@/lib/metrics';
+import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
 import { configuredBaseUrl } from '@/lib/baseUrl';
 
@@ -28,4 +29,4 @@ async function handleGET() {
     return response;
 }
 
-export const GET = withApiMetrics('GET', '/api/rwgps/auth', handleGET);
+export const GET = withApiMetrics('GET', '/api/rwgps/auth', withRateLimit('rwgps', handleGET));

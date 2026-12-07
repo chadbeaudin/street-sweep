@@ -4,7 +4,7 @@ jest.mock('next/server', () => ({ NextResponse: { redirect: mockRedirect, json: 
 
 import { GET } from './route';
 
-const get = () => GET();
+const get = () => GET(new Request('http://localhost/api/rwgps/auth'));
 
 const ORIGINAL_ENV = process.env;
 beforeEach(() => {

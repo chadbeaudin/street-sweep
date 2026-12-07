@@ -29,6 +29,7 @@ import {
     isRiddenRoadsJobActive,
     getCachedRiddenTiles,
     tilesForBbox,
+    cappedTilesForBbox,
     capTilesNearCenter,
     TILE,
     decryptJobCreds,
@@ -257,5 +258,14 @@ describe('capTilesNearCenter', () => {
         expect(tiles).toHaveLength(400);
         expect(tiles).toContain(`${Math.floor(center.lat / TILE)},${Math.floor(center.lng / TILE)}`);
         expect(tiles).not.toContain(all[0]);
+    });
+
+    it('caps a world-scale bbox in bounded time without enumerating millions of tiles (#252)', () => {
+        const world = { south: -90, north: 90, west: -180, east: 180 };
+        const { tiles, truncated } = cappedTilesForBbox(world, 400);
+        expect(truncated).toBe(true);
+        expect(tiles).toHaveLength(400);
+        expect(tiles).toContain('0,0');
+        expect(tilesForBbox(world).length).toBeLessThanOrEqual(4096);
     });
 });

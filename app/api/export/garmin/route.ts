@@ -1,4 +1,5 @@
 import { withApiMetrics } from '@/lib/metrics';
+import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { GarminConnect } from 'garmin-connect';
@@ -91,9 +92,9 @@ async function handlePOST(req: Request) {
     } catch (err: any) {
         // Only the message and status: the client library's error can carry the
         // request, including the login (#196, #16).
-        console.error('Garmin export error:', err.message, err.response?.status ?? '', err.response?.data ?? '');
+        console.error('Garmin export error:', err.message, err.response?.status ?? '');
         return NextResponse.json({ error: "Couldn't create the course in Garmin. Try again in a moment." }, { status: 500 });
     }
 }
 
-export const POST = withApiMetrics('POST', '/api/export/garmin', handlePOST);
+export const POST = withApiMetrics('POST', '/api/export/garmin', withRateLimit('exportGarmin', handlePOST));

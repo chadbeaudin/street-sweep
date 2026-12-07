@@ -2,16 +2,21 @@ import { z } from 'zod';
 import { LatLon, BBox, CoordTuple, Polyline, PolylineList, Route, parseBody } from './validation';
 
 describe('validation primitives', () => {
-    it('LatLon accepts finite lat/lon and rejects NaN/Infinity/missing fields', () => {
+    it('LatLon accepts finite lat/lon and rejects NaN/Infinity/missing/out-of-range fields', () => {
         expect(LatLon.safeParse({ lat: 40.1, lon: -105.2 }).success).toBe(true);
         expect(LatLon.safeParse({ lat: NaN, lon: -105.2 }).success).toBe(false);
         expect(LatLon.safeParse({ lat: Infinity, lon: -105.2 }).success).toBe(false);
+        expect(LatLon.safeParse({ lat: 91, lon: 0 }).success).toBe(false);
+        expect(LatLon.safeParse({ lat: 0, lon: -181 }).success).toBe(false);
         expect(LatLon.safeParse({ lat: 40.1 }).success).toBe(false);
     });
 
-    it('BBox requires all four finite sides', () => {
+    it('BBox requires all four finite in-range sides with north >= south and east >= west', () => {
         expect(BBox.safeParse({ north: 1, south: 0, east: 1, west: 0 }).success).toBe(true);
         expect(BBox.safeParse({ north: 1, south: 0, east: 1 }).success).toBe(false);
+        expect(BBox.safeParse({ north: 95, south: 0, east: 1, west: 0 }).success).toBe(false);
+        expect(BBox.safeParse({ north: 0, south: 1, east: 1, west: 0 }).success).toBe(false);
+        expect(BBox.safeParse({ north: 1, south: 0, east: 0, west: 1 }).success).toBe(false);
     });
 
     it('CoordTuple accepts 2 or 3 numbers, rejects 0/1/4', () => {

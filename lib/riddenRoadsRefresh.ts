@@ -30,22 +30,27 @@ export const TILE = RIDDEN_TILE; // ~2.2km tiles -- matched-road cache granulari
 
 export interface BBox { south: number; west: number; north: number; east: number }
 
-// Tiles a bbox (plus a small padding, matching dedupeRiddenRoads's own 50m
-// tolerance) overlaps at the RIDDEN_ROADS tile grid. Scoping a recompute to
-// only these tiles -- instead of a rider's entire ride history -- is the
-// whole point: a ride in Europe shouldn't cost memory/compute while routing
-// in Colorado. It's still shown on the map (raw, unmatched polylines are
-// cheap and sent separately), just never snapped to OSM roads outside where
-// someone's actually looking.
-export function tilesForBbox(bbox: BBox, paddingMeters = 50): string[] {
+const MAX_TILES_ENUM = 4_096;
+
+function tileBoundsForBbox(bbox: BBox, paddingMeters = 50) {
     const M_PER_DEG_LAT = 111320;
     const padLat = paddingMeters / M_PER_DEG_LAT;
     const cosLat = Math.cos(((bbox.north + bbox.south) / 2) * Math.PI / 180);
     const padLon = paddingMeters / (M_PER_DEG_LAT * Math.max(cosLat, 0.01));
-    const minTy = Math.floor((bbox.south - padLat) / TILE);
-    const maxTy = Math.floor((bbox.north + padLat) / TILE);
-    const minTx = Math.floor((bbox.west - padLon) / TILE);
-    const maxTx = Math.floor((bbox.east + padLon) / TILE);
+    return {
+        minTy: Math.floor((bbox.south - padLat) / TILE),
+        maxTy: Math.floor((bbox.north + padLat) / TILE),
+        minTx: Math.floor((bbox.west - padLon) / TILE),
+        maxTx: Math.floor((bbox.east + padLon) / TILE),
+    };
+}
+
+export function tilesForBbox(bbox: BBox, paddingMeters = 50): string[] {
+    const { minTy, maxTy, minTx, maxTx } = tileBoundsForBbox(bbox, paddingMeters);
+    const total = (maxTy - minTy + 1) * (maxTx - minTx + 1);
+    if (total > MAX_TILES_ENUM) {
+        return cappedTilesForBbox(bbox, MAX_TILES_ENUM, paddingMeters).tiles;
+    }
     const tiles: string[] = [];
     for (let ty = minTy; ty <= maxTy; ty++) {
         for (let tx = minTx; tx <= maxTx; tx++) tiles.push(`${ty},${tx}`);
@@ -53,9 +58,37 @@ export function tilesForBbox(bbox: BBox, paddingMeters = 50): string[] {
     return tiles;
 }
 
-// Orders tiles nearest the bbox's center first and keeps at most `max`, so
-// the worker matches where the user is looking before the edges, and a
-// zoomed-out view isn't capped to whichever edge the grid enumerates first.
+export function cappedTilesForBbox(bbox: BBox, max: number, paddingMeters = 50): { tiles: string[]; truncated: boolean } {
+    const { minTy, maxTy, minTx, maxTx } = tileBoundsForBbox(bbox, paddingMeters);
+    const total = Math.max(0, maxTy - minTy + 1) * Math.max(0, maxTx - minTx + 1);
+    const cy = (bbox.south + bbox.north) / 2 / TILE;
+    const cx = (bbox.west + bbox.east) / 2 / TILE;
+
+    // Narrow huge bboxes to a square window around the center before enumerating
+    // so world-scale inputs stay O(max) instead of allocating millions of tiles.
+    let y0 = minTy, y1 = maxTy, x0 = minTx, x1 = maxTx;
+    if (total > max * 4) {
+        const radius = Math.ceil(Math.sqrt(max)) + 2;
+        y0 = Math.max(minTy, Math.floor(cy) - radius);
+        y1 = Math.min(maxTy, Math.floor(cy) + radius);
+        x0 = Math.max(minTx, Math.floor(cx) - radius);
+        x1 = Math.min(maxTx, Math.floor(cx) + radius);
+    }
+
+    const candidates: string[] = [];
+    for (let ty = y0; ty <= y1; ty++) {
+        for (let tx = x0; tx <= x1; tx++) candidates.push(`${ty},${tx}`);
+    }
+    const dist = (tile: string) => {
+        const [ty, tx] = tile.split(',').map(Number);
+        return (ty + 0.5 - cy) ** 2 + (tx + 0.5 - cx) ** 2;
+    };
+    return {
+        tiles: candidates.sort((a, b) => dist(a) - dist(b)).slice(0, max),
+        truncated: total > max,
+    };
+}
+
 export function capTilesNearCenter(tiles: string[], bbox: BBox, max: number): { tiles: string[]; truncated: boolean } {
     const cy = (bbox.south + bbox.north) / 2 / TILE;
     const cx = (bbox.west + bbox.east) / 2 / TILE;
