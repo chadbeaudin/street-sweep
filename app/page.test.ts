@@ -214,6 +214,11 @@ describe('phone layout (#251)', () => {
     it('shows the mode hint at the bottom of the map on a phone, clear of the status pills', () => {
         expect(page).toContain("max-md:top-auto ${elevationData ? 'max-md:bottom-[13rem]' : 'max-md:bottom-12'}");
     });
+
+    it('includes Suggest a Route in the phone menu', () => {
+        expect(mobileMenu).toContain('Suggest a Route');
+        expect(mobileMenu).toContain('setPickingSuggestStart(true)');
+    });
 });
 
 describe('phone layer picker (#251)', () => {
