@@ -181,36 +181,60 @@ export function summarizeFailures(dayRows: CounterRow[], monthRows: CounterRow[]
 
 export async function getAdminStats(now = Date.now()) {
     const since = (ms: number) => new Date(now - ms);
+    const dayAgo = since(DAY_MS);
+    const weekAgo = since(7 * DAY_MS);
+    const monthAgo = since(30 * DAY_MS);
     const [
-        totalUsers, stravaLinked, creditOn, withHistory,
-        newDay, newWeek, newMonth, activeDay, activeWeek, activeMonth,
+        userAggRows, stravaLinked, withHistory,
         exportedTotal, exportedMonth,
         riddenJobs, syncPending, syncRetrying, oldestSync,
         dayRows, monthRows,
     ] = await Promise.all([
-        prisma.user.count(),
+        prisma.$queryRaw<[{
+            total: bigint;
+            credit_on: bigint;
+            new_day: bigint;
+            new_week: bigint;
+            new_month: bigint;
+            active_day: bigint;
+            active_week: bigint;
+            active_month: bigint;
+        }]>`
+            SELECT
+                COUNT(*) AS total,
+                COUNT(*) FILTER (WHERE "creditRoutesOnStrava" = true) AS credit_on,
+                COUNT(*) FILTER (WHERE "createdAt" >= ${dayAgo}) AS new_day,
+                COUNT(*) FILTER (WHERE "createdAt" >= ${weekAgo}) AS new_week,
+                COUNT(*) FILTER (WHERE "createdAt" >= ${monthAgo}) AS new_month,
+                COUNT(*) FILTER (WHERE "lastSeenAt" >= ${dayAgo}) AS active_day,
+                COUNT(*) FILTER (WHERE "lastSeenAt" >= ${weekAgo}) AS active_week,
+                COUNT(*) FILTER (WHERE "lastSeenAt" >= ${monthAgo}) AS active_month
+            FROM users
+        `,
         prisma.account.count({ where: { provider: 'strava', refresh_token: { not: null } } }),
-        prisma.user.count({ where: { creditRoutesOnStrava: true } }),
         prisma.stravaActivityCache.count(),
-        prisma.user.count({ where: { createdAt: { gte: since(DAY_MS) } } }),
-        prisma.user.count({ where: { createdAt: { gte: since(7 * DAY_MS) } } }),
-        prisma.user.count({ where: { createdAt: { gte: since(30 * DAY_MS) } } }),
-        prisma.user.count({ where: { lastSeenAt: { gte: since(DAY_MS) } } }),
-        prisma.user.count({ where: { lastSeenAt: { gte: since(7 * DAY_MS) } } }),
-        prisma.user.count({ where: { lastSeenAt: { gte: since(30 * DAY_MS) } } }),
         prisma.exportedRoute.count(),
-        prisma.exportedRoute.count({ where: { createdAt: { gte: since(30 * DAY_MS) } } }),
+        prisma.exportedRoute.count({ where: { createdAt: { gte: monthAgo } } }),
         prisma.riddenRoadsJob.groupBy({ by: ['status'], _count: { _all: true } }),
         prisma.stravaSyncEvent.count(),
         prisma.stravaSyncEvent.count({ where: { attempts: { gt: 0 } } }),
         prisma.stravaSyncEvent.findFirst({ orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
-        prisma.metricCounter.groupBy({ by: ['name'], where: { bucket: { gte: since(DAY_MS) } }, _sum: { count: true, sum: true } }),
+        prisma.metricCounter.groupBy({ by: ['name'], where: { bucket: { gte: dayAgo } }, _sum: { count: true, sum: true } }),
         prisma.metricCounter.groupBy({
             by: ['name'],
-            where: { bucket: { gte: since(30 * DAY_MS) }, OR: [...MONTHLY_PREFIXES.map(p => ({ name: { startsWith: p } })), { name: { in: LOST_WORK } }] },
+            where: { bucket: { gte: monthAgo }, OR: [...MONTHLY_PREFIXES.map(p => ({ name: { startsWith: p } })), { name: { in: LOST_WORK } }] },
             _sum: { count: true, sum: true },
         }),
     ]);
+    const u = userAggRows[0];
+    const totalUsers = Number(u?.total ?? 0);
+    const creditOn = Number(u?.credit_on ?? 0);
+    const newDay = Number(u?.new_day ?? 0);
+    const newWeek = Number(u?.new_week ?? 0);
+    const newMonth = Number(u?.new_month ?? 0);
+    const activeDay = Number(u?.active_day ?? 0);
+    const activeWeek = Number(u?.active_week ?? 0);
+    const activeMonth = Number(u?.active_month ?? 0);
     const counterRows = (rows: typeof dayRows) => rows.map(r => ({ name: r.name, count: r._sum.count ?? 0, sum: r._sum.sum ?? 0 }));
     const day = counterRows(dayRows);
     const month = counterRows(monthRows);

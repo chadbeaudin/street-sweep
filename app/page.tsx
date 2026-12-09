@@ -2,7 +2,6 @@
 
 import { DEFAULT_AVOID_STRENGTH, DEFAULT_PREFER_STRENGTH } from '@/lib/markedRoadStrength';
 import { joinContiguousSegments } from '@/lib/joinContiguousSegments';
-import { ErrorDialog } from '@/components/ErrorDialog';
 import dynamic from 'next/dynamic';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useSession, signIn, signOut } from 'next-auth/react';
@@ -14,20 +13,22 @@ import { preloadAfter } from '@/lib/deferredPreload';
 import { useDelayedFlag } from '@/lib/useDelayedFlag';
 import { ROAD_ENCODING, decodeRoads } from '@/lib/roadEncoding';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { GarminSettingsDialog } from '@/components/GarminSettingsDialog';
-import { RwgpsSettingsDialog } from '@/components/RwgpsSettingsDialog';
-import { RouteNameDialog } from '@/components/RouteNameDialog';
-import { RwgpsSuccessDialog } from '@/components/RwgpsSuccessDialog';
 import { RwgpsHeaderButton } from '@/components/RwgpsHeaderButton';
-import { HowToDialog } from '@/components/HowToDialog';
-import { ExportTipsDialog } from '@/components/ExportTipsDialog';
 import { SwitchRow } from '@/components/SwitchRow';
-import { RwgpsLibraryDialog } from '@/components/RwgpsLibraryDialog';
-import { RwgpsSaveConfirmDialog } from '@/components/RwgpsSaveConfirmDialog';
-import { DeleteAccountDialog } from '@/components/DeleteAccountDialog';
-import { DetourToleranceDialog } from '@/components/DetourToleranceDialog';
 import { StravaCreditToggle } from '@/components/StravaCreditToggle';
 import { MaintenanceNotice } from '@/components/MaintenanceNotice';
+
+const ErrorDialog = dynamic(() => import('@/components/ErrorDialog').then(m => m.ErrorDialog), { ssr: false });
+const GarminSettingsDialog = dynamic(() => import('@/components/GarminSettingsDialog').then(m => m.GarminSettingsDialog), { ssr: false });
+const RwgpsSettingsDialog = dynamic(() => import('@/components/RwgpsSettingsDialog').then(m => m.RwgpsSettingsDialog), { ssr: false });
+const RouteNameDialog = dynamic(() => import('@/components/RouteNameDialog').then(m => m.RouteNameDialog), { ssr: false });
+const RwgpsSuccessDialog = dynamic(() => import('@/components/RwgpsSuccessDialog').then(m => m.RwgpsSuccessDialog), { ssr: false });
+const HowToDialog = dynamic(() => import('@/components/HowToDialog').then(m => m.HowToDialog), { ssr: false });
+const ExportTipsDialog = dynamic(() => import('@/components/ExportTipsDialog').then(m => m.ExportTipsDialog), { ssr: false });
+const RwgpsLibraryDialog = dynamic(() => import('@/components/RwgpsLibraryDialog').then(m => m.RwgpsLibraryDialog), { ssr: false });
+const RwgpsSaveConfirmDialog = dynamic(() => import('@/components/RwgpsSaveConfirmDialog').then(m => m.RwgpsSaveConfirmDialog), { ssr: false });
+const DeleteAccountDialog = dynamic(() => import('@/components/DeleteAccountDialog').then(m => m.DeleteAccountDialog), { ssr: false });
+const DetourToleranceDialog = dynamic(() => import('@/components/DetourToleranceDialog').then(m => m.DetourToleranceDialog), { ssr: false });
 import { useUnits } from '@/components/UnitsContext';
 import { elevationFromFeet, elevationUnit } from '@/lib/units';
 import { homeToPrepend, isCoordinateLabel } from '@/lib/startFromHome';
@@ -50,7 +51,7 @@ const ElevationProfile = dynamic(() => loadElevationProfile().then(m => m.Elevat
 const CHART_PRELOAD_DELAY_MS = 5000;
 const RIDDEN_MATCHING_NOTICE_DELAY_MS = 3000;
 
-import pkg from '@/package.json';
+const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? '';
 import { haversineM, toSemicircles } from '@/lib/geometry';
 import { shareOrDownloadGpx } from '@/lib/gpxShare';
 import { buildGpxCourse } from '@/lib/gpx';
@@ -472,26 +473,25 @@ export default function Home() {
 
     const syncedAthleteIdRef = useRef<string | null>(null);
     useEffect(() => {
-        const athleteId = (session?.user as any)?.athleteId as string | undefined;
+        const user = session?.user as { athleteId?: string; stravaConnected?: boolean } | undefined;
+        const athleteId = user?.athleteId;
         if (athleteId) {
             if (syncedAthleteIdRef.current === athleteId) return;
             syncedAthleteIdRef.current = athleteId;
+            if (typeof user?.stravaConnected === 'boolean') {
+                if (user.stravaConnected) setStravaCredentials({ sessionLinked: true });
+                return;
+            }
             (async () => {
                 try {
                     const res = await fetch('/api/auth/strava-credentials');
                     if (!res.ok) return;
                     const { connected } = await res.json();
                     if (!connected) return;
-                    // No refreshToken here by design -- the server resolves it from
-                    // the session itself (lib/serverStravaCredentials.ts) when this
-                    // sentinel-carrying request reaches /api/strava/activities or
-                    // /api/ridden-roads.
                     setStravaCredentials({ sessionLinked: true });
                 } catch { /* ignore -- falls back to whatever stravaCredentials already had */ }
             })();
         } else if (syncedAthleteIdRef.current) {
-            // Was session-connected, now signed out -- disconnect Strava too,
-            // since for these users the account *is* the Strava connection.
             syncedAthleteIdRef.current = null;
             setStravaCredentials({});
         }
@@ -1866,7 +1866,7 @@ export default function Home() {
             <header className="relative bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between shadow-sm shrink-0 z-[1050]">
                 {/* A full reload is intended: it resets the map. <Link> to the current page would do nothing. */}
                 {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-                <a href="/" title={`v${pkg.version}`} className="flex items-center gap-2 hover:opacity-80 transition-opacity cursor-pointer group">
+                <a href="/" title={`v${APP_VERSION}`} className="flex items-center gap-2 hover:opacity-80 transition-opacity cursor-pointer group">
                     <div className="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center group-hover:bg-indigo-700 transition-colors">
                         <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A2 2 0 013 15.414V5.586a2 2 0 012.316-1.97l5.447 1.258a2 2 0 001.374 0l5.447-1.258A2 2 0 0121 5.586v9.828a2 2 0 01-1.236 1.861L15 20l-6-2.586L9 20z" />

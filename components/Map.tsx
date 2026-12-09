@@ -31,6 +31,39 @@ const PREFERRED_COLOR = '#16A34A';
 // Cached per (color, pending) combo instead of rebuilt on every render — a fresh
 // L.divIcon each render makes react-leaflet call marker.setIcon() on every update,
 // which can collide with Leaflet's own drag-cleanup (finishDrag) and throw.
+const HOME_MARKER_ICON = L.divIcon({
+    className: '',
+    html: '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:22px;line-height:22px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.4))">🏠</div>',
+    iconSize: [36, 36],
+    iconAnchor: [18, 18],
+});
+
+const AVOID_DRAFT_ICON = L.divIcon({
+    className: '',
+    html: '<div style="width:12px;height:12px;background:#F97316;border:2px solid white;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,0.4)"></div>',
+    iconSize: [12, 12],
+    iconAnchor: [6, 6],
+});
+
+const chevronIconCache = new globalThis.Map<number, L.DivIcon>();
+function getChevronIcon(angle: number): L.DivIcon {
+    const rounded = ((Math.round(angle) % 360) + 360) % 360;
+    let icon = chevronIconCache.get(rounded);
+    if (!icon) {
+        icon = L.divIcon({
+            className: '',
+            html: `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22" style="transform:rotate(${rounded}deg);display:block;filter:drop-shadow(0 0 1px rgba(0,0,0,.5));">
+                                <polyline points="5,19 11,5 17,19" stroke="white" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                                <polyline points="5,19 11,5 17,19" stroke="black" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                            </svg>`,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11],
+        });
+        chevronIconCache.set(rounded, icon);
+    }
+    return icon;
+}
+
 const pointMarkerIconCache = new globalThis.Map<string, L.DivIcon>();
 const START_FINISH_FILL = 'linear-gradient(90deg, #10B981 50%, #EF4444 50%)';
 
@@ -887,18 +920,7 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
                 {startPoint && (
                     <Marker
                         position={[startPoint.lat, startPoint.lon]}
-                        icon={L.divIcon({
-                            className: '',
-                            // Hit area (36px) is padded well past the visible glyph (22px) — at
-                            // low zoom a click near the icon could otherwise land a block away
-                            // from the actual saved coordinate. Anchored dead-center so the
-                            // clickable box and the visible emoji line up exactly (the old
-                            // combination of iconAnchor + an extra CSS translate offset caused
-                            // the two to diverge).
-                            html: '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:22px;line-height:22px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.4))">🏠</div>',
-                            iconSize: [36, 36],
-                            iconAnchor: [18, 18],
-                        })}
+                        icon={HOME_MARKER_ICON}
                         title={startPoint.label}
                         zIndexOffset={600}
                         eventHandlers={{
@@ -1106,34 +1128,25 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
                         key={`avoided-draft-point-${idx}`}
                         position={[p.lat, p.lon]}
                         interactive={false}
-                        icon={L.divIcon({
-                            className: '',
-                            html: '<div style="width:12px;height:12px;background:#F97316;border:2px solid white;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,0.4)"></div>',
-                            iconSize: [12, 12],
-                            iconAnchor: [6, 6],
-                        })}
+                        icon={AVOID_DRAFT_ICON}
                     />
                 ))}
 
-                {pendingRawRoads.map((road, idx) => (
+                {pendingRawRoads.length > 0 && (
                     <Polyline
-                        key={`strava-pending-${idx}`}
-                        positions={road}
+                        positions={pendingRawRoads}
                         pathOptions={riddenPathOptions.pending}
                         interactive={false}
                     />
-                ))}
+                )}
 
-                {/* Strava roads - snapped to OSM geometry */}
-                {/* Activities snapped to road network, so overlapping rides follow exact same path */}
-                {visibleStravaRoads.map((road, idx) => (
+                {visibleStravaRoads.length > 0 && (
                     <Polyline
-                        key={`strava-${idx}`}
-                        positions={road as [number, number][]}
+                        positions={visibleStravaRoads as [number, number][][]}
                         pathOptions={riddenPathOptions.matched}
                         interactive={false}
                     />
-                ))}
+                )}
 
                 {/* The imported route before optimizing, for before/after comparison (#35) */}
                 {/* Own pane so ridden-road layers repainting on pan/zoom can't bury it. */}
@@ -1181,15 +1194,7 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
                         key={`chevron-${idx}`}
                         position={[m.lat, m.lon]}
                         interactive={false}
-                        icon={L.divIcon({
-                            className: '',
-                            html: `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22" style="transform:rotate(${m.angle}deg);display:block;filter:drop-shadow(0 0 1px rgba(0,0,0,.5));">
-                                <polyline points="5,19 11,5 17,19" stroke="white" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-                                <polyline points="5,19 11,5 17,19" stroke="black" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-                            </svg>`,
-                            iconSize: [22, 22],
-                            iconAnchor: [11, 11],
-                        })}
+                        icon={getChevronIcon(m.angle)}
                     />
                 ))}
 
@@ -1456,4 +1461,4 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
     );
 };
 
-export default Map;
+export default React.memo(Map);
