@@ -73,14 +73,14 @@ export async function recordExportedRoute(userId: string, route: LatLon[]): Prom
 }
 
 async function activityTrack(activity: StravaActivity): Promise<LatLon[]> {
-    const id = activity.id.toString();
+    const id = String(activity.id);
     const stream = await prisma.stravaActivityStream.findUnique({ where: { activityId: id } });
     if (stream?.polyline) return polyline.decode(stream.polyline) as LatLon[];
     const detail = await prisma.stravaActivityDetail.findUnique({ where: { activityId: id } });
     return polyline.decode(detail?.polyline || activity.map.summary_polyline) as LatLon[];
 }
 
-async function addCreditToActivity(accessToken: string, activityId: number): Promise<boolean> {
+async function addCreditToActivity(accessToken: string, activityId: string): Promise<boolean> {
     const url = `https://www.strava.com/api/v3/activities/${activityId}`;
     const headers = { Authorization: `Bearer ${accessToken}` };
     const res = await stravaFetch(url, { headers });
@@ -128,7 +128,7 @@ export async function creditMatchingActivities(userId: string): Promise<number> 
         const routeLine = polyline.decode(route.polyline) as LatLon[];
         const exportedAt = route.createdAt.getTime();
         const candidates = activities
-            .filter(a => !credited.has(a.id.toString()))
+            .filter(a => !credited.has(String(a.id)))
             .filter(a => {
                 const start = Date.parse(a.start_date);
                 return start >= exportedAt && start - exportedAt <= MATCH_WINDOW_MS;
@@ -136,11 +136,12 @@ export async function creditMatchingActivities(userId: string): Promise<number> 
             .sort((a, b) => Date.parse(a.start_date) - Date.parse(b.start_date));
 
         for (const activity of candidates) {
+            const activityId = String(activity.id);
             if (routeCoverage(routeLine, await activityTrack(activity)) < MIN_COVERAGE) continue;
             const token = (accessToken ??= await getStravaAccessToken({ refreshToken }));
-            if (!(await addCreditToActivity(token, activity.id))) continue;
-            await prisma.exportedRoute.update({ where: { id: route.id }, data: { creditedActivityId: activity.id.toString() } });
-            credited.add(activity.id.toString());
+            if (!(await addCreditToActivity(token, activityId))) continue;
+            await prisma.exportedRoute.update({ where: { id: route.id }, data: { creditedActivityId: activityId } });
+            credited.add(activityId);
             count++;
             break;
         }

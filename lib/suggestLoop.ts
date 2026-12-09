@@ -102,8 +102,8 @@ export async function measureGainM(path: [number, number][], elevationsFor: (lon
 }
 
 // A ride's track never changes, and the same usual ride is the target of every suggestion nearby.
-const rideGainCache = new Map<number, number>();
-export async function cachedRideGainM(rideId: number, path: [number, number][], elevationsFor: (lonLats: [number, number][]) => Promise<number[]>): Promise<number> {
+const rideGainCache = new Map<string, number>();
+export async function cachedRideGainM(rideId: string, path: [number, number][], elevationsFor: (lonLats: [number, number][]) => Promise<number[]>): Promise<number> {
     const cached = rideGainCache.get(rideId);
     if (cached !== undefined) return cached;
     const gainM = await measureGainM(path, elevationsFor);

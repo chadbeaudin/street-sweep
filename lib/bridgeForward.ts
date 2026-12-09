@@ -34,8 +34,8 @@ export async function forwardToBridge(athleteId: string, accessToken: string, ev
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Bridge-Secret': secret },
                 body: JSON.stringify({
-                    id: a.id,
-                    athlete_id: Number(athleteId),
+                    id: typeof a.id_str === 'string' && a.id_str.length > 0 ? a.id_str : activityId,
+                    athlete_id: athleteId,
                     aspect_type: 'create',
                     start_date: a.start_date,
                     device_name: a.device_name ?? null,

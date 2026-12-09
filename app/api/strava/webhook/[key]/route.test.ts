@@ -94,6 +94,16 @@ describe('POST /api/strava/webhook', () => {
         expect(lastResponse()[1]?.status).toBe(403);
         expect(enqueueAthleteSync).not.toHaveBeenCalled();
     });
+
+    it('preserves 64-bit object_id and owner_id above Number.MAX_SAFE_INTEGER from raw JSON (#244)', async () => {
+        const bigActivityId = '9007199254740993';
+        const bigAthleteId = '9007199254740995';
+        (prisma.stravaActivityCache.findUnique as jest.Mock).mockResolvedValue({ athleteId: bigAthleteId });
+        const rawJson = `{"object_type":"activity","object_id":${bigActivityId},"aspect_type":"create","owner_id":${bigAthleteId},"subscription_id":120,"event_time":1,"updates":{}}`;
+        await POST(new Request('http://localhost/api/strava/webhook/s3cret', { method: 'POST', body: rawJson }), ctx('s3cret'));
+        expect(prisma.stravaActivityCache.findUnique).toHaveBeenCalledWith({ where: { athleteId: bigAthleteId }, select: { athleteId: true } });
+        expect(enqueueAthleteSync).toHaveBeenLastCalledWith(bigAthleteId, 'create', { activityId: bigActivityId });
+    });
 });
 
 describe('POST /api/strava/webhook metrics (#117)', () => {

@@ -11,7 +11,7 @@ import { UserFacingError } from '@/lib/apiErrors';
 const creds = { refreshToken: 'r' };
 const post = (body: unknown) => POST(new Request('http://localhost/api/stats/year', { method: 'POST', body: JSON.stringify(body) }));
 const lastResponse = () => mockJson.mock.calls[mockJson.mock.calls.length - 1];
-const mtbRide = { id: 1, name: 'Ride', start_date: '2025-06-01T10:00:00Z', distance: 1609.344, total_elevation_gain: 0, type: 'Ride', gear_id: 'b1' };
+const mtbRide = { id: '1', name: 'Ride', start_date: '2025-06-01T10:00:00Z', distance: 1609.344, total_elevation_gain: 0, type: 'Ride', gear_id: 'b1' };
 
 beforeEach(() => {
     (resolveRequestStravaCredentials as jest.Mock).mockResolvedValue(creds);
@@ -37,14 +37,14 @@ describe('POST /api/stats/year', () => {
         await post({ year: 2025 });
         expect(fetchActivitiesForYear).toHaveBeenCalledWith(creds, 'cycling', 2025);
         expect(fetchGearFrameTypes).toHaveBeenCalledWith(creds, ['b1']);
-        expect(lastResponse()[0].rides[0]).toMatchObject({ id: 1, mountainBike: true });
+        expect(lastResponse()[0].rides[0]).toMatchObject({ id: '1', mountainBike: true });
     });
 
     it('still returns the year when the gear lookup fails (#165)', async () => {
         (fetchGearFrameTypes as jest.Mock).mockRejectedValue(new Error('Failed to refresh Strava token: 429'));
         await post({ year: 2025 });
         expect(lastResponse()[1]).toBeUndefined();
-        expect(lastResponse()[0].rides[0]).toMatchObject({ id: 1, mountainBike: false });
+        expect(lastResponse()[0].rides[0]).toMatchObject({ id: '1', mountainBike: false });
     });
 
     it('skips gear lookups for a running year', async () => {
