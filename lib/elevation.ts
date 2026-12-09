@@ -1,8 +1,10 @@
 // Elevation profile math, shared by the browser (app/page.tsx) and the server.
 // Fetching elevations from providers lives in lib/elevationFetch.ts so this
 // file stays free of server-only imports.
-import distance from '@turf/distance';
-import { point } from '@turf/helpers';
+import { haversineM } from './geometry';
+
+const METERS_PER_MILE = 1609.344;
+const distMiles = (a: [number, number], b: [number, number]) => haversineM(a[1], a[0], b[1], b[0]) / METERS_PER_MILE;
 
 export interface ElevationPoint {
     distance: number;
@@ -61,10 +63,7 @@ export function calculateElevationProfile(coords: [number, number][], elevations
     let totalDistance = 0;
     return coords.map((c, i) => {
         if (i > 0) {
-            const p1 = point(coords[i - 1]);
-            const p2 = point(coords[i]);
-            const dist = distance(p1, p2, { units: 'miles' });
-            totalDistance += dist;
+            totalDistance += distMiles(coords[i - 1], coords[i]);
         }
         return {
             distance: parseFloat(totalDistance.toFixed(2)),
@@ -109,7 +108,7 @@ export function densifyElevationProfile(
     const segLengths: number[] = [0];
     let totalLength = 0;
     for (let i = 1; i < strided.length; i++) {
-        const d = distance(point(strided[i - 1]), point(strided[i]), { units: 'miles' });
+        const d = distMiles(strided[i - 1], strided[i]);
         segLengths.push(d);
         totalLength += d;
     }

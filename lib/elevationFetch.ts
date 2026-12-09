@@ -1,8 +1,11 @@
 // Server-only: fetching elevations from the providers. The profile math is in
 // lib/elevation.ts, which the browser also imports.
-import distance from '@turf/distance';
-import { point } from '@turf/helpers';
+import { haversineM } from './geometry';
 import { recordExternalBreaker, recordExternalCall } from './metrics';
+
+const METERS_PER_MILE = 1609.344;
+const FETCH_TIMEOUT_MS = 15_000;
+const BREAKER_COOLDOWN_MS = 60_000;
 
 const ts = () => `[${new Date().toTimeString().slice(0, 8)}]`;
 
@@ -25,7 +28,7 @@ const OpenMeteoProvider: ElevationProvider = {
     batchSize: 500, // Open-Meteo supports up to 5000 per request
     async fetch(lats, lons) {
         const url = `https://api.open-meteo.com/v1/elevation?latitude=${lats.join(',')}&longitude=${lons.join(',')}`;
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (!data.elevation) throw new Error('Malformed response');
@@ -45,7 +48,7 @@ const SelfHostedOpenTopoProvider: ElevationProvider = {
     async fetch(lats, lons) {
         const locations = lats.map((lat, i) => `${lat},${lons[i]}`).join('|');
         const url = `${OPEN_TOPO_URL}/v1/copernicus90?locations=${locations}`;
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (!data.results) throw new Error('Malformed response');
@@ -60,8 +63,7 @@ const PROVIDERS = [SelfHostedOpenTopoProvider, OpenMeteoProvider];
 // fallback provider's values never mix into another's profile.
 const ELEVATION_CACHE_MAX = 200_000;
 const elevationCache = new Map<string, number>();
-// Measured: the Nastromo Open Topo Data server takes ~5s per 100-location request
-// but serves 8 at once in ~6s total, so batches are worth running side by side.
+const providerCooldownUntil = new Map<string, number>();
 const SELF_HOSTED_CONCURRENCY = 8;
 
 function cacheElevation(key: string, elevation: number) {
@@ -74,6 +76,7 @@ function cacheElevation(key: string, elevation: number) {
 
 export function clearElevationCache() {
     elevationCache.clear();
+    providerCooldownUntil.clear();
 }
 
 const delay = (ms: number) => new Promise(res => setTimeout(res, ms));
@@ -127,7 +130,7 @@ export async function fetchElevationData(coordinates: [number, number][]): Promi
 
     let totalMiles = 0;
     for (let i = 1; i < coordinates.length; i++) {
-        totalMiles += distance(point(coordinates[i - 1]), point(coordinates[i]), { units: 'miles' });
+        totalMiles += haversineM(coordinates[i - 1][1], coordinates[i - 1][0], coordinates[i][1], coordinates[i][0]) / METERS_PER_MILE;
     }
 
     const targetPoints = elevationSampleCount(totalMiles, coordinates.length);
@@ -143,10 +146,15 @@ export async function fetchElevationData(coordinates: [number, number][]): Promi
         }
     }
 
-    const lats = sampledCoords.map(c => c[1].toFixed(6));
-    const lons = sampledCoords.map(c => c[0].toFixed(6));
+    // 4 decimals (~11m) is well inside 90m DEM resolution and improves cache reuse.
+    const lats = sampledCoords.map(c => c[1].toFixed(4));
+    const lons = sampledCoords.map(c => c[0].toFixed(4));
 
-    for (const provider of PROVIDERS) {
+    const now = Date.now();
+    const active = PROVIDERS.filter(p => (providerCooldownUntil.get(p.metric) ?? 0) <= now);
+    const orderedProviders = active.length > 0 ? [...active, ...PROVIDERS.filter(p => !active.includes(p))] : PROVIDERS;
+
+    for (const provider of orderedProviders) {
         try {
             console.log(`${ts()} Attempting elevation fetch with ${provider.name}...`);
             const keys = lats.map((lat, i) => `${provider.name}|${lat},${lons[i]}`);
@@ -161,10 +169,12 @@ export async function fetchElevationData(coordinates: [number, number][]): Promi
                 if (!provider.selfHosted && i < batches.length - 1) await delay(500);
             });
 
+            providerCooldownUntil.delete(provider.metric);
             console.log(`${ts()} Successfully fetched elevation from ${provider.name} (${missing.length}/${keys.length} looked up, rest cached)`);
             return { elevations: keys.map(k => elevationCache.get(k)!), sampledCoords };
         } catch (err: any) {
             console.warn(`${ts()} ${provider.name} failed: ${err.message}. Trying fallback...`);
+            providerCooldownUntil.set(provider.metric, Date.now() + BREAKER_COOLDOWN_MS);
             recordExternalBreaker(provider.metric);
         }
     }

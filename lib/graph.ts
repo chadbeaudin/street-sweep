@@ -114,10 +114,11 @@ function edgeCoordKey(u: { lat: number, lon: number }, v: { lat: number, lon: nu
     return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
-// Cache polygon bounding boxes for faster rejection
-const polygonBounds = new globalThis.Map<number, { minLat: number; maxLat: number; minLon: number; maxLon: number }>();
+const polygonBoundsCache = new WeakMap<[number, number][], { minLat: number; maxLat: number; minLon: number; maxLon: number }>();
 
 export function getPolygonBounds(polygon: [number, number][]): { minLat: number; maxLat: number; minLon: number; maxLon: number } {
+    const cached = polygonBoundsCache.get(polygon);
+    if (cached) return cached;
     let minLat = polygon[0][0], maxLat = polygon[0][0];
     let minLon = polygon[0][1], maxLon = polygon[0][1];
     for (const [lat, lon] of polygon) {
@@ -126,7 +127,9 @@ export function getPolygonBounds(polygon: [number, number][]): { minLat: number;
         minLon = Math.min(minLon, lon);
         maxLon = Math.max(maxLon, lon);
     }
-    return { minLat, maxLat, minLon, maxLon };
+    const bounds = { minLat, maxLat, minLon, maxLon };
+    polygonBoundsCache.set(polygon, bounds);
+    return bounds;
 }
 
 // Check if a point [lat, lon] is inside a polygon using ray casting algorithm
@@ -986,8 +989,13 @@ export class StreetGraph {
                     }
                 }
             } else {
-                // Random attempts: shuffle and greedily match from randomized order
-                const shuffled = allPairs.slice().sort(() => Math.random() - 0.5);
+                const shuffled = allPairs.slice();
+                for (let k = shuffled.length - 1; k > 0; k--) {
+                    const swap = Math.floor(Math.random() * (k + 1));
+                    const tmp = shuffled[k];
+                    shuffled[k] = shuffled[swap];
+                    shuffled[swap] = tmp;
+                }
                 const unmatched = new Set(oddArray);
                 for (const pair of shuffled) {
                     if (unmatched.has(pair.u) && unmatched.has(pair.v)) {
@@ -1523,7 +1531,16 @@ export class StreetGraph {
         const distances = new Map<string, number>();
         const previous = new Map<string, { id: string, weight: number }>();
         const queue = new MinHeap<{ id: string; weight: number }>();
-        queue.push({ id: fromId, weight: 0 }, 0);
+        // Haversine is only an admissible A* heuristic when no link weights are discounted below true distance.
+        const singleTargetNode = (!penalizedLinks && !this.preferredIndex && targetIds.size === 1)
+            ? this.graph.getNode(targetIds.values().next().value!)?.data as { lat: number; lon: number } | undefined
+            : undefined;
+        const heuristic = (nodeId: string): number => {
+            if (!singleTargetNode) return 0;
+            const d = this.graph.getNode(nodeId)?.data as { lat: number; lon: number } | undefined;
+            return d ? haversineM(d.lat, d.lon, singleTargetNode.lat, singleTargetNode.lon) : 0;
+        };
+        queue.push({ id: fromId, weight: 0 }, heuristic(fromId));
         distances.set(fromId, 0);
 
         let bestTarget: string | null = null;
@@ -1543,6 +1560,7 @@ export class StreetGraph {
                     minWeight = distU;
                     bestTarget = u;
                 }
+                if (singleTargetNode) break;
             }
 
             const node = this.graph.getNode(u);
@@ -1561,7 +1579,7 @@ export class StreetGraph {
                 if (!distances.has(v) || alt < distances.get(v)!) {
                     distances.set(v, alt);
                     previous.set(v, { id: u, weight });
-                    queue.push({ id: v, weight: alt }, alt);
+                    queue.push({ id: v, weight: alt }, alt + heuristic(v));
                 }
             });
         }
@@ -1571,9 +1589,10 @@ export class StreetGraph {
             let curr = bestTarget;
             while (curr !== fromId) {
                 const prev = previous.get(curr)!;
-                p.unshift({ id: prev.id, idNext: curr, weight: prev.weight });
+                p.push({ id: prev.id, idNext: curr, weight: prev.weight });
                 curr = prev.id;
             }
+            p.reverse();
             return { path: p, targetId: bestTarget };
         }
 

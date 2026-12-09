@@ -1,6 +1,8 @@
+import { readFileSync } from 'fs';
 import securityHeadersModule from './lib/securityHeaders.js';
 
 const { securityHeaders } = securityHeadersModule;
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -8,6 +10,9 @@ const nextConfig = {
     // keeps it from overwriting the one a developer's server is using (#187).
     distDir: process.env.NEXT_DIST_DIR || '.next',
     output: 'standalone',
+    env: {
+        NEXT_PUBLIC_APP_VERSION: version,
+    },
     async headers() {
         return [{ source: '/:path*', headers: securityHeaders(process.env.NODE_ENV !== 'production') }];
     },

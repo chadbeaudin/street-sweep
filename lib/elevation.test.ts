@@ -63,7 +63,8 @@ describe('elevation library robustness', () => {
         expect(result.elevations).toEqual([1500, 1600]);
         expect(result.sampledCoords).toEqual(mockCoords);
         expect(global.fetch).toHaveBeenCalledWith(
-            expect.stringContaining('copernicus90')
+            expect.stringContaining('copernicus90'),
+            expect.objectContaining({ signal: expect.anything() }),
         );
     });
 
@@ -144,7 +145,7 @@ describe('elevation library robustness', () => {
 
         expect(global.fetch).toHaveBeenCalledTimes(1);
         const requested = new URL((global.fetch as jest.Mock).mock.calls[0][0]).searchParams.get('locations')!.split('|');
-        expect(requested).toEqual(['40.003000,-105.000000', '40.004000,-105.000000']);
+        expect(requested).toEqual(['40.0030,-105.0000', '40.0040,-105.0000']);
         expect(result.elevations).toEqual([40, 40.001, 40.002, 40.003, 40.004]);
     });
 
@@ -260,6 +261,6 @@ describe('lib/elevation.ts (#117)', () => {
     it('imports nothing server-only, since the browser bundles it', () => {
         const source = require('fs').readFileSync(require('path').join(__dirname, 'elevation.ts'), 'utf8') as string;
         const imports = [...source.matchAll(/from '([^']+)'/g)].map(m => m[1]);
-        expect(imports).toEqual(['@turf/distance', '@turf/helpers']);
+        expect(imports).toEqual(['./geometry']);
     });
 });

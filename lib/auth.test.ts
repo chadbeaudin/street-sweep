@@ -1,4 +1,4 @@
-jest.mock('./prisma', () => ({ prisma: { account: { updateMany: jest.fn() } } }));
+jest.mock('./prisma', () => ({ prisma: { account: { updateMany: jest.fn(), findFirst: jest.fn() } } }));
 jest.mock('@auth/prisma-adapter', () => ({ PrismaAdapter: () => ({}) }));
 jest.mock('./tokenCrypto', () => ({ encryptToken: (t: string) => `enc:${t}` }));
 jest.mock('./metrics', () => ({ ...jest.requireActual('./metrics'), touchUserLastSeen: jest.fn(), incrementMetric: jest.fn() }));
@@ -64,9 +64,10 @@ describe('Strava sign-in', () => {
 });
 
 describe('session callback (#117)', () => {
-    it('exposes id, athleteId and isAdmin and records the user as seen', async () => {
+    it('exposes id, athleteId, isAdmin, and stravaConnected and records the user as seen', async () => {
+        (prisma.account.findFirst as jest.Mock).mockResolvedValueOnce({ id: 'acc-1' });
         const session = await authOptions.callbacks!.session!({ session: { user: { name: 'x' } }, user: { id: 'u1', athleteId: '42', isAdmin: true } } as never);
-        expect(session.user).toMatchObject({ id: 'u1', athleteId: '42', isAdmin: true });
+        expect(session.user).toMatchObject({ id: 'u1', athleteId: '42', isAdmin: true, stravaConnected: true });
         expect(touchUserLastSeen).toHaveBeenCalledWith('u1');
         expect(alertUserActive).toHaveBeenCalledWith(expect.objectContaining({ id: 'u1' }));
     });
