@@ -6,7 +6,7 @@ import { ErrorDialog } from '@/components/ErrorDialog';
 import dynamic from 'next/dynamic';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useSession, signIn, signOut } from 'next-auth/react';
-import { Loader2, Undo2, Redo2, Settings2, ChevronDown, Eraser, Settings, BarChart3, Home as HomeIcon, X, Menu, MoreVertical, Sparkles, ThumbsUp, Bike, Footprints } from 'lucide-react';
+import { Loader2, Undo2, Redo2, Settings2, ChevronDown, Eraser, Settings, BarChart3, Home as HomeIcon, X, Menu, MoreVertical, Download, Sparkles, ThumbsUp, Bike, Footprints } from 'lucide-react';
 import { AccountButton } from '@/components/AccountButton';
 import { shouldShowStatsButton } from '@/lib/stats';
 import { boundsOf, placeSuggestedRoute, suggestTargetMessage } from '@/lib/suggestRoute';
@@ -2344,12 +2344,6 @@ export default function Home() {
                                             >
                                                 {`Sign out (${session.user.name ?? 'account'})`}
                                             </button>
-                                            <button
-                                                onClick={() => { setShowDeleteAccount(true); setShowMobileMenu(false); }}
-                                                className="w-full text-left px-4 py-2.5 min-h-[44px] text-sm text-red-600 hover:bg-red-50 flex items-center border-b border-gray-100"
-                                            >
-                                                Delete account
-                                            </button>
                                         </>
                                     ) : (
                                         <button
@@ -2411,22 +2405,14 @@ export default function Home() {
                                     >
                                         How To / About
                                     </button>
-                                    <div className="border-t border-gray-100 flex">
+                                    {session?.user && (
                                         <button
-                                            onClick={() => { handleUndo(); setShowMobileMenu(false); }}
-                                            disabled={historyIndex < 0}
-                                            className="flex-1 justify-center px-4 py-2.5 min-h-[44px] text-sm text-gray-700 hover:bg-gray-100 disabled:text-gray-300 flex items-center gap-1.5"
+                                            onClick={() => { setShowDeleteAccount(true); setShowMobileMenu(false); }}
+                                            className="w-full text-left px-4 py-2.5 min-h-[44px] text-sm text-red-600 hover:bg-red-50 flex items-center border-t border-gray-200 mt-1"
                                         >
-                                            <Undo2 className="w-4 h-4" /> Undo
+                                            Delete account
                                         </button>
-                                        <button
-                                            onClick={() => { handleRedo(); setShowMobileMenu(false); }}
-                                            disabled={historyIndex >= history.length - 1}
-                                            className="flex-1 justify-center px-4 py-2.5 min-h-[44px] text-sm text-gray-700 hover:bg-gray-100 disabled:text-gray-300 flex items-center gap-1.5"
-                                        >
-                                            <Redo2 className="w-4 h-4" /> Redo
-                                        </button>
-                                    </div>
+                                    )}
                                 </div>
                             </>
                         )}
@@ -2435,12 +2421,32 @@ export default function Home() {
             </header>
 
             <div className="flex-1 flex flex-col relative min-h-0">
-                {/* Mobile bottom action bar (Task D1: Option 2) */}
-                <div className="md:hidden absolute inset-x-0 bottom-0 z-[1010] flex items-center gap-2 px-3 pt-2 pb-2 safe-b bg-white/92 backdrop-blur border-t border-gray-200">
+                {/* Mobile bottom action bar: last in the column so it sits below the elevation panel, not over it (#251). */}
+                <div className="md:hidden order-last shrink-0 relative z-[1010] flex items-center gap-1.5 px-3 pt-2 pb-2 safe-b bg-white border-t border-gray-200">
+                    {history.length > 0 && (
+                        <>
+                            <button
+                                onClick={handleUndo}
+                                disabled={historyIndex < 0}
+                                aria-label="Undo"
+                                className="flex items-center justify-center min-h-[44px] min-w-[44px] bg-white border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 disabled:text-gray-300 shrink-0"
+                            >
+                                <Undo2 className="w-4 h-4" />
+                            </button>
+                            <button
+                                onClick={handleRedo}
+                                disabled={historyIndex >= history.length - 1}
+                                aria-label="Redo"
+                                className="flex items-center justify-center min-h-[44px] min-w-[44px] bg-white border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 disabled:text-gray-300 shrink-0"
+                            >
+                                <Redo2 className="w-4 h-4" />
+                            </button>
+                        </>
+                    )}
                     <button
                         onClick={() => isImportedRouteRef.current ? setShowDetourDialog(true) : handleGenerate()}
                         disabled={loading || !hasWork}
-                        className="flex-1 flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] bg-indigo-600 text-white rounded-md text-sm font-semibold hover:bg-indigo-700 disabled:bg-indigo-300 transition-colors shadow-sm"
+                        className="flex-1 min-w-0 flex items-center justify-center gap-2 px-3 py-2 min-h-[44px] bg-indigo-600 text-white rounded-md text-sm font-semibold whitespace-nowrap hover:bg-indigo-700 disabled:bg-indigo-300 transition-colors shadow-sm"
                     >
                         {loading ? (
                             <>
@@ -2452,24 +2458,13 @@ export default function Home() {
 
                     {route && (
                         <>
-                            <button
-                                onClick={downloadGPX}
-                                title="Share GPX"
-                                className="flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] bg-white border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 transition-all shrink-0"
-                            >
-                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                </svg>
-                                GPX
-                            </button>
-
                             <div className="relative shrink-0">
                                 <button
                                     onClick={() => setShowMobileExport(!showMobileExport)}
-                                    title="More export options"
+                                    aria-label="Export"
                                     className="flex items-center justify-center min-h-[44px] min-w-[44px] px-2 py-2 bg-white border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 transition-all"
                                 >
-                                    <MoreVertical className="w-4 h-4" />
+                                    <Download className="w-4 h-4" />
                                 </button>
 
                                 {showMobileExport && (
@@ -2479,6 +2474,12 @@ export default function Home() {
                                             onClick={() => setShowMobileExport(false)}
                                         ></div>
                                         <div className="absolute right-0 bottom-full mb-2 w-48 bg-white border border-gray-200 rounded-lg shadow-xl z-[1002] py-1 overflow-hidden ring-1 ring-black ring-opacity-5">
+                                            <button
+                                                onClick={() => { downloadGPX(); setShowMobileExport(false); }}
+                                                className="w-full text-left px-4 py-2.5 min-h-[44px] text-sm text-gray-700 hover:bg-gray-100"
+                                            >
+                                                GPX
+                                            </button>
                                             <button
                                                 onClick={() => { downloadFIT(); setShowMobileExport(false); }}
                                                 disabled={isFitDownloading}
@@ -2511,6 +2512,7 @@ export default function Home() {
                         <button
                             onClick={clearPoints}
                             title="Start Over"
+                            aria-label="Start Over"
                             className="flex items-center justify-center min-h-[44px] min-w-[44px] px-2 py-2 bg-white border border-red-200 rounded-md text-red-600 hover:bg-red-50 transition-all shrink-0"
                         >
                             <Eraser className="w-4 h-4" />
@@ -2520,7 +2522,7 @@ export default function Home() {
 
                 {/* Routing Status Pill */}
                 {((activeSteps > 0 && selectedPoints.length >= 2) || isAutoGenerating) && (
-                    <div className="absolute top-6 left-1/2 -translate-x-1/2 z-[1000] bg-white/90 backdrop-blur px-5 py-2.5 rounded-full shadow-2xl border border-indigo-100 flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-300">
+                    <div className="absolute top-16 max-md:top-[7.5rem] left-1/2 -translate-x-1/2 z-[1000] bg-white/90 backdrop-blur px-5 py-2.5 rounded-full shadow-2xl border border-indigo-100 flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-300">
                         <div className="relative flex items-center justify-center">
                             <div className="w-3 h-3 bg-indigo-600 rounded-full animate-ping absolute"></div>
                             <Loader2 className="w-4 h-4 animate-spin text-indigo-600 relative z-10" />
@@ -2531,7 +2533,7 @@ export default function Home() {
                     </div>
                 )}
                 {isSuggesting && (
-                    <div className="absolute top-6 left-1/2 -translate-x-1/2 z-[1000] bg-white/90 backdrop-blur px-5 py-2.5 rounded-full shadow-2xl border border-indigo-100 flex items-center gap-3 max-w-[calc(100%-32px)]">
+                    <div className="absolute top-16 max-md:top-[7.5rem] left-1/2 -translate-x-1/2 z-[1000] bg-white/90 backdrop-blur px-5 py-2.5 rounded-full shadow-2xl border border-indigo-100 flex items-center gap-3 max-w-[calc(100%-32px)]">
                         <Loader2 className="w-4 h-4 animate-spin text-indigo-600 shrink-0" />
                         <span className="text-sm font-bold text-indigo-900 tracking-tight">
                             {suggestTarget ? suggestTargetMessage(suggestTarget, units) : 'Finding your typical ride'}&hellip;
@@ -2544,13 +2546,13 @@ export default function Home() {
                     fetched) landed the user on what looked like a plain, empty map for up to
                     several minutes while the server-side ridden-road overlay was still computing. */}
                 {showRiddenMatchingNotice && !isStravaLoading && !isSuggesting && (
-                    <div className="absolute top-6 left-1/2 -translate-x-1/2 z-[1000] bg-white/90 backdrop-blur px-5 py-2.5 rounded-full shadow-2xl border border-orange-100 flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-300">
-                        <div className="relative flex items-center justify-center">
+                    <div className="absolute top-16 max-md:top-[7.5rem] left-1/2 -translate-x-1/2 z-[1000] w-[min(26rem,calc(100%-32px))] bg-white/90 backdrop-blur px-4 py-2.5 rounded-xl shadow-2xl border border-orange-100 flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-300">
+                        <div className="relative flex items-center justify-center shrink-0">
                             <div className="w-3 h-3 bg-[#FC4C02] rounded-full animate-ping absolute"></div>
                             <Loader2 className="w-4 h-4 animate-spin text-[#FC4C02] relative z-10" />
                         </div>
-                        <span className="text-sm font-bold text-gray-900 tracking-tight">
-                            Matching your rides to streets in this area... this usually takes under a minute. You can start creating routes now. Ridden roads will appear as they&apos;re matched.
+                        <span className="text-sm font-semibold text-gray-900">
+                            Matching your rides to streets here, usually under a minute. You can start routing now.
                         </span>
                     </div>
                 )}
@@ -2636,13 +2638,13 @@ export default function Home() {
                     </div>
                 )}
                 {suggestNote && (
-                    <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[1000] w-[min(28rem,calc(100%-32px))] bg-amber-50 border border-amber-200 rounded-xl shadow-lg px-4 py-3 flex items-start gap-2">
+                    <div className="absolute top-28 max-md:top-[10.5rem] left-1/2 -translate-x-1/2 z-[1000] w-[min(28rem,calc(100%-32px))] bg-amber-50 border border-amber-200 rounded-xl shadow-lg px-4 py-3 flex items-start gap-2">
                         <span className="text-sm font-medium text-amber-800 flex-1">{suggestNote}</span>
                         <button onClick={() => setSuggestNote(null)} className="text-amber-600 hover:text-amber-800 shrink-0 mt-0.5" title="Dismiss"><X className="w-4 h-4" /></button>
                     </div>
                 )}
                 {pickingSuggestStart && (
-                    <div className="absolute top-6 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-2 bg-indigo-600 text-white rounded-full shadow-lg px-4 py-1.5 text-sm font-medium max-w-[calc(100%-32px)]">
+                    <div className="absolute top-16 max-md:top-[7.5rem] left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-2 bg-indigo-600 text-white rounded-full shadow-lg px-4 py-1.5 text-sm font-medium max-w-[calc(100%-32px)]">
                         <Sparkles className="w-4 h-4 shrink-0" /> Click the map where your ride should start
                         <button onClick={() => setPickingSuggestStart(false)} className="ml-1 text-white/80 hover:text-white"><X className="w-4 h-4" /></button>
                     </div>
@@ -2655,12 +2657,12 @@ export default function Home() {
                 )}
 
                 {/* Edit Mode Controls - overlay top-right of map */}
-                <div className="absolute top-4 right-4 z-[1000] flex items-center gap-1">
+                <div className="absolute top-4 right-4 z-[1000] flex items-center gap-1 max-md:flex-col max-md:items-end">
                     <div className="flex items-center rounded-md border border-gray-300 overflow-hidden text-sm font-medium bg-white shadow-md">
                         <button
                             data-tour="mode-point"
                             onClick={() => { setIsSelectionMode(false); setIsLassoMode(false); setIsAvoidEraserMode(false); }}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 max-md:min-h-[44px] transition-colors ${!isSelectionMode && !isLassoMode ? 'bg-indigo-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+                            className={`flex items-center gap-1.5 px-3 py-1.5 max-md:min-h-[44px] max-md:flex-col max-md:gap-0.5 max-md:px-2.5 max-md:py-1 max-md:text-[10px] transition-colors ${!isSelectionMode && !isLassoMode ? 'bg-indigo-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
                             title="Point Mode (P)"
                         >
                             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -2671,7 +2673,7 @@ export default function Home() {
                         <div data-tour="mode-area-lasso" className="flex">
                             <button
                                 onClick={() => { setIsSelectionMode(true); setIsLassoMode(false); setIsAvoidEraserMode(false); }}
-                                className={`flex items-center gap-1.5 px-3 py-1.5 max-md:min-h-[44px] border-l border-gray-300 transition-colors ${isSelectionMode && !isLassoMode ? 'bg-amber-500 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 max-md:min-h-[44px] max-md:flex-col max-md:gap-0.5 max-md:px-2.5 max-md:py-1 max-md:text-[10px] border-l border-gray-300 transition-colors ${isSelectionMode && !isLassoMode ? 'bg-amber-500 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
                                 title="Area Selection (A)"
                             >
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -2681,7 +2683,7 @@ export default function Home() {
                             </button>
                             <button
                                 onClick={() => { setIsLassoMode(true); setIsSelectionMode(false); setIsAvoidEraserMode(false); }}
-                                className={`flex items-center gap-1.5 px-3 py-1.5 max-md:min-h-[44px] border-l border-gray-300 transition-colors ${isLassoMode ? 'bg-blue-500 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 max-md:min-h-[44px] max-md:flex-col max-md:gap-0.5 max-md:px-2.5 max-md:py-1 max-md:text-[10px] border-l border-gray-300 transition-colors ${isLassoMode ? 'bg-blue-500 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
                                 title="Lasso Selection (L)"
                             >
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -2693,7 +2695,7 @@ export default function Home() {
                         <button
                             data-tour="mode-avoid"
                             onClick={() => { setIsAvoidEraserMode(false); toggleMarkMode('avoid'); }}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 max-md:min-h-[44px] border-l border-gray-300 transition-colors ${markMode === 'avoid' ? 'bg-red-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+                            className={`flex items-center gap-1.5 px-3 py-1.5 max-md:min-h-[44px] max-md:flex-col max-md:gap-0.5 max-md:px-2.5 max-md:py-1 max-md:text-[10px] border-l border-gray-300 transition-colors ${markMode === 'avoid' ? 'bg-red-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
                             title="Click roads to mark them as avoided. Right-click a marked section to remove just that one."
                         >
                             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -2703,7 +2705,7 @@ export default function Home() {
                         </button>
                         <button
                             onClick={() => { setIsAvoidEraserMode(false); toggleMarkMode('prefer'); }}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 max-md:min-h-[44px] border-l border-gray-300 transition-colors ${markMode === 'prefer' ? 'bg-green-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+                            className={`flex items-center gap-1.5 px-3 py-1.5 max-md:min-h-[44px] max-md:flex-col max-md:gap-0.5 max-md:px-2.5 max-md:py-1 max-md:text-[10px] border-l border-gray-300 transition-colors ${markMode === 'prefer' ? 'bg-green-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
                             title="Click roads you like riding so routes favour them. Right-click a marked section to remove it."
                         >
                             <ThumbsUp className="w-4 h-4" />
@@ -2742,7 +2744,7 @@ export default function Home() {
                     </div>
                 </div>
                 {modeHint && (
-                    <div className="absolute top-16 right-4 z-[1000] bg-gray-900/85 text-white text-sm font-medium px-3 py-1.5 rounded-md shadow-md pointer-events-none">
+                    <div className={`absolute top-16 right-4 max-md:top-auto ${elevationData ? 'max-md:bottom-[13rem]' : 'max-md:bottom-12'} max-md:right-auto max-md:left-1/2 max-md:-translate-x-1/2 max-md:whitespace-nowrap z-[1000] bg-gray-900/85 text-white text-sm font-medium px-3 py-1.5 rounded-md shadow-md pointer-events-none`}>
                         {modeHint}
                     </div>
                 )}
@@ -2965,7 +2967,7 @@ export default function Home() {
                 <button
                     onClick={() => setShowHowTo(true)}
                     title="How to use StreetSweep"
-                    className={`fixed ${elevationData ? 'bottom-[13rem]' : 'bottom-12'} left-4 z-[1100] w-9 h-9 rounded-full bg-white border border-gray-200 shadow-lg text-indigo-600 font-bold hover:bg-gray-50 flex items-center justify-center transition-[bottom]`}
+                    className={`fixed ${elevationData ? 'bottom-[13rem] max-md:bottom-[calc(13rem+61px)]' : 'bottom-12 max-md:bottom-[calc(3rem+61px)]'} left-4 z-[1100] w-9 h-9 rounded-full bg-white border border-gray-200 shadow-lg text-indigo-600 font-bold hover:bg-gray-50 flex items-center justify-center transition-[bottom]`}
                 >
                     ?
                 </button>
