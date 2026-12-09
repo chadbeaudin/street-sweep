@@ -35,7 +35,8 @@ export function decryptToken(value: string): string {
         const iv = Buffer.from(ivB64, 'base64');
         const tag = Buffer.from(tagB64, 'base64');
         const data = Buffer.from(dataB64, 'base64');
-        const decipher = crypto.createDecipheriv(ALGO, getKey(), iv);
+        if (iv.length !== 12 || tag.length !== 16) throw new Error('Invalid token envelope');
+        const decipher = crypto.createDecipheriv(ALGO, getKey(), iv, { authTagLength: 16 });
         decipher.setAuthTag(tag);
         const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
         return decrypted.toString('utf8');

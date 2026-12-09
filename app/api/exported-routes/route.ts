@@ -1,4 +1,5 @@
 import { withApiMetrics, incrementMetric } from '@/lib/metrics';
+import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -24,4 +25,4 @@ async function handlePOST(req: Request) {
     return NextResponse.json({ recorded: true });
 }
 
-export const POST = withApiMetrics('POST', '/api/exported-routes', handlePOST);
+export const POST = withApiMetrics('POST', '/api/exported-routes', withRateLimit('exportedRoutes', handlePOST));

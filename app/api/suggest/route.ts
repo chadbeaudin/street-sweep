@@ -1,4 +1,5 @@
 import { withApiMetrics } from '@/lib/metrics';
+import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { errorResponse } from '@/lib/apiErrors';
@@ -66,4 +67,4 @@ async function handlePOST(request: Request) {
     }
 }
 
-export const POST = withApiMetrics('POST', '/api/suggest', handlePOST);
+export const POST = withApiMetrics('POST', '/api/suggest', withRateLimit('suggest', handlePOST));

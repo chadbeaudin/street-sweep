@@ -12,7 +12,7 @@ import { sessionUserId, getRwgpsToken } from '@/lib/rwgpsToken';
 import { listRoutes, listCollections } from '@/lib/rwgps';
 
 const mockedSession = sessionUserId as jest.Mock;
-const post = () => POST();
+const post = () => POST(new Request('http://localhost/api/rwgps/library', { method: 'POST' }));
 
 beforeEach(() => {
     // resetMocks clears the implementation between tests.

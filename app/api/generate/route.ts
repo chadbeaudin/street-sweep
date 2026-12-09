@@ -3,59 +3,74 @@ import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
 import { errorResponse } from '@/lib/apiErrors';
 import { fetchOSMData, fetchOSMDataForRegions } from '@/lib/overpass';
-import { buildFetchRegions, bboxArea } from '@/lib/fetchRegions';
+import { buildFetchRegions, bboxArea, FetchRegionTooLargeError } from '@/lib/fetchRegions';
 import type { BoundingBox } from '@/lib/types';
 import { StreetGraph, filterRiddenRoadsToBbox } from '@/lib/graph';
 import { haversineM } from '@/lib/geometry';
 import { calculateElevationProfile } from '@/lib/elevation';
 import { fetchElevationData } from '@/lib/elevationFetch';
 import { z } from 'zod';
-import { BBox, Polyline, PolylineList, LatLon } from '@/lib/validation';
+import { BBox, Polyline, PolylineList, LatLon, RoutingOptions, parseBody } from '@/lib/validation';
 import { buildAreaLegs, distinctAnchors, type AreaAnchors } from '@/lib/areaLegs';
 
 const ts = () => `[${new Date().toTimeString().slice(0, 8)}]`;
 
-// Lighter validation pass (security review finding #7): this route has many
-// legacy/optional fields whose exact shape has grown organically, so rather
-// than fully modeling every field, this only enforces a real bbox shape and
-// bounds the array-valued fields against resource exhaustion. Fields not
-// covered here keep their existing loose/legacy handling below.
+const PolygonPoint = z.tuple([
+    z.number().finite().min(-90).max(90),
+    z.number().finite().min(-180).max(180),
+]);
+
 const GenerateBody = z.object({
     bbox: BBox,
     riddenRoads: PolylineList.optional().nullable(),
     selectedPoints: z.array(LatLon).max(2_000).optional().nullable(),
+    startPoint: LatLon.optional().nullable(),
     manualRoute: Polyline.optional().nullable(),
+    selectionBox: BBox.optional().nullable(),
     selectionBoxes: z.array(BBox).max(500).optional().nullable(),
-    selectionPolygons: z.array(z.array(z.tuple([z.number().finite(), z.number().finite()])).max(20_000)).max(500).optional().nullable(),
-    // Draw order (#52): the road path between each pair of waypoints, and how
-    // many waypoints existed when each area was drawn.
+    selectionPolygons: z.array(z.array(PolygonPoint).min(3).max(20_000)).max(500).optional().nullable(),
     manualSegments: PolylineList.optional().nullable(),
-    // An imported route to re-route onto nearby unridden streets (#35), and how far it may stray.
     importedRoute: Polyline.optional().nullable(),
     detourToleranceM: z.number().finite().min(0).max(500).optional(),
+    routingOptions: RoutingOptions,
+    preAreaPointCount: z.number().int().min(0).optional().nullable(),
+    exitRoute: Polyline.optional().nullable(),
+    approachRoute: Polyline.optional().nullable(),
     areaAnchors: z.object({
         boxes: z.array(z.number().int().min(0)).max(500),
         polygons: z.array(z.number().int().min(0)).max(500),
     }).optional().nullable(),
-}).passthrough();
+});
 
 async function handlePOST(request: Request) {
     try {
-        const json = await request.json();
-        const check = GenerateBody.safeParse(json);
-        if (!check.success) {
-            return NextResponse.json({ error: 'Invalid request body', details: check.error.flatten() }, { status: 400 });
-        }
+        const parsed = await parseBody(request, GenerateBody);
+        if ('error' in parsed) return parsed.error;
 
-        const { bbox, riddenRoads, selectedPoints, startPoint: persistentStart, manualRoute, selectionBox, selectionBoxes: selectionBoxesRaw, selectionPolygons: selectionPolygonsRaw, routingOptions, preAreaPointCount, exitRoute, approachRoute } = json;
+        const {
+            bbox,
+            riddenRoads,
+            selectedPoints,
+            startPoint: persistentStart,
+            manualRoute,
+            selectionBox,
+            selectionBoxes: selectionBoxesRaw,
+            selectionPolygons: selectionPolygonsRaw,
+            routingOptions,
+            preAreaPointCount,
+            exitRoute,
+            approachRoute,
+            importedRoute: importedRouteRaw,
+            detourToleranceM,
+            manualSegments,
+            areaAnchors,
+        } = parsed.data;
 
-        // Backward compatibility: Convert single selectionBox to array if present
         const selectionBoxes = selectionBoxesRaw || (selectionBox ? [selectionBox] : null);
         const selectionPolygons: [number, number][][] = selectionPolygonsRaw || [];
 
         console.log(`${ts()} API received: boxes=${selectionBoxes?.length || 0}, polygons=${selectionPolygons.length}`);
 
-        // Debug: log polygon bounds
         if (selectionPolygons.length > 0) {
             for (let i = 0; i < selectionPolygons.length; i++) {
                 const poly = selectionPolygons[i];
@@ -65,10 +80,6 @@ async function handlePOST(request: Request) {
                 const maxLon = Math.max(...poly.map(p => p[1]));
                 console.log(`${ts()}   API Polygon ${i}: bounds=[${minLat.toFixed(4)},${minLon.toFixed(4)} to ${maxLat.toFixed(4)},${maxLon.toFixed(4)}], ${poly.length} points, first=[${poly[0][0].toFixed(4)},${poly[0][1].toFixed(4)}]`);
             }
-        }
-
-        if (!bbox || !bbox.north || !bbox.south || !bbox.east || !bbox.west) {
-            return NextResponse.json({ error: 'Invalid bounding box' }, { status: 400 });
         }
 
         const BUFFER = 0.005; // ~500m buffer
@@ -88,10 +99,8 @@ async function handlePOST(request: Request) {
             });
         }
 
-        // Expand to include all manual route points
         if (manualRoute && manualRoute.length > 0) {
-            manualRoute.forEach((p: [number, number]) => {
-                // p[0] is lon, p[1] is lat
+            manualRoute.forEach((p) => {
                 minLat = Math.min(minLat, p[1]);
                 maxLat = Math.max(maxLat, p[1]);
                 minLon = Math.min(minLon, p[0]);
@@ -99,7 +108,7 @@ async function handlePOST(request: Request) {
             });
         }
 
-        const importedRoute = check.data.importedRoute ?? null;
+        const importedRoute = importedRouteRaw ?? null;
         if (importedRoute) {
             importedRoute.forEach(([lon, lat]) => {
                 minLat = Math.min(minLat, lat);
@@ -160,7 +169,11 @@ async function handlePOST(request: Request) {
                 pointsMinLat = Math.min(pointsMinLat, p.lat); pointsMaxLat = Math.max(pointsMaxLat, p.lat);
                 pointsMinLon = Math.min(pointsMinLon, p.lon); pointsMaxLon = Math.max(pointsMaxLon, p.lon);
             });
-            (manualRoute || []).forEach((p: [number, number]) => {
+            (manualRoute || []).forEach((p) => {
+                pointsMinLat = Math.min(pointsMinLat, p[1]); pointsMaxLat = Math.max(pointsMaxLat, p[1]);
+                pointsMinLon = Math.min(pointsMinLon, p[0]); pointsMaxLon = Math.max(pointsMaxLon, p[0]);
+            });
+            (importedRoute || []).forEach((p) => {
                 pointsMinLat = Math.min(pointsMinLat, p[1]); pointsMaxLat = Math.max(pointsMaxLat, p[1]);
                 pointsMinLon = Math.min(pointsMinLon, p[0]); pointsMaxLon = Math.max(pointsMaxLon, p[0]);
             });
@@ -186,7 +199,7 @@ async function handlePOST(request: Request) {
         const regionPaths: [number, number][][] = [];
         // manualRoute/exitRoute/approachRoute are [lon, lat]; regions want [lat, lon].
         for (const path of [manualRoute, exitRoute, approachRoute, importedRoute]) {
-            if (path && path.length > 0) regionPaths.push(path.map((p: [number, number]) => [p[1], p[0]] as [number, number]));
+            if (path && path.length > 0) regionPaths.push(path.map(p => [p[1], p[0]] as [number, number]));
         }
         const areaBboxes: BoundingBox[] = [];
         for (const box of selectionBoxes || []) {
@@ -203,7 +216,17 @@ async function handlePOST(request: Request) {
         const homeIsUsed = hasDrawnArea || regionPoints.length === 0;
         if (homeIsUsed && persistentStart && typeof persistentStart.lat === 'number') regionPoints.push([persistentStart.lat, persistentStart.lon]);
 
-        const regions = buildFetchRegions({ areaBboxes, paths: regionPaths, points: regionPoints });
+        let regions: BoundingBox[];
+        try {
+            regions = buildFetchRegions({ areaBboxes, paths: regionPaths, points: regionPoints });
+        } catch (err) {
+            if (err instanceof FetchRegionTooLargeError) {
+                console.warn(`${ts()} Selected area too large to rasterize:`, bufferedBbox);
+                incrementMetric('cpp.too_large.area');
+                return NextResponse.json({ error: 'Selected area is too large — zoom in or draw a smaller area and try again.' }, { status: 400 });
+            }
+            throw err;
+        }
         const fullArea = bboxArea(bufferedBbox);
         const regionsArea = regions.reduce((sum, r) => sum + bboxArea(r), 0);
         // Only worth splitting when the corridor is meaningfully smaller than the
@@ -235,7 +258,12 @@ async function handlePOST(request: Request) {
             return NextResponse.json({ error: 'Map data unavailable for this area. The routing servers may be temporarily overloaded — please try again in a moment.', degraded: true }, { status: 503 });
         }
 
-        const graph = await StreetGraph.getCachedGraphAsync(bufferedBbox, osmData, filterRiddenRoadsToBbox(riddenRoads, bufferedBbox), routingOptions);
+        const graph = await StreetGraph.getCachedGraphAsync(
+            bufferedBbox,
+            osmData,
+            filterRiddenRoadsToBbox(riddenRoads as [number, number][][] | null | undefined, bufferedBbox),
+            routingOptions,
+        );
 
         console.log(`${ts()} Solving Routing Problem...`);
         // Prefer an explicit clicked start; otherwise use the persistent start
@@ -258,9 +286,9 @@ async function handlePOST(request: Request) {
         // genuine post-area waypoints. Approach-only waypoints must not trigger an exit bridge.
         const hasPostAreaPoints = hasAreaSelection
             && preAreaPointCount != null
-            && selectedPoints?.length > preAreaPointCount;
+            && (selectedPoints?.length ?? 0) > preAreaPointCount;
         const endPoint = hasPostAreaPoints
-            ? selectedPoints[selectedPoints.length - 1]
+            ? selectedPoints![selectedPoints!.length - 1]
             : (hasAreaSelection ? undefined : selectedPoints?.[selectedPoints.length - 1]);
         const riddenPenalty = routingOptions?.riddenPenalty || 15; // Default to 15 if not specified
         // Bounding box elasticity (feet, from settings) lets required-edge inclusion reach
@@ -272,19 +300,19 @@ async function handlePOST(request: Request) {
         // Areas drawn at different times, with waypoints placed between them, are
         // ridden in that order. Anything else (one area group, or a browser tab
         // that predates draw order) keeps the single approach → sweep → exit pass.
-        const anchors = check.data.areaAnchors as AreaAnchors | null | undefined;
+        const anchors = areaAnchors as AreaAnchors | null | undefined;
         const ordered = !!anchors
             && anchors.boxes.length === (selectionBoxes?.length ?? 0)
             && anchors.polygons.length === selectionPolygons.length
             && distinctAnchors(anchors).length > 1;
         const circuit = importedRoute
-            ? graph.optimizeAlongPath(importedRoute as [number, number][], check.data.detourToleranceM ?? 100, riddenPenalty)
+            ? graph.optimizeAlongPath(importedRoute as [number, number][], detourToleranceM ?? 100, riddenPenalty)
             : ordered
             ? graph.solveOrderedLegs(
-                buildAreaLegs(selectedPoints ?? [], (check.data.manualSegments ?? []) as [number, number][][], selectionBoxes ?? [], selectionPolygons, anchors!, persistentStart && typeof persistentStart.lat === 'number' ? persistentStart : null),
+                buildAreaLegs(selectedPoints ?? [], (manualSegments ?? []) as [number, number][][], selectionBoxes ?? [], selectionPolygons, anchors!, persistentStart && typeof persistentStart.lat === 'number' ? persistentStart : null),
                 riddenPenalty, boxElasticityMeters,
             )
-            : graph.solveCPP(startPoint, endPoint, manualRoute, combinedSelections.length > 0 ? combinedSelections : null, exitRoute, approachRoute, false, riddenPenalty, selectionPolygons.length > 0 ? selectionPolygons : null, boxElasticityMeters);
+            : graph.solveCPP(startPoint, endPoint, manualRoute as [number, number][] | undefined, combinedSelections.length > 0 ? combinedSelections : null, exitRoute as [number, number][] | undefined, approachRoute as [number, number][] | undefined, false, riddenPenalty, selectionPolygons.length > 0 ? selectionPolygons : null, boxElasticityMeters);
         const solveMs = Date.now() - solveStart;
         console.log(`${ts()} Generated circuit with ${circuit.length} points.`);
 

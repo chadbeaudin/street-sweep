@@ -270,4 +270,36 @@ describe('POST /api/generate imported route (#35)', () => {
         await POST(makeRequest({ bbox: validBbox, importedRoute: track, detourToleranceM: 5000 }));
         expect(mockJson.mock.calls[0][1]?.status).toBe(400);
     });
+
+    it('rejects an oversized selectionBox before fetching OSM (#252)', async () => {
+        mockJson.mockClear();
+        mockedFetchOSM.mockClear();
+        await POST(makeRequest({
+            bbox: validBbox,
+            selectionBoxes: [{ south: 0, north: 50, west: 0, east: 50 }],
+        }));
+        expect(mockJson.mock.calls[0][1]?.status).toBe(400);
+        expect(mockedFetchOSM).not.toHaveBeenCalled();
+    });
+
+    it('rejects empty selectionPolygons and out-of-range bbox (#252)', async () => {
+        mockJson.mockClear();
+        await POST(makeRequest({ bbox: validBbox, selectionPolygons: [[]] }));
+        expect(mockJson.mock.calls[0][1]?.status).toBe(400);
+
+        mockJson.mockClear();
+        await POST(makeRequest({ bbox: { north: 120, south: 0, east: 1, west: 0 } }));
+        expect(mockJson.mock.calls[0][1]?.status).toBe(400);
+    });
+
+    it('rejects an importedRoute spanning over 55km (#252)', async () => {
+        mockJson.mockClear();
+        mockedFetchOSM.mockClear();
+        await POST(makeRequest({
+            bbox: validBbox,
+            importedRoute: [[-104.7, 39.0], [-104.0, 39.7]],
+        }));
+        expect(mockJson.mock.calls[0][1]?.status).toBe(400);
+        expect(mockedFetchOSM).not.toHaveBeenCalled();
+    });
 });

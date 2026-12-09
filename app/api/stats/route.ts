@@ -1,4 +1,5 @@
 import { withApiMetrics, incrementMetric } from '@/lib/metrics';
+import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
 import { errorResponse } from '@/lib/apiErrors';
 import { resolveAthleteId } from '@/lib/strava';
@@ -58,4 +59,4 @@ async function handlePOST(request: Request) {
     }
 }
 
-export const POST = withApiMetrics('POST', '/api/stats', handlePOST);
+export const POST = withApiMetrics('POST', '/api/stats', withRateLimit('stats', handlePOST));
