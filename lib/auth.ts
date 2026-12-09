@@ -126,17 +126,17 @@ export const authOptions: NextAuthOptions = {
         // surface id + athleteId too so the client/API routes can key off them.
         async session({ session, user }) {
             if (session.user) {
-                const athleteId = (user as { athleteId?: string | null }).athleteId ?? null;
-                (session.user as any).id = user.id;
-                (session.user as any).athleteId = athleteId;
-                (session.user as any).isAdmin = (user as any).isAdmin === true;
+                const athleteId = user.athleteId ?? null;
+                session.user.id = user.id;
+                session.user.athleteId = athleteId;
+                session.user.isAdmin = user.isAdmin === true;
                 const linked = athleteId
                     ? await prisma.account.findFirst({
                         where: { userId: user.id, provider: 'strava', refresh_token: { not: null } },
                         select: { id: true },
                     }).catch(() => null)
                     : null;
-                (session.user as any).stravaConnected = !!linked;
+                session.user.stravaConnected = !!linked;
                 alertUserActive(user);
                 touchUserLastSeen(user.id);
             }
