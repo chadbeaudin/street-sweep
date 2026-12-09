@@ -56,7 +56,7 @@ describe('POST /api/ftp', () => {
     });
 
     it('refreshes a stale cache incrementally from its stored scan state (#148)', async () => {
-        const readings = [{ value: 250, date: '2024-01-01T00:00:00Z', activityId: 1 }];
+        const readings = [{ value: 250, date: '2024-01-01T00:00:00Z', activityId: '1' }];
         const scanned = { '1': 1 };
         mockedFindUnique.mockResolvedValueOnce({ athleteId: 'athlete-1', readings, scanned, refreshedAt: new Date(0) } as any);
         mockedFetchFtp.mockResolvedValueOnce({ readings, scanned });

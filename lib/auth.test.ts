@@ -16,6 +16,7 @@ import { alertNewUser, alertUserActive } from './userAlerts';
 type StravaProviderOptions = {
     authorization: { params: { scope: string } };
     token: { request: (ctx: { params: Record<string, string> }) => Promise<{ tokens: Record<string, unknown> }> };
+    profile: (profile: Record<string, unknown>) => Record<string, unknown>;
 };
 
 const strava = () => (authOptions.providers[0] as unknown as { options: StravaProviderOptions }).options;
@@ -53,6 +54,12 @@ describe('Strava sign-in', () => {
             account: { provider: 'google', providerAccountId: 'g', type: 'oauth', refresh_token: 'r' },
         });
         expect(prisma.account.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('uses id_str for 64-bit athlete IDs above Number.MAX_SAFE_INTEGER (#244)', () => {
+        const bigId = '9007199254740993';
+        const user = strava().profile({ id: 9007199254740992, id_str: bigId, firstname: 'Ada', lastname: 'Lovelace', profile: 'https://img' });
+        expect(user).toMatchObject({ id: bigId, athleteId: bigId, name: 'Ada Lovelace' });
     });
 });
 

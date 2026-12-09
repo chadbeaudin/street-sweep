@@ -46,5 +46,5 @@ export function parseFtpFromNamedActivityComment(text: string): number | null {
 export interface FtpReading {
     value: number;
     date: string; // ISO, the activity's start date
-    activityId: number;
+    activityId: string;
 }

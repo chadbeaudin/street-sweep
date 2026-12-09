@@ -13,7 +13,7 @@ const TEST_ATHLETE_ID = '__test_athlete_verification__';
 
 const fakeActivities: StravaActivity[] = [
     {
-        id: 111111,
+        id: '111111',
         name: 'Test Ride A',
         map: { summary_polyline: 'a}~vHtwwe@sB{Ac@a@]KMs@' },
         start_date: '2026-08-01T12:00:00Z',
@@ -23,7 +23,7 @@ const fakeActivities: StravaActivity[] = [
         sport_type: 'Ride',
     },
     {
-        id: 222222,
+        id: '222222',
         name: 'Test Ride B — special chars "quotes" & <tags>',
         map: { summary_polyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`@' },
         start_date: '2026-08-02T09:30:00Z',

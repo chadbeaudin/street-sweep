@@ -32,7 +32,7 @@ function isRealTrack(poly: [number, number][]): boolean {
 }
 
 export interface StravaActivity {
-    id: number;
+    id: string;
     name: string;
     map: {
         summary_polyline: string;
@@ -45,6 +45,21 @@ export interface StravaActivity {
     sport_type?: string;
     gear_id?: string | null;
     comment_count?: number;
+}
+
+type RawStravaIdObj = { id_str?: unknown; id?: unknown };
+
+// Strava 64-bit IDs exceed Number.MAX_SAFE_INTEGER; prefer id_str when present.
+export function extractStravaId(obj: RawStravaIdObj | null | undefined): string {
+    if (typeof obj?.id_str === 'string' && obj.id_str.length > 0) return obj.id_str;
+    if (typeof obj?.id === 'string' && obj.id.length > 0) return obj.id;
+    if (typeof obj?.id === 'number' && Number.isFinite(obj.id)) return String(obj.id);
+    return '';
+}
+
+function normalizeCachedActivities(raw: unknown): StravaActivity[] {
+    if (!Array.isArray(raw)) return [];
+    return raw.map(a => ({ ...a, id: extractStravaId(a as RawStravaIdObj) }));
 }
 
 export interface RiddenActivities {
@@ -86,12 +101,10 @@ export async function fetchCyclingRiddenRoads(creds?: { clientId?: string; clien
     // and can flatten a tight loop or curve down to almost nothing, which made
     // ridden-road matching miss streets a rider had genuinely covered.
     const detailRows = await prisma.stravaActivityDetail.findMany({
-        where: { activityId: { in: realCandidates.map(a => a.id.toString()) } },
+        where: { activityId: { in: realCandidates.map(a => a.id) } },
     }).catch(() => [] as { activityId: string; polyline: string }[]);
     const detailByActivity = new Map(detailRows.map(d => [d.activityId, d.polyline]));
 
-    // Before reading stored tracks, so a track fetched (and its tiles
-    // invalidated) on this call is also the one matched on this call.
     try {
         await fetchRecentActivityStreams(athleteId, realCandidates, creds);
     } catch (e: any) {
@@ -99,16 +112,16 @@ export async function fetchCyclingRiddenRoads(creds?: { clientId?: string; clien
     }
     const streamRows = fullResolution
         ? await prisma.stravaActivityStream.findMany({
-            where: { activityId: { in: realCandidates.map(a => a.id.toString()) }, polyline: { not: '' } },
+            where: { activityId: { in: realCandidates.map(a => a.id) }, polyline: { not: '' } },
         }).catch(() => [] as { activityId: string; polyline: string }[])
         : [];
     const streamByActivity = new Map(streamRows.map(s => [s.activityId, s.polyline]));
 
     const real = realCandidates
-        .map(a => {
-            const id = a.id.toString();
-            return { a, poly: polyline.decode(streamByActivity.get(id) || detailByActivity.get(id) || a.map.summary_polyline) as [number, number][] };
-        })
+        .map(a => ({
+            a,
+            poly: polyline.decode(streamByActivity.get(a.id) || detailByActivity.get(a.id) || a.map.summary_polyline) as [number, number][],
+        }))
         .filter(({ poly }) => isRealTrack(poly));
 
     // Gradually backfill detail for real rides not yet cached, bounded per call so
@@ -148,10 +161,10 @@ export async function fetchActivitiesForYear(creds: { clientId?: string; clientS
     const all = await getCachedOrFetchActivities(creds, { staleOk: true });
     const candidates = all.filter(a => a.start_date?.startsWith(`${year}-`) && isModeActivity(a.sport_type || a.type, mode));
     const detailRows = await prisma.stravaActivityDetail.findMany({
-        where: { activityId: { in: candidates.map(a => a.id.toString()) } },
+        where: { activityId: { in: candidates.map(a => a.id) } },
     }).catch(() => [] as { activityId: string; polyline: string }[]);
     const detailByActivity = new Map(detailRows.map(d => [d.activityId, d.polyline]));
-    return candidates.filter(a => isRealTrack(polyline.decode(detailByActivity.get(a.id.toString()) || a.map.summary_polyline) as [number, number][]));
+    return candidates.filter(a => isRealTrack(polyline.decode(detailByActivity.get(a.id) || a.map.summary_polyline) as [number, number][]));
 }
 
 // Every real-world ride of the mode as a track, preferring the stored full-resolution
@@ -160,7 +173,7 @@ export async function fetchRideTracks(creds: { clientId?: string; clientSecret?:
     const all = await getCachedOrFetchActivities(creds, { staleOk: true });
     const candidates = all.filter(a => isModeActivity(a.sport_type || a.type, mode));
     const detailRows = await prisma.stravaActivityDetail.findMany({
-        where: { activityId: { in: candidates.map(a => a.id.toString()) } },
+        where: { activityId: { in: candidates.map(a => a.id) } },
     }).catch(() => [] as { activityId: string; polyline: string }[]);
     const detailByActivity = new Map(detailRows.map(d => [d.activityId, d.polyline]));
     return candidates
@@ -170,7 +183,7 @@ export async function fetchRideTracks(creds: { clientId?: string; clientSecret?:
             startDate: a.start_date ?? '',
             distanceM: a.distance ?? 0,
             elevationGainM: a.total_elevation_gain ?? 0,
-            poly: polyline.decode(detailByActivity.get(a.id.toString()) || a.map.summary_polyline) as [number, number][],
+            poly: polyline.decode(detailByActivity.get(a.id) || a.map.summary_polyline) as [number, number][],
         }))
         .filter(r => isRealTrack(r.poly));
 }
@@ -261,8 +274,9 @@ export async function getStravaAthleteId(accessToken: string): Promise<string> {
     });
     if (!res.ok) throw new Error(`Strava /athlete failed: ${res.status}`);
     const data = await res.json();
-    if (!data?.id) throw new Error('Strava /athlete response missing id');
-    return String(data.id);
+    const athleteId = extractStravaId(data);
+    if (!athleteId) throw new Error('Strava /athlete response missing id');
+    return athleteId;
 }
 
 // Resolving the athlete ID costs a live Strava call (token refresh + /athlete),
@@ -328,12 +342,15 @@ async function fetchAllStravaActivitiesWithToken(accessToken: string, after?: nu
             throw new Error(errorMessage);
         }
 
-        const activities = await response.json() as StravaActivity[];
+        const activities = await response.json() as (Omit<StravaActivity, 'id'> & RawStravaIdObj)[];
         if (activities.length === 0) {
             hasMore = false;
         } else {
-            // Only include activities with polylines
-            allActivities.push(...activities.filter(a => a.map && a.map.summary_polyline));
+            allActivities.push(
+                ...activities
+                    .filter(a => a.map && a.map.summary_polyline)
+                    .map(a => ({ ...a, id: extractStravaId(a) })),
+            );
             page++;
         }
 
@@ -358,7 +375,7 @@ async function getCachedOrFetchActivities(creds?: { clientId?: string; clientSec
     const athleteId = await resolveAthleteId(creds);
 
     const cached = await prisma.stravaActivityCache.findUnique({ where: { athleteId } }).catch(() => null);
-    const cachedActivities = (cached?.activities ?? []) as unknown as StravaActivity[];
+    const cachedActivities = normalizeCachedActivities(cached?.activities);
     if (cached && Date.now() - cached.syncedAt.getTime() < ACTIVITY_CACHE_TTL_MS) {
         console.log(`[Strava] Serving ${cachedActivities.length} activities from Postgres cache for athlete ${athleteId}`);
         return cachedActivities;
@@ -408,11 +425,11 @@ export async function fetchStravaActivity(accessToken: string, activityId: strin
     });
     if (res.status === 404 || res.status === 403) return null;
     if (!res.ok) throw new Error(`Strava activity ${activityId} fetch failed: ${res.status}`);
-    const d = await res.json() as StravaActivity & { map?: { summary_polyline?: string; polyline?: string } };
+    const d = await res.json() as Omit<StravaActivity, 'id'> & RawStravaIdObj & { map?: { summary_polyline?: string; polyline?: string } };
     if (!d.map?.summary_polyline) return null; // no GPS track: excluded from the list like fetchAllStravaActivitiesWithToken does
     return {
         activity: {
-            id: d.id,
+            id: extractStravaId(d) || activityId,
             name: d.name,
             map: { summary_polyline: d.map.summary_polyline },
             start_date: d.start_date,
@@ -456,17 +473,17 @@ const DETAIL_BACKFILL_BATCH_SIZE = 8;
 
 async function backfillActivityDetails(
     athleteId: string,
-    activities: { id: number }[],
+    activities: { id: string }[],
     creds?: { clientId?: string; clientSecret?: string; refreshToken?: string }
 ): Promise<void> {
     if (activities.length === 0) return;
-    const ids = activities.map(a => a.id.toString());
+    const ids = activities.map(a => a.id);
     const existing = await prisma.stravaActivityDetail.findMany({
         where: { activityId: { in: ids } },
         select: { activityId: true },
     }).catch(() => [] as { activityId: string }[]);
     const have = new Set(existing.map(e => e.activityId));
-    const missing = activities.filter(a => !have.has(a.id.toString())).slice(0, DETAIL_BACKFILL_BATCH_SIZE);
+    const missing = activities.filter(a => !have.has(a.id)).slice(0, DETAIL_BACKFILL_BATCH_SIZE);
     if (missing.length === 0) return; // steady state: no Strava calls at all
 
     const accessToken = await getStravaAccessToken(creds);
@@ -485,8 +502,8 @@ async function backfillActivityDetails(
             // update for the activity overwrites it if a track appears.
             const fullPolyline = detail.map?.polyline ?? '';
             await prisma.stravaActivityDetail.upsert({
-                where: { activityId: activity.id.toString() },
-                create: { activityId: activity.id.toString(), athleteId, polyline: fullPolyline },
+                where: { activityId: activity.id },
+                create: { activityId: activity.id, athleteId, polyline: fullPolyline },
                 update: { athleteId, polyline: fullPolyline },
             });
         } catch (e: any) {
@@ -503,17 +520,17 @@ const STREAM_BATCH_SIZE = 5;
 
 async function fetchRecentActivityStreams(
     athleteId: string,
-    activities: { id: number; start_date: string }[],
+    activities: { id: string; start_date: string }[],
     creds?: { clientId?: string; clientSecret?: string; refreshToken?: string }
 ): Promise<void> {
     const recent = activities.filter(a => Date.now() - Date.parse(a.start_date) < STREAM_WINDOW_MS);
     if (recent.length === 0) return;
     const existing = await prisma.stravaActivityStream.findMany({
-        where: { activityId: { in: recent.map(a => a.id.toString()) } },
+        where: { activityId: { in: recent.map(a => a.id) } },
         select: { activityId: true },
     });
     const have = new Set(existing.map(e => e.activityId));
-    const missing = recent.filter(a => !have.has(a.id.toString())).slice(0, STREAM_BATCH_SIZE);
+    const missing = recent.filter(a => !have.has(a.id)).slice(0, STREAM_BATCH_SIZE);
     if (missing.length === 0) return; // steady state: no Strava calls at all
 
     const accessToken = await getStravaAccessToken(creds);
@@ -530,8 +547,8 @@ async function fetchRecentActivityStreams(
         // An empty row records "no GPS stream" (manual/indoor entry) so it isn't refetched every sync.
         const encoded = track.length >= 2 ? polyline.encode(track) : '';
         await prisma.stravaActivityStream.upsert({
-            where: { activityId: activity.id.toString() },
-            create: { activityId: activity.id.toString(), athleteId, polyline: encoded },
+            where: { activityId: activity.id },
+            create: { activityId: activity.id, athleteId, polyline: encoded },
             update: { athleteId, polyline: encoded },
         });
         if (track.length >= 2) await invalidateRiddenTilesForTrack(athleteId, track);
@@ -553,7 +570,7 @@ export async function forceSyncStravaActivities(creds?: { clientId?: string; cli
     const athleteId = await getStravaAthleteId(accessToken);
     if (creds?.refreshToken) ATHLETE_ID_CACHE.set(creds.refreshToken, athleteId);
     const cached = await prisma.stravaActivityCache.findUnique({ where: { athleteId } }).catch(() => null);
-    const { changed } = await syncActivities(athleteId, accessToken, cached ? cached.activities as unknown as StravaActivity[] : null, { full: true });
+    const { changed } = await syncActivities(athleteId, accessToken, cached ? normalizeCachedActivities(cached.activities) : null, { full: true });
     if (changed) await enqueueAthleteSync(athleteId, 'recompute', { creds });
 }
 
@@ -586,11 +603,11 @@ export async function fetchFtpReadings(creds?: { clientId?: string; clientSecret
     const headers = async () => authHeaders ??= { Authorization: `Bearer ${await getStravaAccessToken(creds)}` };
 
     for (const activity of activities) {
-        const key = activity.id.toString();
+        const key = activity.id;
         const commentCount = activity.comment_count ?? 0;
         scanned[key] = commentCount;
         if (previousScanned[key] === commentCount) {
-            readings.push(...previousReadings.filter(r => r.activityId === activity.id));
+            readings.push(...previousReadings.filter(r => String(r.activityId) === key).map(r => ({ ...r, activityId: key })));
             continue;
         }
 

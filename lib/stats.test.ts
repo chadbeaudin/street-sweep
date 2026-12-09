@@ -304,20 +304,20 @@ describe('stats time formatting (#230)', () => {
 
 describe('stats.computeYearDetail', () => {
     it("carries each ride's moving time into the ride, its month and the summary (#230)", () => {
-        const at = (id: number, start_date: string, moving_time: number, extra = {}) => ({ id, name: `Ride ${id}`, start_date, distance: 16093.44, moving_time, type: 'Ride', ...extra });
-        const detail = computeYearDetail(2025, [at(1, '2025-03-01T10:00:00Z', 5400, { sport_type: 'MountainBikeRide' }), at(2, '2025-03-02T10:00:00Z', 3600)]);
-        expect(detail.rides.find(r => r.id === 1)!.hours).toBeCloseTo(1.5, 5);
+        const at = (id: string, start_date: string, moving_time: number, extra = {}) => ({ id, name: `Ride ${id}`, start_date, distance: 16093.44, moving_time, type: 'Ride', ...extra });
+        const detail = computeYearDetail(2025, [at('1', '2025-03-01T10:00:00Z', 5400, { sport_type: 'MountainBikeRide' }), at('2', '2025-03-02T10:00:00Z', 3600)]);
+        expect(detail.rides.find(r => r.id === '1')!.hours).toBeCloseTo(1.5, 5);
         expect(detail.months[2]).toMatchObject({ mountainHours: expect.closeTo(1.5, 5), roadGravelHours: expect.closeTo(1, 5) });
         expect(summarizeRides(detail.rides).hours).toBeCloseTo(2.5, 5);
     });
 
-    const ride = (id: number, start_date: string, miles: number, extra: Record<string, unknown> = {}) => ({
+    const ride = (id: string, start_date: string, miles: number, extra: Record<string, unknown> = {}) => ({
         id, name: `Ride ${id}`, start_date, distance: miles * 1609.344, total_elevation_gain: 100, type: 'Ride', ...extra,
     });
 
     it('lists the year\'s rides newest first', () => {
-        const detail = computeYearDetail(2025, [ride(1, '2025-01-05T10:00:00Z', 10), ride(2, '2025-03-09T10:00:00Z', 20), ride(3, '2025-03-09T15:00:00Z', 5)]);
-        expect(detail.rides.map(r => r.id)).toEqual([3, 2, 1]);
+        const detail = computeYearDetail(2025, [ride('1', '2025-01-05T10:00:00Z', 10), ride('2', '2025-03-09T10:00:00Z', 20), ride('3', '2025-03-09T15:00:00Z', 5)]);
+        expect(detail.rides.map(r => r.id)).toEqual(['3', '2', '1']);
         expect(detail.rides[0]).toMatchObject({ name: 'Ride 3', date: '2025-03-09T15:00:00Z' });
         expect(detail.rides[0].miles).toBeCloseTo(5);
     });
@@ -325,9 +325,9 @@ describe('stats.computeYearDetail', () => {
     it('fills all twelve months and splits them by the bike', () => {
         const frames = new Map([['mtb', 1], ['road', 3]]);
         const { months } = computeYearDetail(2025, [
-            ride(1, '2025-03-01T10:00:00Z', 10, { gear_id: 'mtb' }),
-            ride(2, '2025-03-02T10:00:00Z', 20, { gear_id: 'road' }),
-            ride(3, '2025-12-31T10:00:00Z', 5, { sport_type: 'MountainBikeRide' }),
+            ride('1', '2025-03-01T10:00:00Z', 10, { gear_id: 'mtb' }),
+            ride('2', '2025-03-02T10:00:00Z', 20, { gear_id: 'road' }),
+            ride('3', '2025-12-31T10:00:00Z', 5, { sport_type: 'MountainBikeRide' }),
         ], frames);
         expect(months).toHaveLength(12);
         expect(months[0]).toEqual({ month: 1, rides: 0, mountainMiles: 0, roadGravelMiles: 0, mountainHours: 0, roadGravelHours: 0 });
@@ -343,15 +343,15 @@ describe('stats.computeYearDetail', () => {
     });
 
     it('narrows to a month using the same bucket as the chart', () => {
-        const { rides, months } = computeYearDetail(2025, [ride(1, '2025-03-31T23:30:00Z', 10), ride(2, '2025-04-01T00:30:00Z', 20)]);
-        expect(ridesInMonth(rides, 3).map(r => r.id)).toEqual([1]);
-        expect(ridesInMonth(rides, 4).map(r => r.id)).toEqual([2]);
+        const { rides, months } = computeYearDetail(2025, [ride('1', '2025-03-31T23:30:00Z', 10), ride('2', '2025-04-01T00:30:00Z', 20)]);
+        expect(ridesInMonth(rides, 3).map(r => r.id)).toEqual(['1']);
+        expect(ridesInMonth(rides, 4).map(r => r.id)).toEqual(['2']);
         expect(ridesInMonth(rides, 3)).toHaveLength(months[2].rides);
         expect(ridesInMonth(rides, 5)).toEqual([]);
     });
 
     it('summarizes a set of rides', () => {
-        const { rides } = computeYearDetail(2025, [ride(1, '2025-03-09T10:00:00Z', 20), ride(2, '2025-03-09T15:00:00Z', 5), ride(3, '2025-03-10T10:00:00Z', 10)]);
+        const { rides } = computeYearDetail(2025, [ride('1', '2025-03-09T10:00:00Z', 20), ride('2', '2025-03-09T15:00:00Z', 5), ride('3', '2025-03-10T10:00:00Z', 10)]);
         const summary = summarizeRides(rides);
         expect(summary).toMatchObject({ rides: 3, activeDays: 2 });
         expect(summary.miles).toBeCloseTo(35);
