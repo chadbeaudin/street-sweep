@@ -1,17 +1,25 @@
 import { withApiMetrics } from '@/lib/metrics';
 import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { errorResponse } from '@/lib/apiErrors';
+import { parseBody } from '@/lib/validation';
 import { fetchCyclingRiddenRoads, forceSyncStravaActivities } from '@/lib/strava';
 import { resolveRequestStravaCredentials } from '@/lib/serverStravaCredentials';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { creditMatchingActivities } from '@/lib/routeCredit';
 
+const ActivitiesBody = z.object({
+    forceSync: z.boolean().optional(),
+    activityMode: z.string().optional(),
+});
+
 async function handlePOST(req: Request) {
     try {
-        const body = await req.json();
-        const { forceSync, activityMode } = body;
+        const parsed = await parseBody(req, ActivitiesBody);
+        if ('error' in parsed) return parsed.error;
+        const { forceSync, activityMode } = parsed.data;
         const mode: 'cycling' | 'running' = activityMode === 'running' ? 'running' : 'cycling';
 
         const stravaCredentials = await resolveRequestStravaCredentials();

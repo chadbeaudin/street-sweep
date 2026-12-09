@@ -1,7 +1,9 @@
 import { withApiMetrics, incrementMetric } from '@/lib/metrics';
 import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { errorResponse } from '@/lib/apiErrors';
+import { parseBody } from '@/lib/validation';
 import { resolveAthleteId } from '@/lib/strava';
 import { prisma } from '@/lib/prisma';
 import { resolveRequestStravaCredentials } from '@/lib/serverStravaCredentials';
@@ -22,10 +24,18 @@ interface StatsResponse extends Partial<StatsPayload> {
     computing: boolean;
 }
 
+const StatsBody = z.object({
+    activityMode: z.string().optional(),
+    refresh: z.boolean().optional(),
+    opened: z.boolean().optional(),
+});
+
 // A fast read of the worker-computed row: never computes in this process.
 async function handlePOST(request: Request) {
     try {
-        const body = await request.json() as { activityMode?: string; refresh?: boolean; opened?: boolean };
+        const parsed = await parseBody(request, StatsBody);
+        if ('error' in parsed) return parsed.error;
+        const body = parsed.data;
         if (body.opened) incrementMetric('usage.stats_open');
         const stravaCredentials = await resolveRequestStravaCredentials();
         if (!stravaCredentials) return NextResponse.json({ error: 'Sign in with Strava first' }, { status: 401 });
