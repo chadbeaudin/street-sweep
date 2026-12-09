@@ -2,6 +2,7 @@ jest.mock('./prisma', () => {
     const count = () => ({ count: jest.fn() });
     return {
         prisma: {
+            $queryRaw: jest.fn(),
             user: { ...count(), findUnique: jest.fn() }, account: count(), stravaActivityCache: count(), exportedRoute: count(),
             riddenRoadsJob: { groupBy: jest.fn() },
             stravaSyncEvent: { count: jest.fn(), findFirst: jest.fn() },
@@ -131,7 +132,11 @@ describe('summarizeFailures (#117)', () => {
 describe('getAdminStats (#117)', () => {
     it('assembles user, queue and API figures', async () => {
         const now = Date.UTC(2026, 9, 16);
-        p.user.count.mockResolvedValue(5);
+        p.$queryRaw.mockResolvedValue([{
+            total: BigInt(5), credit_on: BigInt(2),
+            new_day: BigInt(1), new_week: BigInt(2), new_month: BigInt(3),
+            active_day: BigInt(4), active_week: BigInt(5), active_month: BigInt(5),
+        }]);
         p.account.count.mockResolvedValue(4);
         p.stravaActivityCache.count.mockResolvedValue(3);
         p.exportedRoute.count.mockResolvedValue(7);
@@ -144,11 +149,12 @@ describe('getAdminStats (#117)', () => {
 
         const stats = await getAdminStats(now);
 
-        expect(stats.users).toMatchObject({ total: 5, stravaLinked: 4, withHistory: 3 });
+        expect(stats.users).toMatchObject({ total: 5, stravaLinked: 4, withHistory: 3, creditOn: 2, active: { day: 4, week: 5, month: 5 } });
         expect(stats.queues.riddenRoads).toEqual({ queued: 2, failed: 1 });
         expect(stats.queues.stravaSync).toEqual({ pending: 1, retrying: 1, oldestAgeMs: 90_000 });
         expect(stats.api[0]).toMatchObject({ route: 'GET /api/account', requests: 9 });
-        expect(p.user.count).toHaveBeenCalledWith({ where: { lastSeenAt: { gte: new Date(now - 24 * 60 * 60 * 1000) } } });
+        expect(p.$queryRaw).toHaveBeenCalledTimes(1);
+        expect(p.user.count).not.toHaveBeenCalled();
         expect(stats.observability.services).toEqual([{ service: 'strava', requests: 4, errors: 0, rateLimited: 0, breaker: 0 }]);
         expect(stats.usage.routes).toEqual({ point: 2 });
         expect(p.metricCounter.groupBy.mock.calls[0][0].where).toEqual({ bucket: { gte: new Date(now - 24 * 60 * 60 * 1000) } });
