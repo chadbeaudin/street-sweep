@@ -61,13 +61,14 @@ if (process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET) {
         // StravaActivityDetail, etc.) -- the Prisma adapter persists whatever
         // profile() returns, so this is enough to populate it at sign-in.
         profile(profile) {
-            const athleteId = String(profile.id);
+            const raw = profile as { id_str?: string; id: string | number; firstname?: string; lastname?: string; profile?: string };
+            const athleteId = typeof raw.id_str === 'string' && raw.id_str.length > 0 ? raw.id_str : String(raw.id);
             return {
                 id: athleteId,
                 athleteId,
-                name: `${profile.firstname} ${profile.lastname}`.trim() || `Athlete ${athleteId}`,
+                name: `${raw.firstname ?? ''} ${raw.lastname ?? ''}`.trim() || `Athlete ${athleteId}`,
                 email: null,
-                image: profile.profile,
+                image: raw.profile,
             } as any;
         },
     }));

@@ -30,9 +30,21 @@ describe('forwardToBridge (#138)', () => {
         expect(url).toBe('http://bridge:8095/events');
         expect(init.headers['X-Bridge-Secret']).toBe('s3cret');
         expect(JSON.parse(init.body)).toEqual({
-            id: 7, athlete_id: 42, aspect_type: 'create', start_date: '2026-11-02T16:00:00Z',
+            id: '7', athlete_id: '42', aspect_type: 'create', start_date: '2026-11-02T16:00:00Z',
             device_name: 'MyWhoosh', sport_type: 'VirtualRide', total_photo_count: 1, name: 'ride',
         });
+    });
+
+    it('preserves 64-bit activity and athlete IDs above Number.MAX_SAFE_INTEGER (#244)', async () => {
+        const bigAct = '9007199254740993';
+        const bigAth = '9007199254740995';
+        process.env.BRIDGE_ATHLETE_ID = bigAth;
+        (global.fetch as jest.Mock).mockReset()
+            .mockResolvedValueOnce({ ok: true, json: async () => ({ ...stravaActivity, id: 9007199254740992, id_str: bigAct }) })
+            .mockResolvedValueOnce({ ok: true });
+        await forwardToBridge(bigAth, 'token', [{ ...event('create', bigAct), athleteId: bigAth }]);
+        const [, init] = (global.fetch as jest.Mock).mock.calls[1];
+        expect(JSON.parse(init.body)).toMatchObject({ id: bigAct, athlete_id: bigAth });
     });
 
     it('does nothing for other athletes or until configured', async () => {

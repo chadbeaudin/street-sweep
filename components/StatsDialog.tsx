@@ -97,7 +97,7 @@ function itemsForStep(bs: BikingGeographies, step: DrillStep): { name: string; c
 interface FtpReading {
     value: number;
     date: string;
-    activityId: number;
+    activityId: string;
 }
 
 function formatDaysAgo(dateIso: string): string {

@@ -135,7 +135,7 @@ export function computeRideTypeBreakdown(types: string[], distancesM: number[], 
 }
 
 export interface YearRide {
-    id: number;
+    id: string;
     name: string;
     date: string;
     miles: number;
@@ -151,7 +151,7 @@ export interface YearDetail {
 }
 
 interface YearActivity {
-    id: number;
+    id: string;
     name: string;
     start_date: string;
     distance?: number;
@@ -166,7 +166,7 @@ export function computeYearDetail(year: number, activities: YearActivity[], gear
     const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, rides: 0, mountainMiles: 0, roadGravelMiles: 0, mountainHours: 0, roadGravelHours: 0 }));
     const rides = activities.map(a => {
         const ride: YearRide = {
-            id: a.id,
+            id: String(a.id),
             name: a.name,
             date: a.start_date,
             miles: (a.distance || 0) / METERS_PER_MILE,
