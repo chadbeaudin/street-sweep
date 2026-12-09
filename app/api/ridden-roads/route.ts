@@ -1,26 +1,32 @@
 import { withApiMetrics } from '@/lib/metrics';
+import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { errorResponse } from '@/lib/apiErrors';
 import { resolveAthleteId } from '@/lib/strava';
+import { BBox as BBoxSchema, parseBody } from '@/lib/validation';
 import {
     riddenRoadsCacheKey,
     refreshRiddenRoadsInBackground,
     getCachedRiddenTiles,
-    tilesForBbox,
-    capTilesNearCenter,
+    cappedTilesForBbox,
     MAX_TILES,
     ActivityMode,
-    BBox,
 } from '@/lib/riddenRoadsRefresh';
 import { resolveRequestStravaCredentials } from '@/lib/serverStravaCredentials';
 
 const FRESH_TTL_MS = 24 * 60 * 60 * 1000;
 
+const RiddenRoadsBody = z.object({
+    activityMode: z.string().optional(),
+    bbox: BBoxSchema.optional(),
+});
 
 async function handlePOST(request: Request) {
     try {
-        const body = await request.json() as { activityMode?: string; bbox?: BBox };
-        const { activityMode, bbox } = body;
+        const parsed = await parseBody(request, RiddenRoadsBody);
+        if ('error' in parsed) return parsed.error;
+        const { activityMode, bbox } = parsed.data;
         const stravaCredentials = await resolveRequestStravaCredentials();
         if (!stravaCredentials) return NextResponse.json({ error: 'Sign in with Strava first' }, { status: 401 });
         if (!bbox) {
@@ -30,13 +36,9 @@ async function handlePOST(request: Request) {
         const athleteId = await resolveAthleteId(stravaCredentials);
         const key = riddenRoadsCacheKey(athleteId, mode);
 
-        const { tiles, truncated } = capTilesNearCenter(tilesForBbox(bbox), bbox, MAX_TILES);
+        const { tiles, truncated } = cappedTilesForBbox(bbox, MAX_TILES);
         const { tiles: tileRoads, refreshedAt, missing } = await getCachedRiddenTiles(key, tiles, FRESH_TTL_MS);
 
-        // We just (re-)enqueued every missing tile ourselves, so "still
-        // refreshing" is exactly "is anything still missing" -- no separate
-        // job-status lookup needed (and none of its enqueue-then-immediately-
-        // check-status race).
         if (missing.length > 0) refreshRiddenRoadsInBackground(athleteId, stravaCredentials, mode, missing);
 
         return NextResponse.json({
@@ -51,4 +53,4 @@ async function handlePOST(request: Request) {
     }
 }
 
-export const POST = withApiMetrics('POST', '/api/ridden-roads', handlePOST);
+export const POST = withApiMetrics('POST', '/api/ridden-roads', withRateLimit('riddenRoads', handlePOST));

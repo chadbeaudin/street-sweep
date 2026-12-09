@@ -15,6 +15,15 @@ const SEMICIRCLES_TO_DEG = 180 / Math.pow(2, 31);
 // resource-exhaustion vector, worse on a memory-constrained machine (see the
 // prod OOM fixes elsewhere in this codebase).
 const MAX_IMPORT_FILE_BYTES = 20 * 1024 * 1024; // 20MB
+const MAX_MULTIPART_OVERHEAD_BYTES = 1024 * 1024; // 1MB multipart framing headroom
+
+function extractTagText(body: string, openTag: string, closeTag: string): string | null {
+    const start = body.indexOf(openTag);
+    if (start === -1) return null;
+    const valStart = start + openTag.length;
+    const end = body.indexOf(closeTag, valStart);
+    return end === -1 ? null : body.slice(valStart, end);
+}
 
 function parseFit(buffer: Buffer): Coord[] {
     const { Decoder, Stream } = require('@garmin/fitsdk'); // eslint-disable-line
@@ -40,23 +49,47 @@ function parseFit(buffer: Buffer): Coord[] {
 
 function parseTcx(text: string): Coord[] {
     const coords: Coord[] = [];
-    const tpRe = /<Trackpoint>([\s\S]*?)<\/Trackpoint>/g;
-    let m: RegExpExecArray | null;
-    while ((m = tpRe.exec(text)) !== null) {
-        const body = m[1];
-        const latMatch = /<LatitudeDegrees>([^<]+)<\/LatitudeDegrees>/.exec(body);
-        const lonMatch = /<LongitudeDegrees>([^<]+)<\/LongitudeDegrees>/.exec(body);
-        if (!latMatch || !lonMatch) continue;
-        const lat = parseFloat(latMatch[1]);
-        const lon = parseFloat(lonMatch[1]);
-        const eleMatch = /<AltitudeMeters>([^<]+)<\/AltitudeMeters>/.exec(body);
-        coords.push(eleMatch ? [lon, lat, parseFloat(eleMatch[1])] : [lon, lat]);
+    const openTag = '<Trackpoint>';
+    const closeTag = '</Trackpoint>';
+    let pos = 0;
+    while (pos < text.length) {
+        const start = text.indexOf(openTag, pos);
+        if (start === -1) break;
+        const bodyStart = start + openTag.length;
+        const end = text.indexOf(closeTag, bodyStart);
+        if (end === -1) break;
+        const body = text.slice(bodyStart, end);
+        pos = end + closeTag.length;
+
+        const latStr = extractTagText(body, '<LatitudeDegrees>', '</LatitudeDegrees>');
+        const lonStr = extractTagText(body, '<LongitudeDegrees>', '</LongitudeDegrees>');
+        if (!latStr || !lonStr) continue;
+        const lat = parseFloat(latStr);
+        const lon = parseFloat(lonStr);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+
+        const eleStr = extractTagText(body, '<AltitudeMeters>', '</AltitudeMeters>');
+        if (eleStr !== null) {
+            const ele = parseFloat(eleStr);
+            if (Number.isFinite(ele)) {
+                coords.push([lon, lat, ele]);
+                continue;
+            }
+        }
+        coords.push([lon, lat]);
     }
     return coords;
 }
 
 async function handlePOST(request: Request) {
     try {
+        const contentLengthHeader = request.headers.get('content-length');
+        if (contentLengthHeader !== null) {
+            const contentLength = Number(contentLengthHeader);
+            if (Number.isFinite(contentLength) && contentLength > MAX_IMPORT_FILE_BYTES + MAX_MULTIPART_OVERHEAD_BYTES) {
+                return NextResponse.json({ error: `File too large (max ${MAX_IMPORT_FILE_BYTES / (1024 * 1024)}MB)` }, { status: 413 });
+            }
+        }
         const formData = await request.formData();
         const file = formData.get('file') as File | null;
         if (!file) {

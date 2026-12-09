@@ -14,7 +14,15 @@ export const RATE_LIMITS = {
     path: 60,
     import: 10,
     exportFit: 20,
+    exportGarmin: 5,
     clientError: 60,
+    suggest: 20,
+    stravaActivities: 20,
+    riddenRoads: 120,
+    stats: 20,
+    statsYear: 30,
+    exportedRoutes: 30,
+    rwgps: 30,
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;
@@ -26,13 +34,14 @@ let nextSweep = 0;
 
 // Fly's proxy sets Fly-Client-IP and overwrites any client-sent value; the
 // X-Forwarded-For fallback only applies off Fly (local dev, the worker).
-export function clientIp(request: Request): string {
-    return request.headers.get('fly-client-ip')
-        ?? request.headers.get('x-forwarded-for')?.split(',')[0].trim()
+export function clientIp(request?: Request): string {
+    return request?.headers?.get('fly-client-ip')
+        ?? request?.headers?.get('x-forwarded-for')?.split(',')[0].trim()
         ?? 'unknown';
 }
 
-// Seconds until the caller may retry, or null when the request is allowed.
+const MAX_WINDOWS = 10_000;
+
 export function consume(key: string, limit: number, now = Date.now()): number | null {
     if (now >= nextSweep) {
         for (const [k, w] of windows) if (now >= w.resetAt) windows.delete(k);
@@ -40,6 +49,10 @@ export function consume(key: string, limit: number, now = Date.now()): number | 
     }
     const w = windows.get(key);
     if (!w || now >= w.resetAt) {
+        if (!w && windows.size >= MAX_WINDOWS) {
+            const oldest = windows.keys().next().value;
+            if (oldest !== undefined) windows.delete(oldest);
+        }
         windows.set(key, { count: 1, resetAt: now + WINDOW_MS });
         return null;
     }

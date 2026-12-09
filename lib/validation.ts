@@ -11,15 +11,17 @@ import { NextResponse } from 'next/server';
 // real routes/activities/imports never come remotely close to these sizes.
 
 export const LatLon = z.object({
-    lat: z.number().finite(),
-    lon: z.number().finite(),
+    lat: z.number().finite().min(-90).max(90),
+    lon: z.number().finite().min(-180).max(180),
 });
 
 export const BBox = z.object({
-    north: z.number().finite(),
-    south: z.number().finite(),
-    east: z.number().finite(),
-    west: z.number().finite(),
+    north: z.number().finite().min(-90).max(90),
+    south: z.number().finite().min(-90).max(90),
+    east: z.number().finite().min(-180).max(180),
+    west: z.number().finite().min(-180).max(180),
+}).refine(b => b.north >= b.south && b.east >= b.west, {
+    message: 'Bounding box must satisfy north >= south and east >= west',
 });
 
 // [lat, lon] or [lon, lat, elevation?] depending on call site -- this file

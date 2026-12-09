@@ -39,6 +39,27 @@ describe('POST /api/import', () => {
         const res = await POST(makeFileRequest(file));
         expect(res.status).toBe(400);
     });
+
+    it('rejects oversized Content-Length before buffering formData (#252)', async () => {
+        const req = new Request('http://localhost:3888/api/import', {
+            method: 'POST',
+            headers: { 'content-length': String(50 * 1024 * 1024) },
+        });
+        const res = await POST(req);
+        expect(res.status).toBe(413);
+    });
+
+    it('parses valid TCX and handles adversarial unclosed Trackpoint tags in linear time (#252)', async () => {
+        const tcx = '<TrainingCenterDatabase><Track><Trackpoint><Position><LatitudeDegrees>47.65</LatitudeDegrees><LongitudeDegrees>-117.42</LongitudeDegrees></Position><AltitudeMeters>600</AltitudeMeters></Trackpoint><Trackpoint><Position><LatitudeDegrees>47.66</LatitudeDegrees><LongitudeDegrees>-117.43</LongitudeDegrees></Position></Trackpoint></Track></TrainingCenterDatabase>';
+        const okRes = await POST(makeFileRequest(new File([tcx], 'ride.tcx')));
+        expect(okRes.status).toBe(200);
+
+        const adversarial = '<Trackpoint>'.repeat(50_000);
+        const start = Date.now();
+        const badRes = await POST(makeFileRequest(new File([adversarial], 'bad.tcx')));
+        expect(badRes.status).toBe(422);
+        expect(Date.now() - start).toBeLessThan(200);
+    });
 });
 
 describe('POST /api/import metrics (#117)', () => {

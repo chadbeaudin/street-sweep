@@ -1,4 +1,5 @@
 import { withApiMetrics } from '@/lib/metrics';
+import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
 import { errorResponse } from '@/lib/apiErrors';
 import { sessionUserId, getRwgpsToken } from '@/lib/rwgpsToken';
@@ -23,4 +24,4 @@ async function handlePOST() {
     }
 }
 
-export const POST = withApiMetrics('POST', '/api/rwgps/library', handlePOST);
+export const POST = withApiMetrics('POST', '/api/rwgps/library', withRateLimit('rwgps', handlePOST));

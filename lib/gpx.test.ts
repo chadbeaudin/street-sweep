@@ -1,4 +1,4 @@
-import { buildGpxCourse } from './gpx';
+import { buildGpxCourse, parseGpxTrack } from './gpx';
 
 const sampleRoute: [number, number, number?, number?][] = [
     [-104.7, 39.02, 100],
@@ -74,5 +74,23 @@ describe('buildGpxCourse', () => {
         const noEle: [number, number, number?, number?][] = [[-104.7, 39.02], [-104.71, 39.03]];
         const gpx = buildGpxCourse(noEle, 'Test');
         expect(gpx).not.toContain('<ele>');
+    });
+});
+
+describe('parseGpxTrack (#252)', () => {
+    it('parses trkpt, reversed attributes, self-closing tags, and rtept fallback', () => {
+        const gpx = '<gpx><trk><trkseg><trkpt lon="-104.7" lat="39.02"><ele>100</ele></trkpt><trkpt lat="39.03" lon="-104.71"/></trkseg></trk></gpx>';
+        expect(parseGpxTrack(gpx)).toEqual([[-104.7, 39.02, 100], [-104.71, 39.03]]);
+        const rte = '<gpx><rte><rtept lat="47.6" lon="-117.4"></rtept></rte></gpx>';
+        expect(parseGpxTrack(rte)).toEqual([[-117.4, 47.6]]);
+    });
+
+    it('drops out-of-range or NaN coordinates and handles adversarial unclosed tags in linear time', () => {
+        const bad = '<gpx><trkpt lat="999" lon="0"></trkpt><trkpt lat="abc" lon="0"></trkpt><trkpt lat="40" lon="-105"></trkpt></gpx>';
+        expect(parseGpxTrack(bad)).toEqual([[-105, 40]]);
+        const adversarial = '<trkpt lat="1" '.repeat(50_000);
+        const start = Date.now();
+        expect(parseGpxTrack(adversarial)).toEqual([]);
+        expect(Date.now() - start).toBeLessThan(200);
     });
 });

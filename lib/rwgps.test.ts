@@ -1,4 +1,4 @@
-import { listRoutes, listCollections, fetchRouteGpx, deleteRwgpsRoute, buildLibraryTree, RwgpsRouteSummary } from './rwgps';
+import { listRoutes, listCollections, fetchRouteGpx, deleteRwgpsRoute, uploadRouteToRwgps, buildLibraryTree, RwgpsRouteSummary } from './rwgps';
 import { UserFacingError } from './apiErrors';
 
 const OLD_ENV = process.env;
@@ -51,6 +51,27 @@ describe('listRoutes', () => {
             expect(error).toBeInstanceOf(UserFacingError);
             expect(error.message).toMatch(/Reconnect RideWithGPS/);
         }
+    });
+
+    it('refuses off-origin next_page_url and caps pagination (#252)', async () => {
+        (global.fetch as jest.Mock).mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({
+                routes: [{ id: 1, name: 'A', distance: 1000, url: 'u1' }],
+                meta: { pagination: { next_page_url: 'https://evil.example/steal' } },
+            }),
+        });
+        await expect(listRoutes('token')).rejects.toThrow(/unexpected origin/);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses off-origin task poll URL on upload (#252)', async () => {
+        (global.fetch as jest.Mock).mockResolvedValueOnce({
+            ok: true,
+            headers: new Headers({ Location: 'https://evil.example/task/1' }),
+        });
+        await expect(uploadRouteToRwgps('token', '<gpx/>', 'Test')).rejects.toThrow(/unexpected origin/);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
     });
 });
 
