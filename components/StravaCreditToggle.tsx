@@ -28,7 +28,10 @@ export function StravaCreditToggle({ className = '' }: { className?: string }) {
                 className={itemClass}
                 title="Reconnect Strava and allow activity updates so rides that follow your routes can be credited"
             >
-                Reconnect Strava to credit rides
+                <span className="flex flex-col">
+                    Reconnect Strava
+                    <span className="text-xs text-gray-500">Needed to credit StreetSweep on rides that follow your routes</span>
+                </span>
             </button>
         );
     }

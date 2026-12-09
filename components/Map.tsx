@@ -1348,7 +1348,7 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
                 />
             )}
 
-            <div className="absolute top-3 left-3 z-[1000]">
+            <div className="absolute top-3 left-3 max-md:top-[4.5rem] z-[1000]">
                 <MapStylePicker />
             </div>
 
