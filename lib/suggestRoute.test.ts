@@ -24,7 +24,7 @@ function loop(w: number, h: number, origin = HOME, jitter = 0): [number, number]
 let nextId = 1;
 const MI = 1609.344, FT = 0.3048;
 const ride = (miles: number, feet: number, startDate = '2026-10-01T00:00:00Z', name = 'Ride', at = HOME): RideTrack =>
-    ({ id: nextId++, name, startDate, distanceM: miles * MI, elevationGainM: feet * FT, poly: loop(1, 1, at) });
+    ({ id: String(nextId++), name, startDate, distanceM: miles * MI, elevationGainM: feet * FT, poly: loop(1, 1, at) });
 const NOW = Date.parse('2026-11-16T00:00:00Z');
 
 describe('suggestTargetMessage (#237)', () => {

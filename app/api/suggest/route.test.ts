@@ -21,7 +21,7 @@ const HOME = { lat: 47.65, lon: -117.42 };
 const post = (body: unknown) => POST(new Request('http://localhost/api/suggest', { method: 'POST', body: JSON.stringify(body) }));
 const lastResponse = () => mockJson.mock.calls[mockJson.mock.calls.length - 1];
 
-const track = (id: number, name: string, at = HOME) => ({
+const track = (id: string, name: string, at = HOME) => ({
     id, name, startDate: `2026-10-0${id}T00:00:00Z`, distanceM: 30_000, elevationGainM: 400,
     poly: [[at.lat, at.lon], [at.lat + 0.05, at.lon], [at.lat, at.lon]] as [number, number][],
 });
@@ -30,7 +30,7 @@ const loopPath: [number, number][] = Array.from({ length: 31 }, (_, k) => [HOME.
 
 beforeEach(() => {
     (resolveRequestStravaCredentials as jest.Mock).mockResolvedValue({ refreshToken: 'r', athleteId: '1' });
-    (fetchRideTracks as jest.Mock).mockResolvedValue([track(1, 'Usual'), track(2, 'Usual')]);
+    (fetchRideTracks as jest.Mock).mockResolvedValue([track('1', 'Usual'), track('2', 'Usual')]);
     (StreetGraph.getCachedGraphAsync as jest.Mock).mockResolvedValue(graph);
     (StreetGraph.reuseKey as jest.Mock).mockReturnValue('key');
     (filterRiddenRoadsToBbox as jest.Mock).mockImplementation((roads: unknown) => roads);
@@ -57,7 +57,7 @@ describe('POST /api/suggest (#80)', () => {
     it("plans a loop for the usual ride's distance and climbing and returns it as waypoints from the start", async () => {
         await post({ start: HOME, routingOptions: { pointRoutePenalty: 6 } });
         // The usual ride's climbing is measured like the candidates', not taken from Strava.
-        expect(cachedRideGainM).toHaveBeenCalledWith(2, track(2, 'Usual').poly, expect.any(Function));
+        expect(cachedRideGainM).toHaveBeenCalledWith('2', track('2', 'Usual').poly, expect.any(Function));
         expect(planLoop).toHaveBeenCalledWith(graph, HOME, { distanceM: 30_000, gainM: 350 }, expect.any(Map), expect.any(Function));
         expect(graph.buildRiddenPenaltyMap).toHaveBeenCalledWith(6);
         const data = lastResponse()[0];
@@ -79,9 +79,9 @@ describe('POST /api/suggest (#80)', () => {
     });
 
     it("aims for the rider's typical ride, wherever it was (#237)", async () => {
-        (fetchRideTracks as jest.Mock).mockResolvedValue([track(1, 'Far away', { lat: 40.76, lon: -111.89 })]);
+        (fetchRideTracks as jest.Mock).mockResolvedValue([track('1', 'Far away', { lat: 40.76, lon: -111.89 })]);
         await post({ start: HOME, activityMode: 'running' });
-        expect(cachedRideGainM).toHaveBeenCalledWith(1, track(1, 'Far away', { lat: 40.76, lon: -111.89 }).poly, expect.any(Function));
+        expect(cachedRideGainM).toHaveBeenCalledWith('1', track('1', 'Far away', { lat: 40.76, lon: -111.89 }).poly, expect.any(Function));
         expect(fetchRideTracks).toHaveBeenCalledWith(expect.anything(), 'running');
     });
 
@@ -102,7 +102,7 @@ describe('POST /api/suggest (#80)', () => {
         (fetchRideTracks as jest.Mock).mockResolvedValue([]);
         await post({ start: HOME });
         expect(lastResponse()[1]).toEqual({ status: 404 });
-        (fetchRideTracks as jest.Mock).mockResolvedValue([track(1, 'Usual')]);
+        (fetchRideTracks as jest.Mock).mockResolvedValue([track('1', 'Usual')]);
         (planLoop as jest.Mock).mockResolvedValue(null);
         await post({ start: HOME });
         expect(lastResponse()[1]).toEqual({ status: 404 });

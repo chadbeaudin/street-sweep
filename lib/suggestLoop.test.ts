@@ -119,10 +119,10 @@ describe('cachedRideGainM (#223)', () => {
     it("measures a ride's climbing once and reuses it", async () => {
         const overHill: [number, number][] = [[START.lat, START.lon], [HILL.lat, HILL.lon], [START.lat, START.lon]];
         const counting = jest.fn(elevationsFor);
-        const first = await cachedRideGainM(7, overHill, counting);
-        expect(await cachedRideGainM(7, overHill, counting)).toBe(first);
+        const first = await cachedRideGainM('7', overHill, counting);
+        expect(await cachedRideGainM('7', overHill, counting)).toBe(first);
         expect(counting).toHaveBeenCalledTimes(1);
-        await cachedRideGainM(8, overHill, counting);
+        await cachedRideGainM('8', overHill, counting);
         expect(counting).toHaveBeenCalledTimes(2);
     });
 });

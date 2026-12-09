@@ -20,7 +20,7 @@ jest.mock('./prisma', () => ({
 
 jest.mock('./athleteSyncQueue', () => ({ enqueueAthleteSync: jest.fn() }));
 
-import { fetchActivitiesForYear, fetchRideTracks, resolveAthleteId, fetchCyclingRiddenRoads, forceSyncStravaActivities, fetchStravaActivity, fetchFtpReadings, fetchGearFrameTypes, getStravaAccessToken, StravaTokenRejectedError } from './strava';
+import { fetchActivitiesForYear, fetchRideTracks, resolveAthleteId, fetchCyclingRiddenRoads, forceSyncStravaActivities, fetchStravaActivity, fetchFtpReadings, fetchGearFrameTypes, getStravaAccessToken, getStravaAthleteId, fetchAllStravaActivities, StravaTokenRejectedError } from './strava';
 import { prisma } from './prisma';
 import { enqueueAthleteSync } from './athleteSyncQueue';
 import * as metrics from './metrics';
@@ -333,7 +333,7 @@ describe('fetchCyclingRiddenRoads', () => {
             expect(listUrls.every(u => u.includes(`after=${Date.parse('2024-01-01T00:00:00Z') / 1000}`))).toBe(true);
             expect(result.riddenRoads).toHaveLength(2);
             const saved = (prisma.stravaActivityCache.upsert as jest.Mock).mock.calls[0][0].update.activities;
-            expect(saved.map((a: any) => a.id)).toEqual([2, 1]);
+            expect(saved.map((a: any) => a.id)).toEqual(['2', '1']);
         });
 
         it('queues a stats recompute when the sync found new rides (#118)', async () => {
@@ -463,7 +463,7 @@ describe('fetchStravaActivity (#118)', () => {
     it('maps a detailed activity onto the cached list shape and returns its full track', async () => {
         respond(200, { id: 5, name: 'Lunch', start_date: '2026-10-01T00:00:00Z', distance: 1000, total_elevation_gain: 10, moving_time: 600, type: 'Ride', sport_type: 'Ride', gear_id: 'b1', comment_count: 0, kudos_count: 3, map: { summary_polyline: 'abc', polyline: 'full' } });
         expect(await fetchStravaActivity('token', '5')).toEqual({
-            activity: { id: 5, name: 'Lunch', map: { summary_polyline: 'abc' }, start_date: '2026-10-01T00:00:00Z', distance: 1000, total_elevation_gain: 10, moving_time: 600, type: 'Ride', sport_type: 'Ride', gear_id: 'b1', comment_count: 0 },
+            activity: { id: '5', name: 'Lunch', map: { summary_polyline: 'abc' }, start_date: '2026-10-01T00:00:00Z', distance: 1000, total_elevation_gain: 10, moving_time: 600, type: 'Ride', sport_type: 'Ride', gear_id: 'b1', comment_count: 0 },
             fullPolyline: 'full',
         });
     });
@@ -512,25 +512,25 @@ describe('fetchFtpReadings incremental scan (#148)', () => {
         const result = await fetchFtpReadings({ ...creds, refreshToken: 'ftp-full' });
         expect(commentCalls.sort()).toEqual(['1', '3']);
         expect(result.scanned).toEqual({ '1': 1, '2': 0, '3': 2 });
-        expect(result.readings.map(r => r.activityId)).toEqual([1, 3]);
+        expect(result.readings.map(r => r.activityId)).toEqual(['1', '3']);
     });
 
     it('skips activities whose comment count is unchanged, keeping their readings', async () => {
         const previous = {
-            readings: [{ value: 240, date: '2024-01-01T00:00:00Z', activityId: 1 }, { value: 999, date: '2024-03-01T00:00:00Z', activityId: 3 }],
+            readings: [{ value: 240, date: '2024-01-01T00:00:00Z', activityId: '1' }, { value: 999, date: '2024-03-01T00:00:00Z', activityId: '3' }],
             scanned: { '1': 1, '2': 0, '3': 1 }, // activity 3 got a new comment since
         };
         const result = await fetchFtpReadings({ ...creds, refreshToken: 'ftp-incremental' }, previous);
         expect(commentCalls).toEqual(['3']);
         expect(result.readings).toEqual([
-            { value: 240, date: '2024-01-01T00:00:00Z', activityId: 1 },
-            { value: 260, date: '2024-03-01T00:00:00Z', activityId: 3 },
+            { value: 240, date: '2024-01-01T00:00:00Z', activityId: '1' },
+            { value: 260, date: '2024-03-01T00:00:00Z', activityId: '3' },
         ]);
         expect(result.scanned['3']).toBe(2);
     });
 
     it('drops readings for activities that no longer exist', async () => {
-        const previous = { readings: [{ value: 200, date: '2023-01-01T00:00:00Z', activityId: 42 }], scanned: { '1': 1, '2': 0, '3': 2, '42': 1 } };
+        const previous = { readings: [{ value: 200, date: '2023-01-01T00:00:00Z', activityId: '42' }], scanned: { '1': 1, '2': 0, '3': 2, '42': 1 } };
         const result = await fetchFtpReadings({ ...creds, refreshToken: 'ftp-deleted' }, previous);
         expect(commentCalls).toEqual([]);
         expect(result.readings).toEqual([]);
@@ -583,7 +583,7 @@ describe('fetchRideTracks (#80)', () => {
         ] });
         (prisma.stravaActivityDetail.findMany as jest.Mock).mockResolvedValue([{ activityId: '4', polyline: DETAIL_POLYLINE }]);
         const tracks = await fetchRideTracks(creds, 'cycling');
-        expect(tracks.map(t => t.id)).toEqual([1, 4]);
+        expect(tracks.map(t => t.id)).toEqual(['1', '4']);
         expect(tracks[0]).toMatchObject({ name: 'Loop', startDate: '2025-06-01T00:00:00Z', distanceM: 1000 });
         expect(tracks[1].poly).toEqual(require('@mapbox/polyline').decode(DETAIL_POLYLINE));
     });
@@ -611,21 +611,21 @@ describe('fetchActivitiesForYear', () => {
             mockActivity({ id: 5, start_date: '2025-06-04T00:00:00Z', map: { summary_polyline: STATIONARY_POLYLINE } }),
         ]);
         const activities = await fetchActivitiesForYear(creds, 'cycling', 2025);
-        expect(activities.map(a => a.id)).toEqual([1]);
+        expect(activities.map(a => a.id)).toEqual(['1']);
     });
 
     it('judges a track by its detail polyline when it has one, as the stats do', async () => {
         mockCache([mockActivity({ id: 6, start_date: '2025-06-01T00:00:00Z', map: { summary_polyline: STATIONARY_POLYLINE } })]);
         (prisma.stravaActivityDetail.findMany as jest.Mock).mockResolvedValue([{ activityId: '6', polyline: DETAIL_POLYLINE }]);
         const activities = await fetchActivitiesForYear(creds, 'cycling', 2025);
-        expect(activities.map(a => a.id)).toEqual([6]);
+        expect(activities.map(a => a.id)).toEqual(['6']);
     });
 
     it('serves a stale cache when Strava is rate limited (#165)', async () => {
         (prisma.stravaActivityCache.findUnique as jest.Mock).mockResolvedValue({ athleteId: '999', activities: [mockActivity({ id: 9, start_date: '2025-06-01T00:00:00Z' })], syncedAt: new Date(0) });
         global.fetch = jest.fn(() => Promise.resolve({ ok: false, status: 429, statusText: 'Too Many Requests', text: async () => '{"message":"Rate Limit Exceeded"}' })) as any;
         const activities = await fetchActivitiesForYear({ ...creds, athleteId: '999' }, 'cycling', 2025);
-        expect(activities.map(a => a.id)).toEqual([9]);
+        expect(activities.map(a => a.id)).toEqual(['9']);
     });
 
     it('still fails when there is no cache to fall back on', async () => {
@@ -637,7 +637,7 @@ describe('fetchActivitiesForYear', () => {
     it('selects by mode', async () => {
         mockCache([mockActivity({ id: 7, start_date: '2025-06-01T00:00:00Z', type: 'Run' }), mockActivity({ id: 8, start_date: '2025-06-01T00:00:00Z' })]);
         const activities = await fetchActivitiesForYear(creds, 'running', 2025);
-        expect(activities.map(a => a.id)).toEqual([7]);
+        expect(activities.map(a => a.id)).toEqual(['7']);
     });
 });
 
@@ -705,6 +705,34 @@ describe('getStravaAccessToken (#189)', () => {
         refuse(500, '{}');
         await getStravaAccessToken({ ...creds, refreshToken: 'zq9xk2tokenvalue' }).catch(() => {});
         expect(logged.mock.calls.flat().join(' ')).not.toContain('zq9x');
+    });
+});
+
+describe('64-bit Strava IDs via id_str (#244)', () => {
+    const BIG_ID = '9007199254740993'; // Number.MAX_SAFE_INTEGER + 2 (rounds to ...992 as number)
+
+    it('prefers id_str for getStravaAthleteId', async () => {
+        global.fetch = jest.fn().mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({ id: 9007199254740992, id_str: BIG_ID }),
+        }) as any;
+        expect(await getStravaAthleteId('tok')).toBe(BIG_ID);
+    });
+
+    it('prefers id_str for fetchAllStravaActivities and fetchStravaActivity', async () => {
+        const raw = { id: 9007199254740992, id_str: BIG_ID, name: 'Big Ride', map: { summary_polyline: 'abc' }, start_date: '2027-06-02T00:00:00Z', type: 'Ride' };
+        global.fetch = jest.fn((url: string) => {
+            if (url.includes('/oauth/token')) return Promise.resolve({ ok: true, json: async () => ({ access_token: 'tok' }) });
+            if (url.includes('page=1&')) return Promise.resolve({ ok: true, json: async () => [raw] });
+            if (url.includes('page=2&')) return Promise.resolve({ ok: true, json: async () => [] });
+            return Promise.resolve({ ok: true, json: async () => raw });
+        }) as any;
+
+        const list = await fetchAllStravaActivities(creds);
+        expect(list[0].id).toBe(BIG_ID);
+
+        const single = await fetchStravaActivity('tok', BIG_ID);
+        expect(single?.activity.id).toBe(BIG_ID);
     });
 });
 

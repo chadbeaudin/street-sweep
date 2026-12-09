@@ -6,7 +6,7 @@ import { distanceFromMeters, elevationFromFeet, elevationUnit, type UnitSystem }
 // as waypoints with the routed legs between them.
 
 export interface RideTrack {
-    id: number;
+    id: string;
     name: string;
     startDate: string;
     distanceM: number;
