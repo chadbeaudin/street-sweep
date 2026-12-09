@@ -1,4 +1,4 @@
-import { elevationSampleCount } from './elevationFetch';
+import { elevationSampleCount, fetchElevationData, clearElevationCache } from './elevationFetch';
 import { calculateElevationGainLoss } from './elevation';
 
 describe('elevationSampleCount (#222)', () => {
@@ -31,5 +31,26 @@ describe('elevationSampleCount (#222)', () => {
         const newGain = calculateElevationGainLoss(sample(100), 15).gain;
         expect(oldGain).toBeGreaterThan(500);
         expect(Math.abs(newGain - oldGain) / oldGain).toBeLessThan(0.03);
+    });
+});
+
+describe('fetchElevationData circuit breaker and cache keys (#253)', () => {
+    beforeEach(() => clearElevationCache());
+
+    it('skips a recently failed primary provider on the next call and reuses 4-decimal cache keys', async () => {
+        const urls: string[] = [];
+        global.fetch = jest.fn(async (url: string) => {
+            urls.push(url);
+            if (url.includes('copernicus90')) return { ok: false, status: 503 } as Response;
+            return { ok: true, json: async () => ({ elevation: [500, 510] }) } as Response;
+        }) as unknown as typeof fetch;
+
+        const first = await fetchElevationData([[-117.42001, 47.65001], [-117.43001, 47.66001]]);
+        expect(first.elevations).toEqual([500, 510]);
+        expect(urls.filter(u => u.includes('copernicus90'))).toHaveLength(1);
+
+        const second = await fetchElevationData([[-117.42004, 47.65004], [-117.43004, 47.66004]]);
+        expect(second.elevations).toEqual([500, 510]);
+        expect(urls).toHaveLength(2);
     });
 });

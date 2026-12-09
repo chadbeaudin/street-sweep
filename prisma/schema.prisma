@@ -56,6 +56,7 @@ model RiddenRoadsJob {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
+  @@index([status, updatedAt])
   @@map("ridden_roads_jobs")
 }
 
@@ -189,6 +190,8 @@ model User {
   avoidedRoads  AvoidedRoads?
   preferredRoads PreferredRoads?
 
+  @@index([createdAt])
+  @@index([lastSeenAt])
   @@map("users")
 }
 
@@ -224,6 +227,7 @@ model ExportedRoute {
   user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([createdAt])
   @@map("exported_routes")
 }
 
@@ -244,6 +248,7 @@ model Account {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
+  @@index([userId])
   @@map("accounts")
 }
 
@@ -254,6 +259,7 @@ model Session {
   expires      DateTime
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId])
   @@map("sessions")
 }
 
