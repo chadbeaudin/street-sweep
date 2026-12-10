@@ -14,6 +14,7 @@ const PORT = process.env.PORT || 3888;
 const URL = `http://localhost:${PORT}/api/internal/ridden-roads-tick`;
 const SECRET = process.env.INTERNAL_WORKER_SECRET;
 const POLL_INTERVAL_MS = 5000;
+const TICK_TIMEOUT_MS = Number(process.env.WORKER_TICK_TIMEOUT_MS || 290_000);
 // If the local server.js dies, every tick fails forever with no way to recover
 // on its own (this loop doesn't restart it). Past this many consecutive
 // connection failures, exit non-zero so the container exits and Docker's
@@ -33,7 +34,12 @@ function recordTickResult(succeeded, failures = consecutiveFailures) {
 
 async function tick(fetchFn = fetch, exitFn = process.exit) {
     try {
-        await fetchFn(URL, { method: 'POST', headers: { 'x-internal-secret': SECRET || '' } });
+        const res = await fetchFn(URL, {
+            method: 'POST',
+            headers: { 'x-internal-secret': SECRET || '' },
+            signal: AbortSignal.timeout(TICK_TIMEOUT_MS),
+        });
+        if (res && !res.ok) throw new Error(`HTTP ${res.status}`);
         consecutiveFailures = recordTickResult(true);
     } catch (e) {
         consecutiveFailures = recordTickResult(false);

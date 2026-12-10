@@ -34,12 +34,24 @@ describe('worker-tick-loop failure tracking', () => {
         const fetchFn = jest
             .fn()
             .mockRejectedValueOnce(new Error('fetch failed'))
-            .mockResolvedValueOnce(undefined);
+            .mockResolvedValueOnce({ ok: true, status: 200 });
         const exitFn = mockExit();
 
         await tick(fetchFn, exitFn);
         await tick(fetchFn, exitFn);
 
         expect(exitFn).not.toHaveBeenCalled();
+    });
+
+    test('tick counts non-2xx HTTP responses toward the failure threshold (#254)', async () => {
+        const errorFetch = jest.fn().mockResolvedValue({ ok: false, status: 500 });
+        const exitFn = mockExit();
+
+        for (let i = 0; i < MAX_CONSECUTIVE_FAILURES; i++) {
+            await tick(errorFetch, exitFn);
+        }
+
+        expect(exitFn).toHaveBeenCalledTimes(1);
+        expect(exitFn).toHaveBeenCalledWith(1);
     });
 });

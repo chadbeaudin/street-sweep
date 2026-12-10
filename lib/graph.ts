@@ -1,8 +1,6 @@
-// @ts-ignore
 import { DEFAULT_AVOID_STRENGTH, DEFAULT_PREFER_STRENGTH } from './markedRoadStrength';
-import createGraph, { Graph } from 'ngraph.graph';
 // @ts-ignore
-import path from 'ngraph.path';
+import createGraph, { Graph } from 'ngraph.graph';
 
 import { OSMWay, OSMNode, OverpassResponse } from './types';
 import { isRoutableHighway, bicycleTravelDirection } from './highwayFilter';

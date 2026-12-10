@@ -141,13 +141,17 @@ export async function refreshRiddenRoadsInBackground(athleteId: string, creds: C
         }
         const stale = existing.status === 'running' && Date.now() - existing.updatedAt.getTime() > STALE_RUNNING_MS;
         const existingTiles: string[] = Array.isArray(existing.tiles) ? (existing.tiles as any) : [];
-        // Newly requested tiles go first so the area the user is looking at now
-        // isn't stuck behind a previous viewport's backlog.
-        const merged = Array.from(new Set([...tiles, ...existingTiles]));
-        const newTiles = merged.length - existingTiles.length;
+        const uniqueTiles = Array.from(new Set(tiles));
+        const newTiles = uniqueTiles.filter(t => !existingTiles.includes(t)).length;
         if (existing.status === 'queued' || (existing.status === 'running' && !stale)) {
-            if (newTiles === 0) return; // every requested tile is already pending, don't touch the running job
-            await prisma.riddenRoadsJob.update({ where: { key }, data: { tiles: merged, credsEncrypted } });
+            if (newTiles === 0) return;
+            // Atomic SQL jsonb merge so tiles concurrently completed by markTilesDone are never re-added (#254).
+            await prisma.$executeRaw`
+                UPDATE ridden_roads_jobs
+                SET tiles = to_jsonb(${uniqueTiles}::text[]) || COALESCE((SELECT jsonb_agg(t) FROM jsonb_array_elements(tiles) t WHERE NOT (t #>> '{}') = ANY(${uniqueTiles}::text[])), '[]'::jsonb),
+                    "credsEncrypted" = ${credsEncrypted},
+                    "updatedAt" = now()
+                WHERE key = ${key}`;
             console.log(`${ts()} RiddenRoads: extended job for ${key} with ${newTiles} new tiles`);
             return;
         }

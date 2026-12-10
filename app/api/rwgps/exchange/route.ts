@@ -1,7 +1,9 @@
 import { withApiMetrics } from '@/lib/metrics';
 import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { errorResponse } from '@/lib/apiErrors';
+import { parseBody } from '@/lib/validation';
 import { configuredBaseUrl } from '@/lib/baseUrl';
 import { safeEqual } from '@/lib/secureCompare';
 import { sessionUserId, saveRwgpsToken } from '@/lib/rwgpsToken';
@@ -15,12 +17,19 @@ function readCookie(req: Request, name: string): string | undefined {
         ?.slice(name.length + 1);
 }
 
+const ExchangeBody = z.object({
+    code: z.string().optional(),
+    state: z.string().optional(),
+});
+
 async function handlePOST(req: Request) {
     try {
         const userId = await sessionUserId();
         if (!userId) return NextResponse.json({ error: 'Sign in to use RideWithGPS' }, { status: 401 });
 
-        const { code, state } = await req.json();
+        const parsed = await parseBody(req, ExchangeBody);
+        if ('error' in parsed) return parsed.error;
+        const { code, state } = parsed.data;
 
         const expectedState = readCookie(req, STATE_COOKIE);
         if (typeof state !== 'string' || !expectedState || !safeEqual(state, expectedState)) {

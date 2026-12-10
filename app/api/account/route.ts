@@ -1,10 +1,16 @@
 import { withApiMetrics } from '@/lib/metrics';
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { deleteAccount } from '@/lib/accountDeletion';
 import { prisma } from '@/lib/prisma';
 import { STRAVA_WRITE_SCOPE } from '@/lib/routeCredit';
+import { parseBody } from '@/lib/validation';
+
+const AccountPatchBody = z.object({
+    creditRoutesOnStrava: z.boolean(),
+});
 
 async function sessionUserId(): Promise<string | undefined> {
     const session = await getServerSession(authOptions);
@@ -28,8 +34,9 @@ async function handlePATCH(req: Request) {
     const userId = await sessionUserId();
     if (!userId) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
 
-    const { creditRoutesOnStrava } = await req.json();
-    if (typeof creditRoutesOnStrava !== 'boolean') return NextResponse.json({ error: 'creditRoutesOnStrava must be a boolean' }, { status: 400 });
+    const parsed = await parseBody(req, AccountPatchBody);
+    if ('error' in parsed) return parsed.error;
+    const { creditRoutesOnStrava } = parsed.data;
 
     await prisma.user.update({ where: { id: userId }, data: { creditRoutesOnStrava } });
     return NextResponse.json({ creditRoutesOnStrava });

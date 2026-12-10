@@ -1,8 +1,10 @@
 const mockFindUnique = jest.fn();
 const mockCreate = jest.fn();
 const mockUpdate = jest.fn();
+const mockExecuteRaw = jest.fn();
 jest.mock('./prisma', () => ({
     prisma: {
+        $executeRaw: (...args: any[]) => mockExecuteRaw(...args),
         riddenRoadsJob: {
             findUnique: (...args: any[]) => mockFindUnique(...args),
             create: (...args: any[]) => mockCreate(...args),
@@ -62,27 +64,31 @@ describe('refreshRiddenRoadsInBackground', () => {
         expect(mockFindUnique).not.toHaveBeenCalled();
     });
 
-    it('extends an already-queued job with new tiles, keeping existing ones', async () => {
+    it('extends an already-queued job atomically with new tiles (#254)', async () => {
         mockFindUnique.mockResolvedValue({ status: 'queued', updatedAt: new Date(), tiles: ['1,2'] });
         await refreshRiddenRoadsInBackground('athlete1', { refreshToken: 'tok' }, 'cycling', ['1,3']);
-        expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({
-            where: { key: 'athlete1' },
-            data: expect.objectContaining({ tiles: expect.arrayContaining(['1,2', '1,3']) }),
-        }));
+        expect(mockExecuteRaw).toHaveBeenCalledTimes(1);
+        expect(mockUpdate).not.toHaveBeenCalled();
+        const [, tilesArg, , credsArg, keyArg] = mockExecuteRaw.mock.calls[0];
+        expect(tilesArg).toEqual(['1,3']);
+        expect(credsArg).toBe('enc:{"refreshToken":"tok"}');
+        expect(keyArg).toBe('athlete1');
     });
 
-    it('puts newly requested tiles ahead of an earlier viewport\'s backlog', async () => {
+    it('puts newly requested tiles ahead of an earlier viewport\'s backlog via atomic SQL merge (#254)', async () => {
         mockFindUnique.mockResolvedValue({ status: 'running', updatedAt: new Date(), tiles: ['1,2', '1,3'] });
         await refreshRiddenRoadsInBackground('athlete1', { refreshToken: 'tok' }, 'cycling', ['5,5', '1,3']);
-        expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({
-            data: expect.objectContaining({ tiles: ['5,5', '1,3', '1,2'] }),
-        }));
+        expect(mockExecuteRaw).toHaveBeenCalledTimes(1);
+        const [strings, tilesArg] = mockExecuteRaw.mock.calls[0];
+        expect(strings.join('')).toContain('to_jsonb(');
+        expect(tilesArg).toEqual(['5,5', '1,3']);
     });
 
     it('does not touch a running job if every requested tile is already pending', async () => {
         mockFindUnique.mockResolvedValue({ status: 'running', updatedAt: new Date(), tiles: ['1,2', '1,3'] });
         await refreshRiddenRoadsInBackground('athlete1', { refreshToken: 'tok' }, 'cycling', ['1,2']);
         expect(mockUpdate).not.toHaveBeenCalled();
+        expect(mockExecuteRaw).not.toHaveBeenCalled();
     });
 
     it('restarts a job that previously failed, scoped to the newly requested tiles', async () => {
