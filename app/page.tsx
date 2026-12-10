@@ -38,7 +38,9 @@ import { RouteSnapshot, undo, redo, shouldAddComputedEndpoint, dropStaleComputed
 import { NO_ANCHORS, firstAnchor, lastAnchor, segmentCrossesArea, shiftAnchorsForDelete, shiftAnchorsForInsert, type AreaAnchors } from '@/lib/areaLegs';
 import { filterRiddenRoadsToBbox, polylineSetFingerprint } from '@/lib/riddenRoads';
 
-const Map = dynamic<any>(() => import('@/components/Map'), {
+import type { MapProps } from '@/components/Map';
+
+const Map = dynamic<MapProps>(() => import('@/components/Map'), {
     ssr: false,
     loading: () => <div className="flex-1 bg-gray-100 flex items-center justify-center">Loading map...</div>
 });
