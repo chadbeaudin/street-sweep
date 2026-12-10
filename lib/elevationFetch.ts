@@ -165,7 +165,10 @@ export async function fetchElevationData(coordinates: [number, number][]): Promi
             await runWithConcurrency(batches, provider.selfHosted ? SELF_HOSTED_CONCURRENCY : 1, async (batch, i) => {
                 const coords = batch.map(k => k.slice(k.indexOf('|') + 1).split(','));
                 const elevations = await fetchBatchWithRetry(provider, coords.map(c => c[0]), coords.map(c => c[1]));
-                batch.forEach((k, j) => cacheElevation(k, elevations[j]));
+                batch.forEach((k, j) => {
+                    const v = elevations[j];
+                    cacheElevation(k, typeof v === 'number' && Number.isFinite(v) ? v : 0);
+                });
                 if (!provider.selfHosted && i < batches.length - 1) await delay(500);
             });
 

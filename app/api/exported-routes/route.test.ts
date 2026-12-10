@@ -56,7 +56,7 @@ describe('POST /api/exported-routes', () => {
 
     it('rejects a route too large to store (#193)', async () => {
         mockedSession.mockResolvedValue({ user: { id: 'user-1' } });
-        const res = await POST(request({ route: Array.from({ length: 20_001 }, () => [0, 0]) })) as unknown as { status: number };
+        const res = await POST(request({ route: Array.from({ length: 200_001 }, () => [0, 0]) })) as unknown as { status: number };
 
         expect(res.status).toBe(400);
         expect(mockedRecord).not.toHaveBeenCalled();

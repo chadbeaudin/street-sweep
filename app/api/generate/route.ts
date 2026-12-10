@@ -382,7 +382,8 @@ async function handlePOST(request: Request) {
                         coordinates: coords.map((c, i) => {
                             // circuit and coords are 1:1 by index
                             const construction = circuit[i]?.hasConstruction ? 1 : 0;
-                            return [c[0], c[1], fullElevations[i], construction];
+                            const ele = fullElevations[i];
+                            return [c[0], c[1], typeof ele === 'number' && Number.isFinite(ele) ? ele : 0, construction];
                         })
                     }
                 }

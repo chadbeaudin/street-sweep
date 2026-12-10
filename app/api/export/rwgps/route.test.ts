@@ -39,8 +39,17 @@ describe('POST /api/export/rwgps (#190)', () => {
 
     it('rejects a malformed or oversized route', async () => {
         expect((await post({ ...body, route: 'nope' })).status).toBe(400);
-        expect((await post({ ...body, route: Array(20_001).fill([0, 0]) })).status).toBe(400);
+        expect((await post({ ...body, route: Array(200_001).fill([0, 0]) })).status).toBe(400);
         expect(uploadRouteToRwgps).not.toHaveBeenCalled();
+    });
+
+    it('accepts routes with null elevation entries from DEM gaps', async () => {
+        const res = await post({
+            name: 'Coastal Loop',
+            route: [[-117.4, 47.6, null, 0], [-117.41, 47.61, 100, 0]],
+        });
+        expect(res.status).toBe(200);
+        expect(uploadRouteToRwgps).toHaveBeenCalled();
     });
 
     it('uploads the route as GPX for a signed-in caller', async () => {

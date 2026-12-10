@@ -96,7 +96,7 @@ export function buildGpxCourse(
     <name>${safeName}</name>
     <type>cycling</type>
     <trkseg>
-${route.map(pt => `      <trkpt lat="${pt[1]}" lon="${pt[0]}">${pt[2] !== undefined ? `\n        <ele>${pt[2]}</ele>` : ''}
+${route.map(pt => `      <trkpt lat="${pt[1]}" lon="${pt[0]}">${pt[2] != null && Number.isFinite(pt[2]) ? `\n        <ele>${pt[2]}</ele>` : ''}
       </trkpt>`).join('\n')}
     </trkseg>
   </trk>

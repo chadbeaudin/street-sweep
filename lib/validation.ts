@@ -36,9 +36,13 @@ export const Polyline = z.array(CoordTuple).max(20_000);
 // exhaustion, not real usage, and rejected legitimate requests.
 export const PolylineList = z.array(Polyline).max(50_000);
 // A generated route's points carry a fourth value, the construction flag
-// (app/api/generate/route.ts), so routes sent back for export allow it (#201).
-export const RoutePoint = z.array(z.number().finite()).min(2).max(4);
-export const Route = z.array(RoutePoint).max(20_000);
+// (app/api/generate/route.ts), and optional elevation/flag slots can be null
+// if a DEM lookup missed (#201).
+export const RoutePoint = z
+    .tuple([z.number().finite(), z.number().finite()])
+    .rest(z.number().finite().nullable())
+    .refine(pt => pt.length <= 4, { message: 'Route point must have at most 4 elements' });
+export const Route = z.array(RoutePoint).max(200_000);
 
 // routingOptions is an evolving, loosely-typed options bag (avoid toggles,
 // penalties, user-marked avoided roads, etc.) -- deliberately kept
@@ -66,6 +70,7 @@ export async function parseBody<T extends z.ZodTypeAny>(
     }
     const result = schema.safeParse(json);
     if (!result.success) {
+        console.warn('[Validation] Invalid request body:', JSON.stringify(result.error.issues.slice(0, 3)));
         return { error: NextResponse.json({ error: 'Invalid request body', details: result.error.flatten() }, { status: 400 }) };
     }
     return { data: result.data };

@@ -70,8 +70,11 @@ describe('buildGpxCourse', () => {
         expect(gpx).not.toContain('328');
     });
 
-    it('omits <ele> when a point has no elevation', () => {
-        const noEle: [number, number, number?, number?][] = [[-104.7, 39.02], [-104.71, 39.03]];
+    it('omits <ele> when a point has no elevation or null elevation', () => {
+        const noEle: [number, number, number?, number?][] = [
+            [-104.7, 39.02],
+            [-104.71, 39.03, null as unknown as number, 0],
+        ];
         const gpx = buildGpxCourse(noEle, 'Test');
         expect(gpx).not.toContain('<ele>');
     });
