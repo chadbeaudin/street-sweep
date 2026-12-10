@@ -6,17 +6,22 @@ test('mobile layout renders phone menu with Suggest Route and bottom toolbar (#2
     await context.addCookies([{ name: 'next-auth.session-token', value: E2E_SESSION_TOKEN, url: E2E_BASE_URL }]);
     await page.addInitScript(() => localStorage.setItem('streetsweep_seen_tutorial', '1'));
 
+    const ridesResponse = page.waitForResponse(r => r.url().endsWith('/api/strava/activities'));
     await page.goto('/');
     await expect(page.locator('.leaflet-container')).toBeVisible();
+    await ridesResponse;
+    await page.getByRole('button', { name: 'Cycling' }).click();
 
     const moreButton = page.getByRole('button', { name: 'More' });
     await expect(moreButton).toBeVisible();
     await moreButton.click();
-    await expect(page.getByRole('button', { name: 'Suggest Route' })).toBeVisible();
-    await moreButton.click();
+    await expect(page.getByRole('button', { name: 'Import Route' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Suggest a Route' })).toBeVisible();
+    await page.mouse.click(10, 10);
 
-    await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Redo' })).toBeVisible();
+    const generateButton = page.getByRole('button', { name: 'Generate Route' });
+    await expect(generateButton).toBeVisible();
+    await expect(generateButton).toBeDisabled();
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
