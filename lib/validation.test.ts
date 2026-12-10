@@ -35,9 +35,12 @@ describe('validation primitives', () => {
 
     it('Route accepts a generated route\'s [lon, lat, elevation, construction] points (#201)', () => {
         expect(Route.safeParse([[-117.42, 47.65, 600, 0], [-117.43, 47.66, 610, 1]]).success).toBe(true);
+        expect(Route.safeParse([[-117.42, 47.65, null, 0]]).success).toBe(true);
+        expect(Route.safeParse([[null, 47.65]]).success).toBe(false);
         expect(Route.safeParse([[-117.42, 47.65]]).success).toBe(true);
         expect(Route.safeParse([[1, 2, 3, 4, 5]]).success).toBe(false);
-        expect(Route.safeParse(Array.from({ length: 20_001 }, () => [0, 0])).success).toBe(false);
+        expect(Route.safeParse(Array.from({ length: 25_000 }, () => [0, 0])).success).toBe(true);
+        expect(Route.safeParse(Array.from({ length: 200_001 }, () => [0, 0])).success).toBe(false);
     });
 
     it('PolylineList caps at 50,000 polylines', () => {
