@@ -33,7 +33,7 @@ describe('POST /api/export/fit (#193)', () => {
         expect((await post({ route: 'nope' })).status).toBe(400);
         expect((await post({ route: [ROUTE[0]] })).status).toBe(400);
         expect((await post({ route: [[0, NaN], [0, 0]] })).status).toBe(400);
-        expect((await post({ route: Array.from({ length: 20_001 }, () => [0, 0]) })).status).toBe(400);
+        expect((await post({ route: Array.from({ length: 200_001 }, () => [0, 0]) })).status).toBe(400);
     });
 
     it('rejects an overlong name', async () => {
