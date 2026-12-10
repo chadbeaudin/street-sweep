@@ -1,7 +1,81 @@
 // Server-only: fetching elevations from the providers. The profile math is in
 // lib/elevation.ts, which the browser also imports.
+import crypto from 'crypto';
+import { promises as fs } from 'fs';
+import path from 'path';
+import zlib from 'zlib';
+import { promisify } from 'util';
 import { haversineM } from './geometry';
 import { recordExternalBreaker, recordExternalCall } from './metrics';
+
+const gzip = promisify(zlib.gzip);
+const gunzip = promisify(zlib.gunzip);
+const ELEVATION_SHARD_DEG = 0.1; // ~11km shard files on disk
+const MAX_SHARD_FILES = 500;
+const SHARD_SWEEP_INTERVAL_MS = 15 * 60 * 1000;
+let lastShardSweepAt = 0;
+
+function elevationCacheDir(): string | null {
+    if (process.env.ELEVATION_CACHE_DIR) return process.env.ELEVATION_CACHE_DIR;
+    if (process.env.NODE_ENV === 'test') return null;
+    return path.join(process.cwd(), '.cache', 'elevation');
+}
+
+function shardNameFor(metric: string, lat: number, lon: number): string {
+    const sy = Math.floor(lat / ELEVATION_SHARD_DEG);
+    const sx = Math.floor(lon / ELEVATION_SHARD_DEG);
+    return `${metric}_${sy}_${sx}.json.gz`;
+}
+
+async function readElevationShard(dir: string, fileName: string): Promise<Record<string, number>> {
+    try {
+        const raw = await fs.readFile(path.join(dir, fileName));
+        return JSON.parse((await gunzip(raw)).toString('utf8')) as Record<string, number>;
+    } catch {
+        return {};
+    }
+}
+
+async function writeElevationShard(dir: string, fileName: string, updates: Record<string, number>): Promise<void> {
+    try {
+        await fs.mkdir(dir, { recursive: true });
+        const existing = await readElevationShard(dir, fileName);
+        const merged = { ...existing, ...updates };
+        const file = path.join(dir, fileName);
+        const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+        await fs.writeFile(tmp, await gzip(Buffer.from(JSON.stringify(merged), 'utf8')));
+        await fs.rename(tmp, file);
+
+        const now = Date.now();
+        if (now - lastShardSweepAt >= SHARD_SWEEP_INTERVAL_MS) {
+            lastShardSweepAt = now;
+            void sweepElevationShards(dir);
+        }
+    } catch {
+        // Disk cache is best-effort
+    }
+}
+
+async function sweepElevationShards(dir: string): Promise<void> {
+    try {
+        const names = (await fs.readdir(dir)).filter(n => n.endsWith('.json.gz'));
+        if (names.length <= MAX_SHARD_FILES) return;
+        const stats = await Promise.all(
+            names.map(async n => {
+                const full = path.join(dir, n);
+                const st = await fs.stat(full).catch(() => null);
+                return st ? { full, mtimeMs: st.mtimeMs } : null;
+            })
+        );
+        const valid = stats.filter((s): s is { full: string; mtimeMs: number } => s !== null)
+            .sort((a, b) => a.mtimeMs - b.mtimeMs);
+        for (let i = 0; i < valid.length - MAX_SHARD_FILES; i++) {
+            await fs.unlink(valid[i].full).catch(() => {});
+        }
+    } catch {
+        // Ignore sweep errors
+    }
+}
 
 const METERS_PER_MILE = 1609.344;
 const FETCH_TIMEOUT_MS = 15_000;
@@ -36,19 +110,28 @@ const OpenMeteoProvider: ElevationProvider = {
     }
 };
 
+function openTopoBatchSize(): number {
+    const parsed = Number(process.env.OPEN_TOPO_BATCH_SIZE);
+    return Number.isFinite(parsed) && parsed >= 10 ? Math.min(2000, Math.floor(parsed)) : 100;
+}
+
 const SelfHostedOpenTopoProvider: ElevationProvider = {
     name: 'Self-hosted Open Topo Data (Copernicus 90m)',
     metric: 'open_topo',
-    // The server enforces its own max_locations regardless of who's asking
-    // (confirmed: 261 locations → "Too many locations provided (261), the
-    // limit is 100") — self-hosted only buys us no rate limiting, not a
-    // bigger per-request cap.
-    batchSize: 100,
+    // Default 100 matches stock Open Topo Data's max_locations_per_request.
+    // Raise OPEN_TOPO_BATCH_SIZE (e.g. 500-1000) after raising max_locations_per_request
+    // in the NAS Open Topo Data config.yaml; POST avoids URL-length limits (#264).
+    get batchSize() { return openTopoBatchSize(); },
     selfHosted: true,
     async fetch(lats, lons) {
         const locations = lats.map((lat, i) => `${lat},${lons[i]}`).join('|');
-        const url = `${OPEN_TOPO_URL}/v1/copernicus90?locations=${locations}`;
-        const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+        const url = `${OPEN_TOPO_URL}/v1/copernicus90`;
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ locations }),
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (!data.results) throw new Error('Malformed response');
@@ -158,19 +241,59 @@ export async function fetchElevationData(coordinates: [number, number][]): Promi
         try {
             console.log(`${ts()} Attempting elevation fetch with ${provider.name}...`);
             const keys = lats.map((lat, i) => `${provider.name}|${lat},${lons[i]}`);
-            const missing = [...new Set(keys.filter(k => !elevationCache.has(k)))];
-            const batches: string[][] = [];
-            for (let i = 0; i < missing.length; i += provider.batchSize) batches.push(missing.slice(i, i + provider.batchSize));
+            const diskDir = elevationCacheDir();
 
+            // Warm RAM misses from disk shards before hitting the network (#264).
+            let missing = [...new Set(keys.filter(k => !elevationCache.has(k)))];
+            if (diskDir && missing.length > 0) {
+                const shardToKeys = new Map<string, string[]>();
+                for (const k of missing) {
+                    const coordStr = k.slice(k.indexOf('|') + 1);
+                    const [latS, lonS] = coordStr.split(',');
+                    const shard = shardNameFor(provider.metric, Number(latS), Number(lonS));
+                    let arr = shardToKeys.get(shard);
+                    if (!arr) { arr = []; shardToKeys.set(shard, arr); }
+                    arr.push(k);
+                }
+                await Promise.all(Array.from(shardToKeys.entries()).map(async ([shard, shardKeys]) => {
+                    const data = await readElevationShard(diskDir, shard);
+                    for (const k of shardKeys) {
+                        const coordStr = k.slice(k.indexOf('|') + 1);
+                        const v = data[coordStr];
+                        if (typeof v === 'number' && Number.isFinite(v)) cacheElevation(k, v);
+                    }
+                }));
+                missing = missing.filter(k => !elevationCache.has(k));
+            }
+
+            const batches: string[][] = [];
+            const batchSize = provider.batchSize;
+            for (let i = 0; i < missing.length; i += batchSize) batches.push(missing.slice(i, i + batchSize));
+
+            const diskUpdates = new Map<string, Record<string, number>>();
             await runWithConcurrency(batches, provider.selfHosted ? SELF_HOSTED_CONCURRENCY : 1, async (batch, i) => {
                 const coords = batch.map(k => k.slice(k.indexOf('|') + 1).split(','));
                 const elevations = await fetchBatchWithRetry(provider, coords.map(c => c[0]), coords.map(c => c[1]));
                 batch.forEach((k, j) => {
                     const v = elevations[j];
-                    cacheElevation(k, typeof v === 'number' && Number.isFinite(v) ? v : 0);
+                    const clean = typeof v === 'number' && Number.isFinite(v) ? v : 0;
+                    cacheElevation(k, clean);
+                    if (diskDir) {
+                        const coordStr = k.slice(k.indexOf('|') + 1);
+                        const shard = shardNameFor(provider.metric, Number(coords[j][0]), Number(coords[j][1]));
+                        let map = diskUpdates.get(shard);
+                        if (!map) { map = {}; diskUpdates.set(shard, map); }
+                        map[coordStr] = clean;
+                    }
                 });
                 if (!provider.selfHosted && i < batches.length - 1) await delay(500);
             });
+
+            if (diskDir && diskUpdates.size > 0) {
+                for (const [shard, updates] of diskUpdates) {
+                    void writeElevationShard(diskDir, shard, updates);
+                }
+            }
 
             providerCooldownUntil.delete(provider.metric);
             console.log(`${ts()} Successfully fetched elevation from ${provider.name} (${missing.length}/${keys.length} looked up, rest cached)`);

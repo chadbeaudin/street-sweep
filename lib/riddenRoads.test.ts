@@ -1,4 +1,4 @@
-import { dedupeRiddenRoads, combineRiddenOverlay, filterRiddenRoadsToBbox, fillUnbranchedGaps, polylineSetFingerprint } from './riddenRoads';
+import { dedupeRiddenRoads, combineRiddenOverlay, filterRiddenRoadsToBbox, fillUnbranchedGaps, polylineSetFingerprint, indexPolylines, filterIndexedPolylinesToBbox } from './riddenRoads';
 
 // ~111320m per degree of latitude, used to build roads/traces at known real-world distances.
 const M_PER_DEG_LAT = 111320;
@@ -397,5 +397,15 @@ describe('polylineSetFingerprint', () => {
 
     it('treats missing data as an empty set', () => {
         expect(polylineSetFingerprint(null)).toBe(polylineSetFingerprint([]));
+    });
+});
+
+describe('indexPolylines & filterIndexedPolylinesToBbox (#271)', () => {
+    it('filters polylines by precomputed bbox with padding', () => {
+        const inside: [number, number][] = [[47.65, -117.40], [47.66, -117.39]];
+        const outside: [number, number][] = [[48.10, -117.40], [48.11, -117.39]];
+        const indexed = indexPolylines([inside, outside]);
+        const filtered = filterIndexedPolylinesToBbox(indexed, { south: 47.64, north: 47.67, west: -117.41, east: -117.38 }, 50);
+        expect(filtered).toEqual([inside]);
     });
 });

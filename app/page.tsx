@@ -530,17 +530,18 @@ export default function Home() {
             fetch('/api/strava/activities', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ stravaCredentials, forceSync: skipCache, activityMode })
+                body: JSON.stringify({ stravaCredentials, forceSync: skipCache, activityMode, encoding: ROAD_ENCODING })
             })
                 .then(res => res.json())
                 .then(data => {
                     if (data.riddenRoads) {
-                        setStravaRoads(data.riddenRoads);
+                        const roads: [number, number][][] = data.encoding === ROAD_ENCODING ? decodeRoads(data.riddenRoads) : data.riddenRoads;
+                        setStravaRoads(roads);
                         const elevs: number[] = data.activityElevations ?? [];
                         setStravaElevations(elevs);
                         const types: string[] = data.activityTypes ?? [];
                         setStravaTypes(types);
-                        setCachedRoads(data.riddenRoads, elevs, types, credentialsKey);
+                        setCachedRoads(roads, elevs, types, credentialsKey);
                     } else if (data.error) {
                         // Only show the main ErrorDialog if this isn't just a "missing credentials" case
                         // which can happen if someone hasn't configured anything yet.
@@ -610,13 +611,16 @@ export default function Home() {
                 const res = await fetch('/api/ridden-roads', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ stravaCredentials, activityMode, bbox: fetchBbox }),
+                    body: JSON.stringify({ stravaCredentials, activityMode, bbox: fetchBbox, encoding: ROAD_ENCODING }),
                     signal,
                 });
                 const data = await res.json();
                 if (cancelled || data.error) { setIsRiddenComputing(false); return; }
                 if (data.tiles && Object.keys(data.tiles).length > 0) {
-                    riddenTileCacheRef.current = { ...riddenTileCacheRef.current, ...data.tiles };
+                    const decodedTiles: RiddenTileRoads = data.encoding === ROAD_ENCODING
+                        ? Object.fromEntries(Object.entries(data.tiles).map(([k, v]) => [k, decodeRoads(v as string[])]))
+                        : data.tiles;
+                    riddenTileCacheRef.current = { ...riddenTileCacheRef.current, ...decodedTiles };
                     setPrecomputedRidden(flattenRiddenTiles(riddenTileCacheRef.current));
                     setMatchedRiddenTiles(new Set(Object.keys(riddenTileCacheRef.current)));
                     setCachedPrecomputedRoads(riddenTileCacheRef.current, data.refreshedAt ?? null, credentialsKey);
@@ -767,6 +771,7 @@ export default function Home() {
             const payload = {
                 bbox: currentBbox,
                 riddenRoads: filterRiddenRoadsToBbox(stravaRoadsRef.current, riddenFilterBbox),
+                riddenFingerprint: riddenFingerprintRef.current,
                 selectedPoints: currentPoints,
                 startPoint: routingOptionsRef.current.startFromHome ? startPointRef.current : null,
                 selectionBoxes: selectionBoxesRef.current,

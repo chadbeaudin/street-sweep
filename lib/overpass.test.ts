@@ -13,7 +13,7 @@ jest.mock('./osmDiskCache', () => ({
     writeDiskCache: jest.fn().mockResolvedValue(undefined),
 }));
 
-import { fetchOSMData, resetCircuitBreakers } from './overpass';
+import { fetchOSMData, resetCircuitBreakers, clearOSMCache } from './overpass';
 import { readDiskCache } from './osmDiskCache';
 import * as metrics from './metrics';
 
@@ -78,6 +78,7 @@ describe('fetchOSMData robustness', () => {
 describe('fetchOSMData in-memory cache eviction', () => {
     beforeEach(() => {
         resetCircuitBreakers();
+        clearOSMCache();
     });
 
     afterEach(() => {
@@ -209,5 +210,69 @@ describe('fetchOSMData metrics (#117)', () => {
         await fetchOSMData({ south: 43.001, west: -108.004, north: 43.003, east: -108.002 });
         expect(calls).toHaveBeenCalledWith('overpass', 'rate_limited');
         expect(breakers).toHaveBeenCalledWith('overpass');
+    });
+});
+
+describe('fetchOSMData cell-level cache reuse (#263)', () => {
+    beforeEach(() => {
+        global.fetch = jest.fn();
+        resetCircuitBreakers();
+        clearOSMCache();
+    });
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+    });
+
+    it('serves an overlapping sub-bbox from the cell cache without another network call', async () => {
+        const wayInCenter = {
+            type: 'way',
+            id: 101,
+            nodes: [1, 2],
+            geometry: [{ lat: 47.652, lon: -117.388 }, { lat: 47.653, lon: -117.387 }],
+            tags: { highway: 'residential' },
+        };
+        (global.fetch as jest.Mock).mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            json: async () => ({ elements: [wayInCenter] }),
+        });
+
+        await fetchOSMData({ south: 47.641, west: -117.409, north: 47.669, east: -117.361 });
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+
+        // Smaller bbox inside the viewport (e.g. /api/step or /api/generate) hits RAM cell cache
+        const sub = await fetchOSMData({ south: 47.650, west: -117.390, north: 47.655, east: -117.385 });
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(sub.elements.map(e => e.id)).toContain(101);
+    });
+
+    it('fetches only the missing strip on a small pan and merges with cached cells', async () => {
+        const southWay = {
+            type: 'way',
+            id: 201,
+            nodes: [1, 2],
+            geometry: [{ lat: 47.656, lon: -117.389 }, { lat: 47.657, lon: -117.388 }],
+            tags: { highway: 'residential' },
+        };
+        const northWay = {
+            type: 'way',
+            id: 202,
+            nodes: [3, 4],
+            geometry: [{ lat: 47.662, lon: -117.389 }, { lat: 47.663, lon: -117.388 }],
+            tags: { highway: 'residential' },
+        };
+        (global.fetch as jest.Mock)
+            .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ elements: [southWay] }) })
+            .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ elements: [northWay] }) });
+
+        await fetchOSMData({ south: 47.650, west: -117.390, north: 47.660, east: -117.380 });
+        const panned = await fetchOSMData({ south: 47.655, west: -117.390, north: 47.665, east: -117.380 });
+
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        // Second Overpass request should only ask for the new northern 0.005° strip (47.660..47.665)
+        const secondBody = decodeURIComponent(String((global.fetch as jest.Mock).mock.calls[1][1].body));
+        expect(secondBody).toMatch(/\(47\.66\d*,-117\.39\d*,47\.665\d*,-117\.38\d*\)/);
+        expect(panned.elements.map(e => e.id)).toEqual(expect.arrayContaining([201, 202]));
     });
 });
