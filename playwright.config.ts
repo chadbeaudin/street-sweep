@@ -13,7 +13,10 @@ export default defineConfig({
         permissions: ['geolocation'],
         trace: 'retain-on-failure',
     },
-    projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+    projects: [
+        { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /mobile\.spec\.ts/ },
+        { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /mobile\.spec\.ts/ },
+    ],
     webServer: [
         ...(E2E_LIVE ? [] : [{
             command: 'node e2e/stub-server.mjs',

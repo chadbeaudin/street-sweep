@@ -9,6 +9,28 @@ import { polylineSetFingerprint } from './riddenRoads';
 import { legalSnapEnds } from './stepPath';
 import { recordCacheLookup } from './metrics';
 import type { AreaLeg } from './areaLegs';
+import {
+    getPolygonBounds,
+    pointInPolygon,
+    pointInAnyPolygon,
+    pointNearOrInPolygon,
+    pointNearOrInAnyPolygon,
+    filterRiddenRoadsToBbox,
+    applyEndpointSnap,
+    trimBridgeOverlap,
+} from './graph/geometry';
+import { MinHeap } from './graph/minHeap';
+
+export {
+    getPolygonBounds,
+    pointInPolygon,
+    pointInAnyPolygon,
+    pointNearOrInPolygon,
+    pointNearOrInAnyPolygon,
+    filterRiddenRoadsToBbox,
+    applyEndpointSnap,
+    trimBridgeOverlap,
+};
 
 interface NodeData {
     lat: number;
@@ -110,245 +132,6 @@ const GRID_DEG = 0.0005;
 function edgeCoordKey(u: { lat: number, lon: number }, v: { lat: number, lon: number }): string {
     const a = `${u.lat},${u.lon}`, b = `${v.lat},${v.lon}`;
     return a < b ? `${a}|${b}` : `${b}|${a}`;
-}
-
-const polygonBoundsCache = new WeakMap<[number, number][], { minLat: number; maxLat: number; minLon: number; maxLon: number }>();
-
-export function getPolygonBounds(polygon: [number, number][]): { minLat: number; maxLat: number; minLon: number; maxLon: number } {
-    const cached = polygonBoundsCache.get(polygon);
-    if (cached) return cached;
-    let minLat = polygon[0][0], maxLat = polygon[0][0];
-    let minLon = polygon[0][1], maxLon = polygon[0][1];
-    for (const [lat, lon] of polygon) {
-        minLat = Math.min(minLat, lat);
-        maxLat = Math.max(maxLat, lat);
-        minLon = Math.min(minLon, lon);
-        maxLon = Math.max(maxLon, lon);
-    }
-    const bounds = { minLat, maxLat, minLon, maxLon };
-    polygonBoundsCache.set(polygon, bounds);
-    return bounds;
-}
-
-// Check if a point [lat, lon] is inside a polygon using ray casting algorithm
-export function pointInPolygon(point: [number, number], polygon: [number, number][]): boolean {
-    const [x, y] = point;
-
-    // Quick bounding box check first (much faster than ray casting)
-    const bounds = getPolygonBounds(polygon);
-    if (x < bounds.minLat || x > bounds.maxLat || y < bounds.minLon || y > bounds.maxLon) {
-        return false;
-    }
-
-    // Ray casting algorithm for actual point-in-polygon test
-    let inside = false;
-    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-        const [xi, yi] = polygon[i];
-        const [xj, yj] = polygon[j];
-
-        const intersect = ((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / (yj - yi) + xi);
-        if (intersect) inside = !inside;
-    }
-
-    return inside;
-}
-
-// Check if a point is inside any of the given polygons
-export function pointInAnyPolygon(point: [number, number], polygons: [number, number][][]): boolean {
-    return polygons.some(polygon => pointInPolygon(point, polygon));
-}
-
-// Flat-projection point-to-segment distance in meters. Fine at the tens-of-meters
-// scale this is used at (a lasso-boundary buffer), where the equirectangular
-// approximation's error is negligible.
-function pointToSegmentDistanceMeters(pLat: number, pLon: number, lat1: number, lon1: number, lat2: number, lon2: number): number {
-    const METERS_PER_DEG = 111320;
-    const cosLat = Math.cos(lat1 * Math.PI / 180);
-    const toXY = (lat: number, lon: number): [number, number] => [lon * cosLat * METERS_PER_DEG, lat * METERS_PER_DEG];
-    const [px, py] = toXY(pLat, pLon);
-    const [x1, y1] = toXY(lat1, lon1);
-    const [x2, y2] = toXY(lat2, lon2);
-    const dx = x2 - x1, dy = y2 - y1;
-    const lenSq = dx * dx + dy * dy;
-    const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
-    const cx = x1 + t * dx, cy = y1 + t * dy;
-    return Math.hypot(px - cx, py - cy);
-}
-
-// Unlike selection boxes (which get an unconditional ~10m buffer plus optional
-// elasticity — see BOX_BUFFER below), lasso polygons previously used strict
-// point-in-polygon containment with zero buffer: a street sitting right on or
-// just outside the drawn boundary was silently excluded, and the elasticity
-// slider had no effect on lassos at all. This mirrors the box behavior.
-export function pointNearOrInPolygon(point: [number, number], polygon: [number, number][], bufferMeters: number): boolean {
-    if (pointInPolygon(point, polygon)) return true;
-    if (bufferMeters <= 0) return false;
-    const [lat, lon] = point;
-    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-        const [lat1, lon1] = polygon[j];
-        const [lat2, lon2] = polygon[i];
-        if (pointToSegmentDistanceMeters(lat, lon, lat1, lon1, lat2, lon2) <= bufferMeters) return true;
-    }
-    return false;
-}
-
-export function pointNearOrInAnyPolygon(point: [number, number], polygons: [number, number][][], bufferMeters: number): boolean {
-    return polygons.some(polygon => pointNearOrInPolygon(point, polygon, bufferMeters));
-}
-
-// riddenRoads sent from the client is the rider's entire ride history (raw
-// Strava polylines plus the precomputed dataset -- see app/page.tsx's
-// stravaRoadsRef), not scoped to the current request's area. Passed through
-// unfiltered, buildRiddenIndex's 12m interpolation runs over every point the
-// rider has ever logged on every /api/generate or /api/step call, regardless
-// of route size -- for an account with years of history this OOM'd the
-// server building the ridden index, before CPP solving even started. Only
-// activities whose bounding box comes within checkIfRidden's 50m match
-// threshold of the request bbox can ever match an edge in it, so drop the
-// rest wholesale; keep matching activities whole (not per-point trimmed) so
-// buildRiddenIndex's interpolation between consecutive points stays correct.
-export function filterRiddenRoadsToBbox(
-    riddenRoads: [number, number][][] | null | undefined,
-    bbox: { north: number, south: number, east: number, west: number },
-    paddingMeters: number = 50
-): [number, number][][] | null {
-    if (!riddenRoads || riddenRoads.length === 0) return riddenRoads ?? null;
-    const padLat = paddingMeters / 111320;
-    const cosLat = Math.cos(((bbox.north + bbox.south) / 2) * Math.PI / 180);
-    const padLon = paddingMeters / (111320 * Math.max(cosLat, 0.01));
-    const minLat = bbox.south - padLat;
-    const maxLat = bbox.north + padLat;
-    const minLon = bbox.west - padLon;
-    const maxLon = bbox.east + padLon;
-    return riddenRoads.filter(activity => activity.some(([lat, lon]) =>
-        lat >= minLat && lat <= maxLat && lon >= minLon && lon <= maxLon
-    ));
-}
-
-// Projects a mid-edge endpoint click onto its closest edge and trims/extends
-// the trail's coords so the route ends exactly at that point.
-//
-// The Eulerian circuit's traversal order isn't dictated by click order — with
-// a long/complex route, a street shared with an earlier segment (e.g. the
-// endpoint clicked near the route's own start, a normal way to close a loop)
-// can appear only once, and much earlier than the real end. Truncating there
-// would silently discard the rest of the route down to just a handful of
-// points, so a match is only trusted as the true terminus when it's actually
-// near the tail.
-export function applyEndpointSnap(
-    coords: { lat: number; lon: number; hasConstruction?: boolean }[],
-    endPoint: { lat: number; lon: number },
-    snap: { lat: number; lon: number; u: string; v: string },
-    uCoord: { lat: number; lon: number },
-    vCoord: { lat: number; lon: number },
-    canTravelUtoV = true,
-    canTravelVtoU = true,
-): { lat: number; lon: number; hasConstruction?: boolean }[] {
-    const distToSnap = haversineM(endPoint.lat, endPoint.lon, snap.lat, snap.lon);
-    const distToU = haversineM(endPoint.lat, endPoint.lon, uCoord.lat, uCoord.lon);
-    const distToV = haversineM(endPoint.lat, endPoint.lon, vCoord.lat, vCoord.lon);
-    const minNodeDist = Math.min(distToU, distToV);
-
-    // Only truncate when the click is genuinely mid-edge, not just slightly
-    // off an intersection due to map rounding. ~5m gap between node and edge snap.
-    const NODE_THRESHOLD_M = 5;
-    if (minNodeDist - distToSnap <= NODE_THRESHOLD_M) return coords;
-
-    const eq = (a: number, b: number) => Math.abs(a - b) < 1e-9;
-    const isU = (c: { lat: number, lon: number }) => eq(c.lat, uCoord.lat) && eq(c.lon, uCoord.lon);
-    const isV = (c: { lat: number, lon: number }) => eq(c.lat, vCoord.lat) && eq(c.lon, vCoord.lon);
-
-    // Find the last time the route traversed the snap edge.
-    let lastIdx = -1;
-    for (let i = 0; i < coords.length - 1; i++) {
-        const a = coords[i], b = coords[i + 1];
-        if ((isU(a) && isV(b)) || (isV(a) && isU(b))) lastIdx = i;
-    }
-
-    const NEAR_END_FRACTION = 0.1;
-    const allowedFromEnd = Math.max(5, Math.ceil(coords.length * NEAR_END_FRACTION));
-    const isNearEnd = lastIdx !== -1 && (coords.length - 1 - lastIdx) <= allowedFromEnd;
-    if (isNearEnd) {
-        // Truncate at the snap point during that traversal.
-        return [...coords.slice(0, lastIdx + 1), { lat: snap.lat, lon: snap.lon }];
-    }
-
-    // The snap edge either wasn't traversed, or only appeared far from the
-    // end. If the trail's final node is one of the snap edge's endpoints,
-    // extend along that edge to the snap point; otherwise leave coords as-is
-    // rather than risk discarding most of the route.
-    const last = coords[coords.length - 1];
-    if ((isU(last) && canTravelUtoV) || (isV(last) && canTravelVtoU)) {
-        return [...coords, { lat: snap.lat, lon: snap.lon }];
-    }
-    return coords;
-}
-
-// The entry bridge (approach → area sweep, mixed mode) carries no coverage
-// guarantee — only the area's own CPP-solved path does. So any edge the
-// bridge shares with the path's own leading edges is pure redundant mileage:
-// walking it via the bridge and then immediately again via the path is a
-// visible backtrack with no coverage benefit (see #64). Safe to trim from the
-// bridge's tail, walking backward only as long as it exactly mirrors the
-// path's start — this can never drop required coverage since the path itself
-// is never modified. (The symmetric exit-bridge case is NOT safe to trim the
-// same way — see the comment at its one call site — so this only handles entry.)
-export function trimBridgeOverlap(
-    bridge: { lat: number; lon: number }[],
-    path: { lat: number; lon: number }[]
-): { lat: number; lon: number }[] {
-    if (bridge.length < 2 || path.length < 2) return bridge;
-    const key = (p: { lat: number; lon: number }) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
-    let trimCount = 0;
-    const maxTrim = Math.min(bridge.length - 1, path.length - 1);
-    while (trimCount < maxTrim) {
-        const bridgeNode = bridge[bridge.length - 2 - trimCount];
-        const pathNode = path[1 + trimCount];
-        if (key(bridgeNode) !== key(pathNode)) break;
-        trimCount++;
-    }
-    if (trimCount === 0) return bridge;
-    return bridge.slice(0, bridge.length - trimCount);
-}
-
-// Binary min-heap for Dijkstra. Replaces the previous `queue.sort()` on
-// every iteration (which was O(n log n) per dequeue, making pathfinding
-// O(V^2 log V) instead of O((V+E) log V)).
-class MinHeap<T> {
-    private heap: { k: number; v: T }[] = [];
-    size(): number { return this.heap.length; }
-    push(value: T, key: number): void {
-        const h = this.heap;
-        h.push({ k: key, v: value });
-        let i = h.length - 1;
-        while (i > 0) {
-            const p = (i - 1) >> 1;
-            if (h[p].k <= h[i].k) break;
-            [h[p], h[i]] = [h[i], h[p]];
-            i = p;
-        }
-    }
-    pop(): T | undefined {
-        const h = this.heap;
-        if (h.length === 0) return undefined;
-        const top = h[0].v;
-        const last = h.pop()!;
-        if (h.length > 0) {
-            h[0] = last;
-            let i = 0;
-            const n = h.length;
-            while (true) {
-                const l = 2 * i + 1, r = 2 * i + 2;
-                let s = i;
-                if (l < n && h[l].k < h[s].k) s = l;
-                if (r < n && h[r].k < h[s].k) s = r;
-                if (s === i) break;
-                [h[i], h[s]] = [h[s], h[i]];
-                i = s;
-            }
-        }
-        return top;
-    }
 }
 
 export class StreetGraph {
@@ -2361,6 +2144,27 @@ export class StreetGraph {
     }
 
     public solveCPP(startPoint?: { lat: number, lon: number }, endPoint?: { lat: number, lon: number }, manualRoute?: [number, number][], selectionBoxes?: { north: number, south: number, east: number, west: number }[] | null, exitRoute?: [number, number][], approachRoute?: [number, number][], includeRidden = false, riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, selectionPolygons?: [number, number][][] | null, boxElasticityMeters = 0, returnTowardPoint?: { lat: number, lon: number }): { lat: number, lon: number, hasConstruction?: boolean }[] {
+        const gen = this.solveCPPSteps(startPoint, endPoint, manualRoute, selectionBoxes, exitRoute, approachRoute, includeRidden, riddenPenalty, selectionPolygons, boxElasticityMeters, returnTowardPoint);
+        while (true) {
+            const step = gen.next();
+            if (step.done) return step.value;
+        }
+    }
+
+    public async solveCPPAsync(startPoint?: { lat: number, lon: number }, endPoint?: { lat: number, lon: number }, manualRoute?: [number, number][], selectionBoxes?: { north: number, south: number, east: number, west: number }[] | null, exitRoute?: [number, number][], approachRoute?: [number, number][], includeRidden = false, riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, selectionPolygons?: [number, number][][] | null, boxElasticityMeters = 0, returnTowardPoint?: { lat: number, lon: number }): Promise<{ lat: number, lon: number, hasConstruction?: boolean }[]> {
+        const gen = this.solveCPPSteps(startPoint, endPoint, manualRoute, selectionBoxes, exitRoute, approachRoute, includeRidden, riddenPenalty, selectionPolygons, boxElasticityMeters, returnTowardPoint);
+        let sliceStart = Date.now();
+        while (true) {
+            const step = gen.next();
+            if (step.done) return step.value;
+            if (Date.now() - sliceStart >= BUILD_SLICE_MS) {
+                await new Promise<void>(resolve => setImmediate(resolve));
+                sliceStart = Date.now();
+            }
+        }
+    }
+
+    private *solveCPPSteps(startPoint?: { lat: number, lon: number }, endPoint?: { lat: number, lon: number }, manualRoute?: [number, number][], selectionBoxes?: { north: number, south: number, east: number, west: number }[] | null, exitRoute?: [number, number][], approachRoute?: [number, number][], includeRidden = false, riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, selectionPolygons?: [number, number][][] | null, boxElasticityMeters = 0, returnTowardPoint?: { lat: number, lon: number }): Generator<void, { lat: number, lon: number, hasConstruction?: boolean }[], void> {
         console.log(`${ts()} Starting RPP Solver... Inputs: manualRoute=${manualRoute?.length || 0} pts, selectionBoxes=${selectionBoxes?.length || 0}`);
 
         // Mixed mode: point route is fixed, area coverage is appended.
@@ -2776,10 +2580,12 @@ export class StreetGraph {
         // required road entirely.
         for (const u of oddArray) {
             distMatrix.set(u, this.findAllTargetWeights(u, remainingOdd, MATCHING_RIDDEN_PENALTY));
+            yield;
         }
 
         // 2. Multiple random initial matchings with 2-opt refinement
         const { matching: bestMatching, totalWeight: bestTotalWeight, attempts: numStartAttempts } = this.matchOddNodes(oddArray, distMatrix);
+        yield;
 
         // Now that the pairing is settled, reconstruct paths for just these
         // pairs. Grouped by source so each source costs one Dijkstra regardless
@@ -2793,6 +2599,7 @@ export class StreetGraph {
         for (const [u, targets] of matchedBySource) {
             const res = this.findAllTargets(u, targets, undefined, MATCHING_RIDDEN_PENALTY);
             for (const [v, { path }] of res) matchedPaths.set(`${u}|${v}`, path);
+            yield;
         }
 
         const finalMatching = (bestMatching || []).map(m => ({

@@ -312,7 +312,9 @@ async function handlePOST(request: Request) {
                 buildAreaLegs(selectedPoints ?? [], (manualSegments ?? []) as [number, number][][], selectionBoxes ?? [], selectionPolygons, anchors!, persistentStart && typeof persistentStart.lat === 'number' ? persistentStart : null),
                 riddenPenalty, boxElasticityMeters,
             )
-            : graph.solveCPP(startPoint, endPoint, manualRoute as [number, number][] | undefined, combinedSelections.length > 0 ? combinedSelections : null, exitRoute as [number, number][] | undefined, approachRoute as [number, number][] | undefined, false, riddenPenalty, selectionPolygons.length > 0 ? selectionPolygons : null, boxElasticityMeters);
+            : await (graph.solveCPPAsync
+                ? graph.solveCPPAsync(startPoint, endPoint, manualRoute as [number, number][] | undefined, combinedSelections.length > 0 ? combinedSelections : null, exitRoute as [number, number][] | undefined, approachRoute as [number, number][] | undefined, false, riddenPenalty, selectionPolygons.length > 0 ? selectionPolygons : null, boxElasticityMeters)
+                : graph.solveCPP(startPoint, endPoint, manualRoute as [number, number][] | undefined, combinedSelections.length > 0 ? combinedSelections : null, exitRoute as [number, number][] | undefined, approachRoute as [number, number][] | undefined, false, riddenPenalty, selectionPolygons.length > 0 ? selectionPolygons : null, boxElasticityMeters));
         const solveMs = Date.now() - solveStart;
         console.log(`${ts()} Generated circuit with ${circuit.length} points.`);
 
