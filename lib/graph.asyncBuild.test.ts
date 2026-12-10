@@ -47,3 +47,16 @@ describe('buildFromOSMAsync (#216)', () => {
         expect(StreetGraph.getCachedGraph(bbox, data)).toBe(first);
     });
 });
+
+describe('solveCPPAsync (#255)', () => {
+    it('produces the exact same route as synchronous solveCPP', async () => {
+        const data = bigGrid(6);
+        const g = new StreetGraph();
+        g.buildFromOSM(data);
+        const start = { lat: 47.6, lon: -117.4 };
+        const syncRoute = g.solveCPP(start);
+        const asyncRoute = await g.solveCPPAsync(start);
+        expect(asyncRoute).toEqual(syncRoute);
+        expect(asyncRoute.length).toBeGreaterThan(1);
+    });
+});

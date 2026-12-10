@@ -8,6 +8,7 @@
     "start": "next start -p 3888",
     "worker": "node scripts/worker-tick-loop.js",
     "lint": "next lint",
+    "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:integration": "jest --config jest.integration.config.js --testTimeout=90000",
     "test:e2e": "playwright test",

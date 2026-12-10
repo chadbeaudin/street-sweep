@@ -2,7 +2,7 @@
 
 import React, { useEffect, useCallback } from 'react';
 import { flushSync } from 'react-dom';
-import { MapContainer, TileLayer, Polyline, useMap, useMapEvents, Marker, Rectangle, Tooltip, Pane } from 'react-leaflet';
+import { MapContainer, TileLayer, Polyline, useMap, Marker, Rectangle, Tooltip, Pane } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import { Plus, Minus, LocateFixed } from 'lucide-react';
@@ -15,6 +15,7 @@ import { useMapStyle } from './MapStyleContext';
 import { MapStylePicker } from './MapStylePicker';
 import { riddenColorFor, riddenPathOptionsFor, tileLayerProps } from '@/lib/mapStyles';
 import { AvoidEraserOverlay } from './AvoidEraserOverlay';
+import { RouteDragLayer, HoverMarker, SelectionTool, RouteHoverTracker, EraserTool } from './map/MapTools';
 import { loopTwinIndex } from '@/lib/pointMove';
 
 // Fix for default marker icon in Leaflet + Next.js
@@ -94,7 +95,7 @@ function getPointMarkerIcon(color: string, pending: boolean): L.DivIcon {
     return icon;
 }
 
-interface MapProps {
+export interface MapProps {
     bbox: { south: number; west: number; north: number; east: number } | null;
     onBBoxChange: (bbox: { south: number; west: number; north: number; east: number }) => void;
     route: [number, number, number?, number?][] | null;
@@ -147,7 +148,7 @@ interface MapProps {
     onAvoidedRoadsChange?: (roads: [number, number][][]) => void;
 }
 
-function MapEvents({ onBBoxChange, onMapClick }: { onBBoxChange: (bbox: any) => void, onMapClick: (latlng: L.LatLng) => void }) {
+function MapEvents({ onBBoxChange, onMapClick }: { onBBoxChange: (bbox: { south: number; west: number; north: number; east: number }) => void, onMapClick: (latlng: L.LatLng) => void }) {
     const map = useMap();
 
     useEffect(() => {
@@ -211,326 +212,6 @@ function MapRefCapture({ mapRef, onZoomChange }: { mapRef: React.MutableRefObjec
         map.on('zoomend', handler);
         return () => { map.off('zoomend', handler); };
     }, [map, onZoomChange]);
-    return null;
-}
-
-
-interface RouteDragLayerProps {
-    manualRoute: [number, number][][];
-    onRouteSegmentInsert?: (segmentIdx: number, point: { lat: number; lon: number }) => void;
-    onDragStart?: () => void;
-    onDragEnd?: () => void;
-    isSelectionMode?: boolean;
-    isEraserMode?: boolean;
-    hideVisualLines?: boolean;
-}
-
-function RouteDragLayer({ manualRoute, onRouteSegmentInsert, onDragStart, onDragEnd, isSelectionMode, isEraserMode, hideVisualLines }: RouteDragLayerProps) {
-    const map = useMap();
-    // ref for synchronous access in event handlers; state for triggering re-renders
-    const draggingRef = React.useRef<{ segmentIdx: number } | null>(null);
-    const [draggingSegmentIdx, setDraggingSegmentIdx] = React.useState<number | null>(null);
-    const [ghostPos, setGhostPos] = React.useState<{ lat: number; lon: number } | null>(null);
-
-    // Re-enable map dragging if the user releases the mouse outside the map container
-    React.useEffect(() => {
-        const handleWindowMouseUp = () => {
-            if (draggingRef.current) {
-                draggingRef.current = null;
-                map.dragging.enable();
-                setDraggingSegmentIdx(null);
-                setGhostPos(null);
-                onDragEnd?.();
-            }
-        };
-        window.addEventListener('mouseup', handleWindowMouseUp);
-        return () => window.removeEventListener('mouseup', handleWindowMouseUp);
-    }, [map, onDragEnd]);
-
-    useMapEvents({
-        mousemove(e) {
-            if (draggingRef.current) setGhostPos({ lat: e.latlng.lat, lon: e.latlng.lng });
-        },
-        mouseup(e) {
-            if (draggingRef.current) {
-                const { segmentIdx } = draggingRef.current;
-                draggingRef.current = null;
-                map.dragging.enable();
-                setDraggingSegmentIdx(null);
-                setGhostPos(null);
-                onDragEnd?.();
-                onRouteSegmentInsert?.(segmentIdx, { lat: e.latlng.lat, lon: e.latlng.lng });
-            }
-        },
-    });
-
-    const ghostIcon = React.useMemo(() => L.divIcon({
-        className: '',
-        html: '<div style="width:12px;height:12px;background:#3B82F6;border:2px solid white;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,0.4)"></div>',
-        iconSize: [12, 12],
-        iconAnchor: [6, 6],
-    }), []);
-
-    if (isSelectionMode || isEraserMode) return null;
-
-    return (
-        <>
-            {manualRoute.map((seg, i) => {
-                if (seg.length < 2) return null;
-                const positions = seg.map(p => [p[1], p[0]] as [number, number]);
-                const isBeingDragged = draggingSegmentIdx === i;
-                return (
-                    <React.Fragment key={`route-seg-${i}`}>
-                        {/* Visual dashed line — hidden immediately on mousedown so the old
-                            path doesn't linger while the drag is in progress */}
-                        {!isBeingDragged && !hideVisualLines && (
-                            <Polyline
-                                positions={positions}
-                                color="#EF4444"
-                                weight={4}
-                                dashArray="5, 10"
-                                opacity={0.8}
-                                interactive={false}
-                            />
-                        )}
-                        {/* Invisible wide hitbox — must be rendered even while dragging so
-                            Leaflet can still fire the map-level mouseup/mousemove events */}
-                        <Polyline
-                            positions={positions}
-                            color="transparent"
-                            weight={12}
-                            opacity={0}
-                            interactive={true}
-                            className="route-segment-hitbox"
-                            eventHandlers={{
-                                mousedown: (e: any) => {
-                                    L.DomEvent.stopPropagation(e);
-                                    draggingRef.current = { segmentIdx: i };
-                                    map.dragging.disable();
-                                    setDraggingSegmentIdx(i);
-                                    setGhostPos({ lat: e.latlng.lat, lon: e.latlng.lng });
-                                    onDragStart?.();
-                                },
-                            }}
-                        />
-                    </React.Fragment>
-                );
-            })}
-            {ghostPos && (
-                <Marker
-                    position={[ghostPos.lat, ghostPos.lon]}
-                    interactive={false}
-                    icon={ghostIcon}
-                />
-            )}
-        </>
-    );
-}
-
-function HoverMarker({ point }: { point: { lat: number; lon: number } | null }) {
-    if (!point) return null;
-
-    // Standard Leaflet Icon can be more reliable than CircleMarker in some SVG setups
-    const hoverIcon = L.divIcon({
-        className: 'custom-hover-icon',
-        html: `<div style="
-            width: 18px; 
-            height: 18px; 
-            background: #F59E0B; 
-            border: 3px solid white; 
-            border-radius: 50%; 
-            box-shadow: 0 0 10px rgba(0,0,0,0.5);
-            animation: pulseHover 1s infinite;
-        "></div>`,
-        iconSize: [20, 20],
-        iconAnchor: [10, 10],
-    });
-
-    return (
-        <Marker
-            position={[point.lat, point.lon]}
-            icon={hoverIcon}
-            zIndexOffset={1000}
-        />
-    );
-}
-
-const SelectionTool: React.FC<{
-    onSelectionChange: (box: { north: number; south: number; east: number; west: number } | null) => void;
-}> = ({ onSelectionChange }) => {
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onSelectionChange(null);
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [onSelectionChange]);
-
-    return null;
-};
-
-// Helper function to calculate bearing between two points
-function calculateBearing(lat1: number, lon1: number, lat2: number, lon2: number): number {
-    const dLon = (lon2 - lon1) * Math.PI / 180;
-    const lat1Rad = lat1 * Math.PI / 180;
-    const lat2Rad = lat2 * Math.PI / 180;
-
-    const y = Math.sin(dLon) * Math.cos(lat2Rad);
-    const x = Math.cos(lat1Rad) * Math.sin(lat2Rad) - Math.sin(lat1Rad) * Math.cos(lat2Rad) * Math.cos(dLon);
-
-    let bearing = Math.atan2(y, x) * 180 / Math.PI;
-    return (bearing + 360) % 360; // Normalize to 0-360
-}
-
-// Helper function to find junctions (significant direction changes)
-function findNearestJunctions(route: [number, number, number?, number?][], startIndex: number): [number, number] {
-    const BEARING_THRESHOLD = 45; // degrees
-    const MIN_SEGMENT_LENGTH = 3; // minimum points before we look for a junction
-
-    let leftJunction = 0;
-    let rightJunction = route.length - 1;
-
-    // Scan left
-    for (let i = startIndex - 1; i >= MIN_SEGMENT_LENGTH; i--) {
-        const prevBearing = calculateBearing(route[i - 1][1], route[i - 1][0], route[i][1], route[i][0]);
-        const currBearing = calculateBearing(route[i][1], route[i][0], route[i + 1][1], route[i + 1][0]);
-        const bearingChange = Math.abs(currBearing - prevBearing);
-        const normalizedChange = Math.min(bearingChange, 360 - bearingChange);
-
-        if (normalizedChange > BEARING_THRESHOLD) {
-            leftJunction = i;
-            break;
-        }
-    }
-
-    // Scan right  
-    for (let i = startIndex + 1; i < route.length - MIN_SEGMENT_LENGTH; i++) {
-        const prevBearing = calculateBearing(route[i - 1][1], route[i - 1][0], route[i][1], route[i][0]);
-        const currBearing = calculateBearing(route[i][1], route[i][0], route[i + 1][1], route[i + 1][0]);
-        const bearingChange = Math.abs(currBearing - prevBearing);
-        const normalizedChange = Math.min(bearingChange, 360 - bearingChange);
-
-        if (normalizedChange > BEARING_THRESHOLD) {
-            rightJunction = i;
-            break;
-        }
-    }
-
-    return [leftJunction, rightJunction];
-}
-
-function RouteHoverTracker({ route, onRouteHover }: { route: [number, number, number?, number?][], onRouteHover: (point: { lat: number; lon: number } | null) => void }) {
-    const map = useMap();
-    const lastRef = React.useRef<{ lat: number; lon: number } | null>(null);
-
-    React.useEffect(() => {
-        const clearHover = () => {
-            if (lastRef.current !== null) {
-                lastRef.current = null;
-                onRouteHover(null);
-            }
-        };
-
-        const handleMove = (e: L.LeafletMouseEvent) => {
-            // Project the cursor onto each route segment (not just vertices —
-            // segments between route points can span a whole block).
-            const cosLat = Math.cos(e.latlng.lat * Math.PI / 180);
-            const cx = e.latlng.lng * cosLat;
-            const cy = e.latlng.lat;
-            let best: { lat: number; lon: number } | null = null;
-            let bestD = Infinity;
-            for (let i = 0; i < route.length - 1; i++) {
-                const ax = route[i][0] * cosLat, ay = route[i][1];
-                const bx = route[i + 1][0] * cosLat, by = route[i + 1][1];
-                const dx = bx - ax, dy = by - ay;
-                const lenSq = dx * dx + dy * dy;
-                let t = lenSq === 0 ? 0 : ((cx - ax) * dx + (cy - ay) * dy) / lenSq;
-                t = Math.max(0, Math.min(1, t));
-                const px = ax + t * dx, py = ay + t * dy;
-                const ddx = cx - px, ddy = cy - py;
-                const d = ddx * ddx + ddy * ddy;
-                if (d < bestD) { bestD = d; best = { lat: py, lon: px / cosLat }; }
-            }
-            if (!best) return;
-
-            const routePx = map.latLngToContainerPoint(L.latLng(best.lat, best.lon));
-            const cursorPx = map.latLngToContainerPoint(e.latlng);
-            if (routePx.distanceTo(cursorPx) > 20) {
-                clearHover();
-                return;
-            }
-            const last = lastRef.current;
-            if (!last || Math.abs(last.lat - best.lat) > 1e-6 || Math.abs(last.lon - best.lon) > 1e-6) {
-                lastRef.current = best;
-                onRouteHover(best);
-            }
-        };
-
-        map.on('mousemove', handleMove);
-        map.on('mouseout', clearHover);
-        return () => {
-            map.off('mousemove', handleMove);
-            map.off('mouseout', clearHover);
-            clearHover();
-        };
-    }, [map, route, onRouteHover]);
-
-    return null;
-}
-
-function EraserTool({ route, onRouteUpdate }: { route: [number, number, number?, number?][], onRouteUpdate?: (route: [number, number, number?, number?][] | null) => void }) {
-    const map = useMap();
-
-    React.useEffect(() => {
-        if (!route || !onRouteUpdate) return;
-
-        const handleClick = (e: L.LeafletMouseEvent) => {
-            const clickPoint = e.latlng;
-
-            // Find closest point on route
-            let closestIndex = 0;
-            let minDistance = Infinity;
-
-            route.forEach((p, idx) => {
-                const pointLatLng = L.latLng(p[1], p[0]);
-                const dist = clickPoint.distanceTo(pointLatLng);
-                if (dist < minDistance) {
-                    minDistance = dist;
-                    closestIndex = idx;
-                }
-            });
-
-            // Only erase if click was reasonably close to the route (within 50 pixels)
-            const clickPointPx = map.latLngToContainerPoint(clickPoint);
-            const routePointPx = map.latLngToContainerPoint(L.latLng(route[closestIndex][1], route[closestIndex][0]));
-            const pixelDist = clickPointPx.distanceTo(routePointPx);
-
-            if (pixelDist > 50) return;
-
-            // Find junctions
-            const [leftJunction, rightJunction] = findNearestJunctions(route, closestIndex);
-
-            // Remove segment between junctions
-            const newRoute = [
-                ...route.slice(0, leftJunction + 1),
-                ...route.slice(rightJunction)
-            ];
-
-            onRouteUpdate(newRoute.length > 1 ? newRoute : null);
-        };
-
-        map.on('click', handleClick);
-
-        // Change cursor
-        const container = map.getContainer();
-        container.style.cursor = 'url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'24\' height=\'24\' viewBox=\'0 0 24 24\'><path fill=\'%23dc2626\' stroke=\'white\' stroke-width=\'1\' d=\'M13 3l3.293 3.293-7 7 1.414 1.414 7-7L21 11V3z\'/><path fill=\'%23dc2626\' stroke=\'white\' stroke-width=\'1\' d=\'M19 14l-4.5 6.5-2.5-2.5-5.5 5.5H3l6.5-6.5-2.5-2.5L13 8z\'/></svg>") 12 12, auto';
-
-        return () => {
-            map.off('click', handleClick);
-            container.style.cursor = '';
-        };
-    }, [map, route, onRouteUpdate]);
-
     return null;
 }
 
