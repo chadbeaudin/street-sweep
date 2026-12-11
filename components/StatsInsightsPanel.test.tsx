@@ -95,7 +95,7 @@ const sampleStats = {
     insights: sampleInsights,
 };
 
-describe('StatsDialog Insights alternate panel', () => {
+describe('StatsDialog Rider Insights view', () => {
     beforeEach(() => {
         localStorage.clear();
         global.fetch = jest.fn((url: string) => Promise.resolve({
@@ -103,7 +103,7 @@ describe('StatsDialog Insights alternate panel', () => {
         })) as unknown as typeof fetch;
     });
 
-    it('switches to Insights view, persists choice, and navigates Overview -> Saddle & Effort -> Exploration', async () => {
+    it('opens directly into Rider Insights without a Classic toggle and navigates Overview -> Saddle & Effort -> Exploration', async () => {
         render(
             <UnitsProvider>
                 <StatsDialog
@@ -118,13 +118,11 @@ describe('StatsDialog Insights alternate panel', () => {
             </UnitsProvider>
         );
 
-        expect(await screen.findByText('Your Coverage')).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Insights' }));
-
-        expect(screen.getByText('Rider Insights')).toBeInTheDocument();
-        expect(localStorage.getItem('stats_view_mode')).toBe('insights');
+        expect(await screen.findByText('430')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Rider Insights' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Classic' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Insights' })).not.toBeInTheDocument();
         expect(screen.getAllByText('Time in the Saddle').length).toBeGreaterThanOrEqual(1);
-        expect(screen.getByText('430')).toBeInTheDocument();
         expect(screen.getByText(/17\.9 full days/)).toBeInTheDocument();
         expect(screen.getByText(/E52/)).toBeInTheDocument();
         expect(screen.getByText('2026 Pace vs 2025 YTD')).toBeInTheDocument();

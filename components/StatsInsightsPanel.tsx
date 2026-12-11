@@ -98,6 +98,13 @@ function formatMonthLabel(ym: string): string {
     return new Date(Date.UTC(y, m - 1)).toLocaleDateString(undefined, { month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
+function formatDaysAgo(dateIso: string): string {
+    const days = Math.floor((Date.now() - new Date(dateIso).getTime()) / (24 * 60 * 60 * 1000));
+    if (days <= 0) return 'today';
+    if (days === 1) return '1 day ago';
+    return `${days} days ago`;
+}
+
 function DeltaBadge({ current, previous }: { current: number; previous: number }) {
     if (previous <= 0) {
         return current > 0
@@ -271,11 +278,17 @@ export function StatsInsightsPanel({ stats, ftpReadings, activityMode, onSelectY
                                     <Clock className="w-4 h-4 text-indigo-500" />
                                 </div>
                                 <div className="text-2xl sm:text-3xl font-black text-indigo-950 mt-1.5 tabular-nums leading-none">
-                                    {Math.round(totalHours).toLocaleString()}
-                                    <span className="text-sm font-semibold text-indigo-500 ml-1">h</span>
+                                    {stats.totalHours !== undefined ? (
+                                        <>
+                                            {Math.round(totalHours).toLocaleString()}
+                                            <span className="text-sm font-semibold text-indigo-500 ml-1">h</span>
+                                        </>
+                                    ) : '—'}
                                 </div>
                                 <div className="text-[11px] text-indigo-700/80 mt-1 tabular-nums">
-                                    {saddleDays >= 1 ? `${saddleDays.toFixed(1)} full days` : `${Math.round(totalHours * 60)} min`}
+                                    {stats.totalHours === undefined
+                                        ? (stats.refreshing ? 'Updating moving time…' : 'Refresh to compute')
+                                        : (saddleDays >= 1 ? `${saddleDays.toFixed(1)} full days` : `${Math.round(totalHours * 60)} min`)}
                                 </div>
                             </div>
                             {stats.split && totalHours > 0 && (
@@ -586,7 +599,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, activityMode, onSelectY
                                         <div>
                                             <div className="text-xs font-bold text-gray-800 uppercase tracking-wider">FTP Progression</div>
                                             <div className="text-[11px] text-gray-500">
-                                                Latest {new Date(latest.date).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
+                                                Latest {new Date(latest.date).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })} · {formatDaysAgo(latest.date)}
                                             </div>
                                         </div>
                                     </div>
@@ -722,7 +735,10 @@ export function StatsInsightsPanel({ stats, ftpReadings, activityMode, onSelectY
                                         </button>
                                     </div>
                                     {items.length === 0 ? (
-                                        <p className="px-3 py-4 text-sm text-gray-500 text-center">None detected yet.</p>
+                                        <p className="px-3 py-4 text-sm text-gray-500 text-center flex items-center justify-center gap-2">
+                                            {(legacyShape || stats.refreshing) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                            {legacyShape || stats.refreshing ? 'Updating your locations…' : 'None detected yet.'}
+                                        </p>
                                     ) : (
                                         <ul className="max-h-56 overflow-y-auto p-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1">
                                             {items.map((it, idx) => (
