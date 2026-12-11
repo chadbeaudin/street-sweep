@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 import { errorResponse } from '@/lib/apiErrors';
 import { fetchOSMData, fetchOSMDataForRegions } from '@/lib/overpass';
 import { buildFetchRegions, bboxArea, FetchRegionTooLargeError } from '@/lib/fetchRegions';
-import type { BoundingBox } from '@/lib/types';
+import type { BoundingBox, OverpassResponse } from '@/lib/types';
 import { StreetGraph, filterRiddenRoadsToBbox } from '@/lib/graph';
 import { haversineM } from '@/lib/geometry';
 import { calculateElevationProfile } from '@/lib/elevation';
@@ -12,6 +12,7 @@ import { fetchElevationData } from '@/lib/elevationFetch';
 import { z } from 'zod';
 import { BBox, Polyline, PolylineList, LatLon, RoutingOptions, parseBody } from '@/lib/validation';
 import { buildAreaLegs, distinctAnchors, type AreaAnchors } from '@/lib/areaLegs';
+import { polylineSetFingerprint } from '@/lib/riddenRoads';
 
 const ts = () => `[${new Date().toTimeString().slice(0, 8)}]`;
 
@@ -23,6 +24,7 @@ const PolygonPoint = z.tuple([
 const GenerateBody = z.object({
     bbox: BBox,
     riddenRoads: PolylineList.optional().nullable(),
+    riddenFingerprint: z.string().max(64).optional(),
     selectedPoints: z.array(LatLon).max(2_000).optional().nullable(),
     startPoint: LatLon.optional().nullable(),
     manualRoute: Polyline.optional().nullable(),
@@ -50,6 +52,7 @@ async function handlePOST(request: Request) {
         const {
             bbox,
             riddenRoads,
+            riddenFingerprint,
             selectedPoints,
             startPoint: persistentStart,
             manualRoute,
@@ -233,37 +236,47 @@ async function handlePOST(request: Request) {
         // full rectangle; buildFetchRegions already caps the request count itself.
         const useRegions = regions.length > 1 && regionsArea < fullArea * 0.8;
 
-        let osmData;
-        try {
-            if (useRegions) {
-                console.log(`${ts()} Fetching OSM data as ${regions.length} corridor regions (${regionsArea.toFixed(4)} sq deg vs ${fullArea.toFixed(4)} full rect).`);
-                osmData = await fetchOSMDataForRegions(regions);
-            } else {
-                console.log(`${ts()} Fetching OSM data for buffered bbox:`, bufferedBbox);
-                osmData = await fetchOSMData(bufferedBbox);
+        const reuseKey = StreetGraph.reuseKey
+            ? StreetGraph.reuseKey(riddenFingerprint ?? polylineSetFingerprint(riddenRoads as [number, number][][] | undefined), routingOptions)
+            : undefined;
+        let graph = !useRegions && reuseKey && StreetGraph.findCachedGraphCovering
+            ? StreetGraph.findCachedGraphCovering(bufferedBbox, reuseKey)
+            : null;
+
+        let osmData: OverpassResponse | null = null;
+        if (!graph) {
+            try {
+                if (useRegions) {
+                    console.log(`${ts()} Fetching OSM data as ${regions.length} corridor regions (${regionsArea.toFixed(4)} sq deg vs ${fullArea.toFixed(4)} full rect).`);
+                    osmData = await fetchOSMDataForRegions(regions);
+                } else {
+                    console.log(`${ts()} Fetching OSM data for buffered bbox:`, bufferedBbox);
+                    osmData = await fetchOSMData(bufferedBbox);
+                }
+            } catch (osmError: any) {
+                return errorResponse(osmError, `${ts()} OSM fetch failed:`, 'Map data unavailable for this area. The routing servers may be temporarily overloaded — please try again in a moment.', 500, { degraded: true });
             }
-        } catch (osmError: any) {
-            return errorResponse(osmError, `${ts()} OSM fetch failed:`, 'Map data unavailable for this area. The routing servers may be temporarily overloaded — please try again in a moment.', 500, { degraded: true });
-        }
-        console.log(`${ts()} Fetched ${osmData.elements.length} elements.`);
+            console.log(`${ts()} Fetched ${osmData.elements.length} elements.`);
 
-        if (osmData.skippedTooLarge) {
-            console.warn(`${ts()} Selected area too large for a single request:`, bufferedBbox);
-            incrementMetric('cpp.too_large.area');
-            return NextResponse.json({ error: 'Selected area is too large — zoom in or draw a smaller area and try again.' }, { status: 400 });
-        }
+            if (osmData.skippedTooLarge) {
+                console.warn(`${ts()} Selected area too large for a single request:`, bufferedBbox);
+                incrementMetric('cpp.too_large.area');
+                return NextResponse.json({ error: 'Selected area is too large — zoom in or draw a smaller area and try again.' }, { status: 400 });
+            }
 
-        if (osmData.elements.length === 0) {
-            console.warn(`${ts()} OSM data is empty for bbox:`, bufferedBbox);
-            return NextResponse.json({ error: 'Map data unavailable for this area. The routing servers may be temporarily overloaded — please try again in a moment.', degraded: true }, { status: 503 });
-        }
+            if (osmData.elements.length === 0) {
+                console.warn(`${ts()} OSM data is empty for bbox:`, bufferedBbox);
+                return NextResponse.json({ error: 'Map data unavailable for this area. The routing servers may be temporarily overloaded — please try again in a moment.', degraded: true }, { status: 503 });
+            }
 
-        const graph = await StreetGraph.getCachedGraphAsync(
-            bufferedBbox,
-            osmData,
-            filterRiddenRoadsToBbox(riddenRoads as [number, number][][] | null | undefined, bufferedBbox),
-            routingOptions,
-        );
+            graph = await StreetGraph.getCachedGraphAsync(
+                bufferedBbox,
+                osmData,
+                filterRiddenRoadsToBbox(riddenRoads as [number, number][][] | null | undefined, bufferedBbox),
+                routingOptions,
+                useRegions ? undefined : reuseKey,
+            );
+        }
 
         console.log(`${ts()} Solving Routing Problem...`);
         // Prefer an explicit clicked start; otherwise use the persistent start
@@ -392,7 +405,7 @@ async function handlePOST(request: Request) {
             ]
         };
 
-        const degraded = osmData.elements.length === 0;
+        const degraded = osmData ? osmData.elements.length === 0 : false;
         return NextResponse.json({ ...geoJson, degraded });
     } catch (error: any) {
         console.error('Error in generate route:', error);

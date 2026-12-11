@@ -54,4 +54,19 @@ describe('worker-tick-loop failure tracking', () => {
         expect(exitFn).toHaveBeenCalledTimes(1);
         expect(exitFn).toHaveBeenCalledWith(1);
     });
+
+    test('tick returns true when work was processed so the loop skips the idle sleep (#265)', async () => {
+        const busyFetch = jest.fn().mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: async () => ({ processed: true, athleteSync: { processed: false } }),
+        });
+        const idleFetch = jest.fn().mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: async () => ({ processed: false, athleteSync: { processed: false } }),
+        });
+        expect(await tick(busyFetch, mockExit())).toBe(true);
+        expect(await tick(idleFetch, mockExit())).toBe(false);
+    });
 });

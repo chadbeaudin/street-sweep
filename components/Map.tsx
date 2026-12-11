@@ -6,7 +6,7 @@ import { MapContainer, TileLayer, Polyline, useMap, Marker, Rectangle, Tooltip, 
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import { Plus, Minus, LocateFixed } from 'lucide-react';
-import { dedupeRiddenRoads, combineRiddenOverlay, filterRiddenRoadsToBbox } from '@/lib/riddenRoads';
+import { dedupeRiddenRoads, combineRiddenOverlay, filterRiddenRoadsToBbox, indexPolylines, filterIndexedPolylinesToBbox } from '@/lib/riddenRoads';
 import { bboxFromLatLngs } from '@/lib/selectionBox';
 import { unmatchedRuns, indexRoadBounds } from '@/lib/roadTiles';
 import { RoadHoverCursor } from './RoadHoverCursor';
@@ -44,6 +44,20 @@ const AVOID_DRAFT_ICON = L.divIcon({
     html: '<div style="width:12px;height:12px;background:#F97316;border:2px solid white;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,0.4)"></div>',
     iconSize: [12, 12],
     iconAnchor: [6, 6],
+});
+
+const ROUTE_START_ICON = L.divIcon({
+    className: '',
+    html: '<div style="width:14px;height:14px;background:#10B981;border:2px solid white;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,0.3)"></div>',
+    iconSize: [14, 14],
+    iconAnchor: [7, 7],
+});
+
+const ROUTE_END_ICON = L.divIcon({
+    className: '',
+    html: '<div style="width:14px;height:14px;background:#EF4444;border:2px solid white;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,0.3)"></div>',
+    iconSize: [14, 14],
+    iconAnchor: [7, 7],
 });
 
 const chevronIconCache = new globalThis.Map<number, L.DivIcon>();
@@ -310,14 +324,13 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
     // this is a cheap bounding-box check (unlike the GPS-matching dedupe
     // above), so it's fine to run on every bbox change, not just debounced
     // settles -- it should track panning immediately.
+    const indexedSnappedStravaRoads = React.useMemo(() => indexPolylines(snappedStravaRoads), [snappedStravaRoads]);
+    const indexedStravaRoads = React.useMemo(() => indexPolylines(stravaRoads), [stravaRoads]);
+
     const visibleStravaRoads = React.useMemo(() => {
-        // Before the first real bbox arrives (map starts at a neutral world-view
-        // placeholder until geolocation/saved-start-point resolves, see below),
-        // there's nothing meaningful to scope to -- render nothing rather than
-        // the entire uncalled dataset for that one frame.
         if (!bbox) return [];
-        return filterRiddenRoadsToBbox(snappedStravaRoads, bbox, 1000) ?? [];
-    }, [snappedStravaRoads, bbox]);
+        return filterIndexedPolylinesToBbox(indexedSnappedStravaRoads, bbox, 1000);
+    }, [indexedSnappedStravaRoads, bbox]);
 
     // Raw GPS traces for areas the server hasn't matched to streets yet, drawn
     // faintly so a newly viewed area shows its rides immediately instead of
@@ -325,8 +338,8 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
     // its matched roads arrive.
     const pendingRawRoads = React.useMemo(() => {
         if (!bbox || !stravaRoads || !matchedRiddenTiles) return [];
-        return unmatchedRuns(filterRiddenRoadsToBbox(stravaRoads, bbox, 1000) ?? [], matchedRiddenTiles);
-    }, [stravaRoads, bbox, matchedRiddenTiles]);
+        return unmatchedRuns(filterIndexedPolylinesToBbox(indexedStravaRoads, bbox, 1000), matchedRiddenTiles);
+    }, [indexedStravaRoads, stravaRoads, bbox, matchedRiddenTiles]);
 
     const indexedAllRoads = React.useMemo(() => indexRoadBounds(allRoads ?? []), [allRoads]);
 
@@ -955,12 +968,7 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
                         position={[routeStartPoint.lat, routeStartPoint.lon]}
                         interactive={false}
                         zIndexOffset={500}
-                        icon={L.divIcon({
-                            className: '',
-                            html: '<div style="width:14px;height:14px;background:#10B981;border:2px solid white;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,0.3)"></div>',
-                            iconSize: [14, 14],
-                            iconAnchor: [7, 7],
-                        })}
+                        icon={ROUTE_START_ICON}
                     />
                 )}
                 {routeEndPoint && (
@@ -969,12 +977,7 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
                         position={[routeEndPoint.lat, routeEndPoint.lon]}
                         interactive={false}
                         zIndexOffset={500}
-                        icon={L.divIcon({
-                            className: '',
-                            html: '<div style="width:14px;height:14px;background:#EF4444;border:2px solid white;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,0.3)"></div>',
-                            iconSize: [14, 14],
-                            iconAnchor: [7, 7],
-                        })}
+                        icon={ROUTE_END_ICON}
                     />
                 )}
 
@@ -985,12 +988,7 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
                         position={[areaEndPoint.lat, areaEndPoint.lon]}
                         interactive={false}
                         zIndexOffset={600}
-                        icon={L.divIcon({
-                            className: '',
-                            html: '<div style="width:14px;height:14px;background:#EF4444;border:2px solid white;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,0.3)"></div>',
-                            iconSize: [14, 14],
-                            iconAnchor: [7, 7],
-                        })}
+                        icon={ROUTE_END_ICON}
                     />
                 )}
 

@@ -65,6 +65,16 @@ describe('POST /api/ridden-roads', () => {
         expect(data).toEqual({ tiles: { '1,2': [[[0, 0], [1, 1]]] }, refreshedAt: '2026-01-01T00:00:00Z', refreshing: false, truncated: false, computing: false });
     });
 
+    it('returns encoded tile polylines when encoding is requested (#269)', async () => {
+        const { ROAD_ENCODING, decodeRoads } = require('@/lib/roadEncoding');
+        mockGetCachedRiddenTiles.mockResolvedValue({ tiles: { '1,2': [[[47.65, -117.39], [47.66, -117.38]]] }, refreshedAt: '2026-01-01T00:00:00Z', missing: [] });
+        await POST(makeRequest({ bbox, encoding: ROAD_ENCODING }));
+        const [data] = mockJson.mock.calls[0];
+        expect(data.encoding).toBe(ROAD_ENCODING);
+        expect(typeof data.tiles['1,2'][0]).toBe('string');
+        expect(decodeRoads(data.tiles['1,2'])).toEqual([[[47.65, -117.39], [47.66, -117.38]]]);
+    });
+
     it('enqueues only the missing tiles, scoped to the requested bbox', async () => {
         mockGetCachedRiddenTiles.mockResolvedValue({ tiles: {}, refreshedAt: null, missing: ['1,2', '1,3'] });
         await POST(makeRequest({ bbox }));

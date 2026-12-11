@@ -111,10 +111,16 @@ describe('elevation library robustness', () => {
             longRoute.push([-105.0, 40.0 + (i / 3000) * 0.725]);
         }
 
-        (global.fetch as jest.Mock).mockImplementation(async (url: string) => ({
+        const extractLocations = (url: string, init?: RequestInit) => {
+            const fromQuery = new URL(url).searchParams.get('locations');
+            if (fromQuery) return fromQuery.split('|');
+            return String(JSON.parse(String(init?.body ?? '{}')).locations ?? '').split('|');
+        };
+
+        (global.fetch as jest.Mock).mockImplementation(async (url: string, init?: RequestInit) => ({
             ok: true,
             json: async () => {
-                const locations = new URL(url).searchParams.get('locations')!.split('|');
+                const locations = extractLocations(url, init);
                 return { results: locations.map(() => ({ elevation: 1500 })) };
             }
         }));
@@ -126,10 +132,15 @@ describe('elevation library robustness', () => {
 
     // Echoes each requested location's latitude back as its elevation, so tests can
     // check every returned value lines up with the coordinate it was asked for.
-    const echoLatitude = async (url: string) => ({
+    const extractLocations = (url: string, init?: RequestInit) => {
+        const fromQuery = new URL(url).searchParams.get('locations');
+        if (fromQuery) return fromQuery.split('|');
+        return String(JSON.parse(String(init?.body ?? '{}')).locations ?? '').split('|');
+    };
+    const echoLatitude = async (url: string, init?: RequestInit) => ({
         ok: true,
         json: async () => {
-            const locations = new URL(url).searchParams.get('locations')!.split('|');
+            const locations = extractLocations(url, init);
             return { results: locations.map(l => ({ elevation: Number(l.split(',')[0]) })) };
         }
     });
@@ -144,7 +155,8 @@ describe('elevation library robustness', () => {
         const result = await fetchElevationData(grown);
 
         expect(global.fetch).toHaveBeenCalledTimes(1);
-        const requested = new URL((global.fetch as jest.Mock).mock.calls[0][0]).searchParams.get('locations')!.split('|');
+        const [callUrl, callInit] = (global.fetch as jest.Mock).mock.calls[0];
+        const requested = extractLocations(callUrl, callInit);
         expect(requested).toEqual(['40.0030,-105.0000', '40.0040,-105.0000']);
         expect(result.elevations).toEqual([40, 40.001, 40.002, 40.003, 40.004]);
     });
@@ -161,12 +173,12 @@ describe('elevation library robustness', () => {
 
     it('runs self-hosted batches concurrently and keeps elevations in route order', async () => {
         let inFlight = 0, maxInFlight = 0;
-        (global.fetch as jest.Mock).mockImplementation(async (url: string) => {
+        (global.fetch as jest.Mock).mockImplementation(async (url: string, init?: RequestInit) => {
             inFlight++;
             maxInFlight = Math.max(maxInFlight, inFlight);
             await new Promise(r => setTimeout(r, 10));
             inFlight--;
-            return echoLatitude(url);
+            return echoLatitude(url, init);
         });
         // 1000 distinct points over ~7mi -> ~700 samples -> 7 batches of 100.
         const route: [number, number][] = Array.from({ length: 1000 }, (_, i) => [-105.0, 40.0 + i * 0.0001]);

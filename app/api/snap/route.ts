@@ -15,8 +15,14 @@ async function handlePOST(req: NextRequest) {
         if ('error' in parsed) return parsed.error;
         const { point, bbox } = parsed.data;
 
-        const osmData = await fetchOSMData(bbox);
-        const graph = await StreetGraph.getCachedGraphAsync(bbox, osmData);
+        const pointArea = {
+            south: point.lat - 0.002,
+            north: point.lat + 0.002,
+            west: point.lon - 0.002,
+            east: point.lon + 0.002,
+        };
+        const graph = (StreetGraph.findCachedGraphCovering ? StreetGraph.findCachedGraphCovering(pointArea) : null)
+            ?? await StreetGraph.getCachedGraphAsync(bbox, await fetchOSMData(bbox));
 
         const snappedId = graph.findClosestNode(point.lat, point.lon);
         if (!snappedId) {

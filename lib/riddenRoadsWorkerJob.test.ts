@@ -158,7 +158,10 @@ describe('tickRiddenRoadsWorker', () => {
         await tickRiddenRoadsWorker();
         expect(mockFetchOSMData).toHaveBeenCalledTimes(6);
         expect(maxInFlight).toBe(4);
-        expect(mockTileUpsert).toHaveBeenCalledTimes(6);
+        expect(mockTransaction).toHaveBeenCalledTimes(1);
+        expect(mockTileCreateMany).toHaveBeenCalledTimes(1);
+        expect(mockTileCreateMany.mock.calls[0][0].data).toHaveLength(6);
+        expect(sqlCalls(/SET tiles/)).toHaveLength(1);
     });
 
     it('does not fetch OSM data or the rider history at all once every tile is already done', async () => {

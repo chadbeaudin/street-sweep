@@ -13,7 +13,7 @@ try { require('dotenv').config({ path: '.env.local' }); } catch { /* fine in pro
 const PORT = process.env.PORT || 3888;
 const URL = `http://localhost:${PORT}/api/internal/ridden-roads-tick`;
 const SECRET = process.env.INTERNAL_WORKER_SECRET;
-const POLL_INTERVAL_MS = 5000;
+const POLL_INTERVAL_MS = Number(process.env.WORKER_POLL_INTERVAL_MS || 2000);
 const TICK_TIMEOUT_MS = Number(process.env.WORKER_TICK_TIMEOUT_MS || 290_000);
 // If the local server.js dies, every tick fails forever with no way to recover
 // on its own (this loop doesn't restart it). Past this many consecutive
@@ -41,6 +41,11 @@ async function tick(fetchFn = fetch, exitFn = process.exit) {
         });
         if (res && !res.ok) throw new Error(`HTTP ${res.status}`);
         consecutiveFailures = recordTickResult(true);
+        if (res && typeof res.json === 'function') {
+            const body = await res.json().catch(() => null);
+            return Boolean(body && (body.processed || body.athleteSync?.processed));
+        }
+        return false;
     } catch (e) {
         consecutiveFailures = recordTickResult(false);
         console.warn(`[worker-tick-loop] tick failed: ${e.message} (${consecutiveFailures}/${MAX_CONSECUTIVE_FAILURES} consecutive)`);
@@ -48,6 +53,7 @@ async function tick(fetchFn = fetch, exitFn = process.exit) {
             console.error('[worker-tick-loop] too many consecutive failures, exiting so the container restarts');
             exitFn(1);
         }
+        return false;
     }
 }
 
@@ -55,8 +61,8 @@ async function main() {
     if (!SECRET) console.warn('[worker-tick-loop] INTERNAL_WORKER_SECRET is not set -- every tick will be rejected');
     // eslint-disable-next-line no-constant-condition
     while (true) {
-        await tick();
-        await delay(POLL_INTERVAL_MS);
+        const didWork = await tick();
+        if (!didWork) await delay(POLL_INTERVAL_MS);
     }
 }
 

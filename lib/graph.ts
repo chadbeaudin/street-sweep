@@ -157,10 +157,11 @@ export class StreetGraph {
     // Panning between clicks changes the viewport-derived bbox, so an exact-key
     // lookup missed and every /api/step re-fetched OSM data and rebuilt the graph
     // even though the previous graph already covered both clicks (#110).
-    public static findCachedGraphCovering(need: BBox, reuseKey: string): StreetGraph | null {
+    public static findCachedGraphCovering(need: BBox, reuseKey?: string): StreetGraph | null {
         const now = Date.now();
         for (const [key, entry] of GRAPH_CACHE) {
-            if (entry.reuseKey !== reuseKey || now - entry.timestamp >= CACHE_TTL) continue;
+            if (now - entry.timestamp >= CACHE_TTL) continue;
+            if (reuseKey !== undefined && entry.reuseKey !== reuseKey) continue;
             const b = entry.bbox;
             if (b.south <= need.south && b.west <= need.west && b.north >= need.north && b.east >= need.east) {
                 console.log(`${ts()} Reusing cached StreetGraph ${key} (covers requested area)`);
@@ -276,19 +277,34 @@ export class StreetGraph {
             console.log(`${ts()}   First ${nodeElements.length} OSM nodes:`, nodeElements.map((n: any) => `[${n.lat},${n.lon}]`));
         }
 
-        if (riddenRoads && riddenRoads.length > 0) this.buildRiddenIndex(riddenRoads);
-        const avoidedRoads = options?.avoidedRoads;
-        if (avoidedRoads && avoidedRoads.length > 0) this.avoidedIndex = this.buildProximityIndex(avoidedRoads);
-        const preferredRoads = options?.preferredRoads;
-        if (preferredRoads && preferredRoads.length > 0) this.preferredIndex = this.buildProximityIndex(preferredRoads);
-
-        // 1. First pass: Collect any top-level node elements (for backward compatibility/tests)
+        // 1. First pass: Collect any top-level node elements and graph coordinate bounds
+        let gMinLat = Infinity, gMaxLat = -Infinity, gMinLon = Infinity, gMaxLon = -Infinity;
         for (const elem of data.elements) {
             if (elem.type === 'node') {
                 nodesMap.set(elem.id, { lat: elem.lat, lon: elem.lon });
-                // We don't necessarily add them to graph yet, just index them
+                if (elem.lat < gMinLat) gMinLat = elem.lat;
+                if (elem.lat > gMaxLat) gMaxLat = elem.lat;
+                if (elem.lon < gMinLon) gMinLon = elem.lon;
+                if (elem.lon > gMaxLon) gMaxLon = elem.lon;
+            } else if (elem.type === 'way' && elem.geometry) {
+                for (const pt of elem.geometry) {
+                    if (pt.lat < gMinLat) gMinLat = pt.lat;
+                    if (pt.lat > gMaxLat) gMaxLat = pt.lat;
+                    if (pt.lon < gMinLon) gMinLon = pt.lon;
+                    if (pt.lon > gMaxLon) gMaxLon = pt.lon;
+                }
             }
         }
+        // Pad graph bounds (~110m) so GPS points within the 50m match tolerance near edges stay indexed (#270).
+        const graphBounds: BBox | undefined = Number.isFinite(gMinLat)
+            ? { south: gMinLat - 0.001, north: gMaxLat + 0.001, west: gMinLon - 0.001, east: gMaxLon + 0.001 }
+            : undefined;
+
+        if (riddenRoads && riddenRoads.length > 0) this.buildRiddenIndex(riddenRoads, graphBounds);
+        const avoidedRoads = options?.avoidedRoads;
+        if (avoidedRoads && avoidedRoads.length > 0) this.avoidedIndex = this.buildProximityIndex(avoidedRoads, graphBounds);
+        const preferredRoads = options?.preferredRoads;
+        if (preferredRoads && preferredRoads.length > 0) this.preferredIndex = this.buildProximityIndex(preferredRoads, graphBounds);
 
         const overlayRiddenEdges = this.findOverlayRiddenEdges(data, nodesMap, riddenRoads);
 
@@ -520,22 +536,16 @@ export class StreetGraph {
         return matched;
     }
 
-    private buildRiddenIndex(riddenRoads: [number, number][][]): void {
-        this.riddenIndex = this.buildProximityIndex(riddenRoads);
+    private buildRiddenIndex(riddenRoads: [number, number][][], bounds?: BBox): void {
+        this.riddenIndex = this.buildProximityIndex(riddenRoads, bounds);
     }
 
     /** Builds a spatial index of interpolated points along a set of GPS/road traces, for proximity matching against graph edges. Each point carries the local travel bearing so matching can reject perpendicular spurs the rider only passed near, not along (see checkProximity). */
-    private buildProximityIndex(roads: [number, number][][]): Map<string, [number, number, number][]> {
+    private buildProximityIndex(roads: [number, number][][], bounds?: BBox): Map<string, [number, number, number][]> {
         const index = new Map<string, [number, number, number][]>();
-        // Real GPS traces (especially Strava's summary_polyline) can have consecutive
-        // points 50-100m+ apart -- far enough that many short OSM edges between them
-        // never get a nearby candidate point at all. The client's own ridden overlay
-        // (lib/riddenRoads.ts, dedupeRiddenRoads) already solves this by interpolating
-        // extra points every ~12m along each GPS segment before matching, which is why
-        // it can look fully covered while this index, built from the raw points alone,
-        // left most edges with zero candidates nearby. Mirror that here.
         const STEP_M = 12;
         const addPoint = (lat: number, lon: number, bearing: number) => {
+            if (bounds && (lat < bounds.south || lat > bounds.north || lon < bounds.west || lon > bounds.east)) return;
             const cellLat = Math.floor(lat / GRID_DEG);
             const cellLon = Math.floor(lon / GRID_DEG);
             const key = `${cellLat}:${cellLon}`;
@@ -546,18 +556,24 @@ export class StreetGraph {
         for (const activity of roads) {
             for (let i = 0; i < activity.length; i++) {
                 const [lat1, lon1] = activity[i];
-                // Bearing of the segment leading out of this point (or, for the final
-                // point, the segment leading into it) -- used to tell "GPS point sitting
-                // near this edge while traveling along it" from "GPS point on a different,
-                // perpendicular street that happens to pass within snap distance."
+                const hasNext = i + 1 < activity.length;
+                if (bounds && hasNext) {
+                    const [lat2, lon2] = activity[i + 1];
+                    if ((lat1 < bounds.south && lat2 < bounds.south) ||
+                        (lat1 > bounds.north && lat2 > bounds.north) ||
+                        (lon1 < bounds.west && lon2 < bounds.west) ||
+                        (lon1 > bounds.east && lon2 > bounds.east)) {
+                        continue;
+                    }
+                }
                 let bearing = 0;
-                if (i + 1 < activity.length) {
+                if (hasNext) {
                     bearing = this.bearing(lat1, lon1, activity[i + 1][0], activity[i + 1][1]);
                 } else if (i > 0) {
                     bearing = this.bearing(activity[i - 1][0], activity[i - 1][1], lat1, lon1);
                 }
                 addPoint(lat1, lon1, bearing);
-                if (i + 1 < activity.length) {
+                if (hasNext) {
                     const [lat2, lon2] = activity[i + 1];
                     const mPerDegLon = 111320 * Math.cos(lat1 * Math.PI / 180);
                     const distM = Math.hypot((lat2 - lat1) * 111320, (lon2 - lon1) * mPerDegLon);
@@ -1501,19 +1517,18 @@ export class StreetGraph {
     public getTraversalPenalties(segments: [number, number][][], multiplier: number): Map<string, number> {
         const penalties = new Map<string, number>();
         for (const segment of segments) {
-            for (let i = 0; i < segment.length - 1; i++) {
-                const [lon1, lat1] = segment[i];
-                const [lon2, lat2] = segment[i + 1];
+            if (segment.length < 2) continue;
+            let prevNode = this.findClosestNode(segment[0][1], segment[0][0]);
+            for (let i = 1; i < segment.length; i++) {
+                const currNode = this.findClosestNode(segment[i][1], segment[i][0]);
+                if (prevNode && currNode && prevNode !== currNode) {
+                    const link1 = this.graph.getLink(prevNode, currNode);
+                    if (link1) penalties.set(link1.id, multiplier);
 
-                const n1 = this.findClosestNode(lat1, lon1);
-                const n2 = this.findClosestNode(lat2, lon2);
-                if (!n1 || !n2 || n1 === n2) continue;
-
-                const link1 = this.graph.getLink(n1, n2);
-                if (link1) penalties.set(link1.id, multiplier);
-
-                const link2 = this.graph.getLink(n2, n1);
-                if (link2) penalties.set(link2.id, multiplier);
+                    const link2 = this.graph.getLink(currNode, prevNode);
+                    if (link2) penalties.set(link2.id, multiplier);
+                }
+                prevNode = currNode;
             }
         }
         return penalties;

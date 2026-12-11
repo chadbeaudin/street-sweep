@@ -53,4 +53,47 @@ describe('fetchElevationData circuit breaker and cache keys (#253)', () => {
         expect(second.elevations).toEqual([500, 510]);
         expect(urls).toHaveLength(2);
     });
+
+    it('uses POST with configurable OPEN_TOPO_BATCH_SIZE and persists across RAM cache clears (#264)', async () => {
+        const fs = await import('fs');
+        const os = await import('os');
+        const path = await import('path');
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ele-cache-test-'));
+        process.env.ELEVATION_CACHE_DIR = tmpDir;
+        process.env.OPEN_TOPO_BATCH_SIZE = '250';
+        try {
+            clearElevationCache();
+            let postCalls = 0;
+            global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+                expect(url).toContain('/v1/copernicus90');
+                expect(init?.method).toBe('POST');
+                postCalls++;
+                const body = JSON.parse(String(init?.body));
+                const count = String(body.locations).split('|').length;
+                return {
+                    ok: true,
+                    json: async () => ({ results: Array.from({ length: count }, () => ({ elevation: 615 })) }),
+                } as Response;
+            }) as unknown as typeof fetch;
+
+            const coords: [number, number][] = Array.from({ length: 300 }, (_, i) => [-117.4 + i * 0.0005, 47.65]);
+            const first = await fetchElevationData(coords);
+            expect(first.elevations[0]).toBe(615);
+            expect(postCalls).toBe(2); // 300 / 250 = 2 batches instead of 3
+
+            // Let fire-and-forget shard write flush
+            await new Promise(r => setTimeout(r, 50));
+
+            // Clear RAM cache (simulate Fly machine restart) — should read from disk with 0 HTTP calls
+            clearElevationCache();
+            postCalls = 0;
+            const second = await fetchElevationData(coords);
+            expect(second.elevations[0]).toBe(615);
+            expect(postCalls).toBe(0);
+        } finally {
+            delete process.env.ELEVATION_CACHE_DIR;
+            delete process.env.OPEN_TOPO_BATCH_SIZE;
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+        }
+    });
 });
