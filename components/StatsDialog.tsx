@@ -1,14 +1,19 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, X, Loader2, MapPin, RefreshCw, ChevronDown, ChevronRight, Globe, Map as MapIcon, Landmark, Building2, Activity, Mountain, Route, Zap } from 'lucide-react';
+import { ArrowLeft, X, Loader2, MapPin, RefreshCw, ChevronDown, ChevronRight, Globe, Map as MapIcon, Landmark, Building2, Activity, Mountain, Route, Zap, Sparkles, LayoutList } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
 import { StatsBarChart } from './StatsBarChart';
 import { StatsYearDetail } from './StatsYearDetail';
+import { StatsInsightsPanel } from './StatsInsightsPanel';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { STATS_REFRESH_COOLDOWN_MS, formatHours } from '@/lib/stats';
+import type { RiderInsights } from '@/lib/statsInsights';
 import { reportClientError } from '@/lib/clientErrors';
+
+const STATS_VIEW_KEY = 'stats_view_mode';
+type StatsViewMode = 'classic' | 'insights';
 
 interface CityStats {
     name: string;
@@ -38,6 +43,7 @@ interface StatsResponse {
     split?: { irl: ActivityTotals; virtual: ActivityTotals };
     cities?: CityStats[];
     bikingStats?: BikingGeographies;
+    insights?: RiderInsights;
     refreshedAt?: string | null;
     stale?: boolean;
     refreshing?: boolean;
@@ -143,7 +149,19 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, activityElevations, 
     const [selectedYear, setSelectedYear] = useState<number | null>(null);
     const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
     const [refreshRequest, setRefreshRequest] = useState(0);
+    const [viewMode, setViewMode] = useState<StatsViewMode>('classic');
     const panelRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        try {
+            if (localStorage.getItem(STATS_VIEW_KEY) === 'insights') setViewMode('insights');
+        } catch { /* storage unavailable */ }
+    }, []);
+
+    const chooseViewMode = (mode: StatsViewMode) => {
+        setViewMode(mode);
+        try { localStorage.setItem(STATS_VIEW_KEY, mode); } catch { /* storage unavailable */ }
+    };
     const scrollStack = useRef<number[]>([]);
     const nextScrollTop = useRef(0);
 
@@ -279,8 +297,8 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, activityElevations, 
             className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
             onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}
         >
-            <div ref={panelRef} className="bg-white rounded-xl shadow-2xl max-w-xl w-full max-h-[85vh] overflow-y-auto">
-                <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 sticky top-0 bg-white z-10">
+            <div ref={panelRef} className={`bg-white rounded-xl shadow-2xl w-full max-h-[85vh] overflow-y-auto transition-all ${viewMode === 'insights' && selectedYear === null ? 'max-w-3xl' : 'max-w-xl'}`}>
+                <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-gray-200 sticky top-0 bg-white z-10">
                     {selectedYear !== null ? (
                         <div className="flex items-center gap-2">
                             <button onClick={goBack} aria-label={selectedMonthName ? `Back to ${selectedYear}` : 'Back to Your Coverage'} className="text-gray-400 hover:text-gray-600 transition-colors">
@@ -292,8 +310,8 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, activityElevations, 
                             </div>
                         </div>
                     ) : (
-                        <div>
-                            <h2 className="text-lg font-semibold text-gray-900">Your Coverage</h2>
+                        <div className="min-w-0">
+                            <h2 className="text-lg font-semibold text-gray-900">{viewMode === 'insights' ? 'Rider Insights' : 'Your Coverage'}</h2>
                             {stats?.refreshedAt && (
                                 <div className="flex items-center gap-1.5 text-xs text-gray-500 mt-0.5">
                                     <span>Updated {formatAge(stats.refreshedAt)}</span>
@@ -316,9 +334,33 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, activityElevations, 
                             )}
                         </div>
                     )}
-                    <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors">
-                        <X className="w-5 h-5" />
-                    </button>
+                    <div className="flex items-center gap-2.5 flex-shrink-0">
+                        {selectedYear === null && (
+                            <div className="inline-flex p-0.5 bg-gray-100 rounded-lg border border-gray-200" role="group" aria-label="Stats view mode">
+                                <button
+                                    type="button"
+                                    aria-pressed={viewMode === 'classic'}
+                                    onClick={() => chooseViewMode('classic')}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${viewMode === 'classic' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+                                >
+                                    <LayoutList className="w-3.5 h-3.5" />
+                                    Classic
+                                </button>
+                                <button
+                                    type="button"
+                                    aria-pressed={viewMode === 'insights'}
+                                    onClick={() => chooseViewMode('insights')}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${viewMode === 'insights' ? 'bg-indigo-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}
+                                >
+                                    <Sparkles className="w-3.5 h-3.5" />
+                                    Insights
+                                </button>
+                            </div>
+                        )}
+                        <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors">
+                            <X className="w-5 h-5" />
+                        </button>
+                    </div>
                 </div>
 
                 <div className="p-6 space-y-6">
@@ -348,7 +390,16 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, activityElevations, 
                         </div>
                     )}
 
-                    {selectedYear === null && !loading && !error && stats && !stats.computing && stats.totalActivities !== undefined && (
+                    {selectedYear === null && !loading && !error && stats && !stats.computing && stats.totalActivities !== undefined && viewMode === 'insights' && (
+                        <StatsInsightsPanel
+                            stats={stats}
+                            ftpReadings={ftpReadings}
+                            activityMode={activityMode}
+                            onSelectYear={year => drillInto(() => setSelectedYear(year))}
+                        />
+                    )}
+
+                    {selectedYear === null && !loading && !error && stats && !stats.computing && stats.totalActivities !== undefined && viewMode === 'classic' && (
                         <>
                             <div className="grid grid-cols-3 gap-3">
                                 <div className="bg-gradient-to-br from-gray-50 to-gray-100 rounded-xl p-4 border border-gray-100">
