@@ -67,22 +67,28 @@ beforeEach(() => {
 describe('StatsDialog units', () => {
     it('shows miles and feet in imperial', async () => {
         renderStats('imperial');
-        expect(await screen.findByText('Unique Miles')).toBeInTheDocument();
-        expect(screen.getByText('100.0')).toBeInTheDocument();
+        expect(await screen.findByText('Distance')).toBeInTheDocument();
+        expect(screen.getByText('200')).toBeInTheDocument();
         expect(screen.getByText('10,000')).toBeInTheDocument();
-        expect(screen.getByText('ft total')).toBeInTheDocument();
-        expect(screen.getByText('of IRL miles were new')).toBeInTheDocument();
+        expect(screen.getByText(/100 unique mi · 50% new/)).toBeInTheDocument();
+        expect(screen.getByText(/50 ft\/mi avg grade/)).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Exploration' }));
+        expect(screen.getByText('100.0 mi')).toBeInTheDocument();
     });
 
     it('shows kilometers and meters in metric', async () => {
         renderStats('metric');
-        expect(await screen.findByText('Unique Kilometers')).toBeInTheDocument();
-        expect(screen.getByText('160.9')).toBeInTheDocument();
-        expect(screen.getByText('3,048')).toBeInTheDocument();
-        expect(screen.getByText('m total')).toBeInTheDocument();
+        expect(await screen.findByText('Distance')).toBeInTheDocument();
         expect(screen.getByText('322')).toBeInTheDocument();
+        expect(screen.getByText('3,048')).toBeInTheDocument();
+        expect(screen.getByText(/161 unique km · 50% new/)).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Saddle & Effort' }));
         expect(screen.getByText('914')).toBeInTheDocument();
-        expect(screen.getByText('of IRL km were new')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Exploration' }));
+        expect(screen.getByText('160.9 km')).toBeInTheDocument();
     });
 });
 
@@ -96,20 +102,19 @@ describe('StatsDialog ride types', () => {
 
     it('shows mountain bike vs road/gravel totals', async () => {
         renderStats('imperial', { rideTypeBreakdown });
-        expect(await screen.findByText('Ride Types')).toBeInTheDocument();
+        expect(await screen.findByText('Discipline Mix')).toBeInTheDocument();
         expect(screen.getByText('Mountain Bike')).toBeInTheDocument();
         expect(screen.getByText('Road / Gravel')).toBeInTheDocument();
-        expect(screen.getByText('4 rides')).toBeInTheDocument();
-        expect(screen.getByText('150 mi')).toBeInTheDocument();
-        expect(screen.getByText('6,000 ft')).toBeInTheDocument();
+        expect(screen.getByText(/^150 mi/)).toBeInTheDocument();
+        expect(screen.getByText(/^50 mi/)).toBeInTheDocument();
         expect(screen.getByText('25%')).toBeInTheDocument();
         expect(screen.getByText('75%')).toBeInTheDocument();
     });
 
     it('is hidden when the breakdown is missing', async () => {
         renderStats('imperial');
-        expect(await screen.findByText('Unique Miles')).toBeInTheDocument();
-        expect(screen.queryByText('Ride Types')).not.toBeInTheDocument();
+        expect(await screen.findByText('Distance')).toBeInTheDocument();
+        expect(screen.queryByText('Discipline Mix')).not.toBeInTheDocument();
     });
 
     it('stacks the mountain bike share into each year bar (#136)', async () => {
@@ -194,7 +199,7 @@ describe('StatsDialog time in the saddle (#230)', () => {
 
     it('draws hours as a line over the yearly miles bars, at the miles they cover at the average speed', async () => {
         renderStats('imperial', withHours);
-        expect(await screen.findByText('Miles and Hours per Year')).toBeInTheDocument();
+        expect(await screen.findByText(/Miles & Saddle Hours per Year/)).toBeInTheDocument();
         expect(screen.getByText('Hours')).toBeInTheDocument();
         // 210 miles in 30 hours is 7 mph. 2016's 28 hours sit at 196 of its 200 miles: just below its bar,
         // because that year was a little faster than average. 2017's 2 hours sit at 14, above its 10 miles.
@@ -233,7 +238,7 @@ describe('StatsDialog time in the saddle (#230)', () => {
 
     it('offers no switch for stats cached before moving time was tracked', async () => {
         renderStats('imperial', { ridesPerYear: [{ year: 2016, rides: 5, miles: 100 }, { year: 2017, rides: 1, miles: 10 }] });
-        expect(await screen.findByText('Miles per Year')).toBeInTheDocument();
+        expect(await screen.findByText(/Miles per Year/)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Time' })).not.toBeInTheDocument();
     });
 
@@ -249,10 +254,10 @@ describe('StatsDialog time in the saddle (#230)', () => {
 
     it('leaves the chart as miles only for stats cached before moving time was tracked', async () => {
         renderStats('imperial', { ridesPerYear: [{ year: 2016, rides: 5, miles: 100 }, { year: 2017, rides: 1, miles: 10 }] });
-        expect(await screen.findByText('Miles per Year')).toBeInTheDocument();
+        expect(await screen.findByText(/Miles per Year/)).toBeInTheDocument();
         expect(screen.queryByText('Hours')).not.toBeInTheDocument();
         expect(screen.queryByTestId('line-point-2016')).not.toBeInTheDocument();
-        expect(screen.queryByText('Time in the Saddle')).not.toBeInTheDocument();
+        expect(screen.getByText('Refresh to compute')).toBeInTheDocument();
     });
 
     it('shows time for a year, its months and each ride', async () => {
@@ -269,19 +274,17 @@ describe('StatsDialog time in the saddle (#230)', () => {
 });
 
 describe('StatsDialog IRL vs virtual split', () => {
-    const totals = (activities: number, distanceMiles: number) => ({ activities, distanceMiles, elevationFeet: 1000, longestRideMiles: 10, biggestClimbFeet: 500, activeDays: activities });
+    const totals = (activities: number, distanceMiles: number, hours: number) => ({ activities, distanceMiles, elevationFeet: 1000, longestRideMiles: 10, biggestClimbFeet: 500, activeDays: activities, hours });
 
-    it('shows IRL and virtual under each combined total', async () => {
-        renderStats('imperial', { split: { irl: totals(2, 150), virtual: totals(1, 50) } });
-        expect(await screen.findByText('IRL 150')).toBeInTheDocument();
-        expect(screen.getByText('Virtual 50')).toBeInTheDocument();
-        expect(screen.getAllByText('IRL 2')).toHaveLength(2); // activities and active days
-        expect(screen.getAllByText('Virtual 1,000')).toHaveLength(1); // climbed
+    it('shows IRL and virtual saddle hours split when available', async () => {
+        renderStats('imperial', { totalHours: 30, split: { irl: totals(2, 150, 22), virtual: totals(1, 50, 8) } });
+        expect(await screen.findByText('IRL 22 h')).toBeInTheDocument();
+        expect(screen.getByText('Virt 8 h')).toBeInTheDocument();
     });
 
     it('is hidden for stats cached before the split existed', async () => {
-        renderStats('imperial');
-        expect(await screen.findByText('Unique Miles')).toBeInTheDocument();
+        renderStats('imperial', { totalHours: 30 });
+        expect(await screen.findByText('Time in the Saddle')).toBeInTheDocument();
         expect(screen.queryByText(/^IRL /)).not.toBeInTheDocument();
     });
 });
@@ -307,7 +310,7 @@ describe('StatsDialog year drilldown', () => {
         expect(screen.getByText('Outdoor rides')).toBeInTheDocument();
         expect(screen.getByText('4,000')).toBeInTheDocument();
         expect(screen.getByText('Miles and Hours per Month')).toBeInTheDocument();
-        expect(screen.queryByText('Top Cities by Coverage')).not.toBeInTheDocument();
+        expect(screen.queryByRole('tab', { name: 'Overview' })).not.toBeInTheDocument();
 
         const biggest = within(screen.getByText('Biggest Rides').parentElement!).getAllByRole('link');
         expect(biggest.map(a => a.textContent)).toEqual([expect.stringContaining('Epic Day'), expect.stringContaining('Gravel Loop'), expect.stringContaining('Commute')]);
@@ -360,7 +363,8 @@ describe('StatsDialog year drilldown', () => {
         fireEvent.click(screen.getByRole('button', { name: 'View Jun 2016 details' }));
         rerender(dialog(false));
         rerender(dialog(true));
-        expect(await screen.findByRole('heading', { name: 'Your Coverage' })).toBeInTheDocument();
+        expect(await screen.findByRole('tab', { name: 'Overview' })).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Rider Insights' })).toBeInTheDocument();
     });
 
     it('opens from the keyboard', async () => {
@@ -372,9 +376,9 @@ describe('StatsDialog year drilldown', () => {
     it('returns to the overview from the back button', async () => {
         renderStats('imperial', { ridesPerYear });
         await openYear();
-        fireEvent.click(screen.getByRole('button', { name: 'Back to Your Coverage' }));
-        expect(screen.getByRole('heading', { name: 'Your Coverage' })).toBeInTheDocument();
-        expect(screen.getByText('Top Cities by Coverage')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Back to Rider Insights' }));
+        expect(screen.getByRole('heading', { name: 'Rider Insights' })).toBeInTheDocument();
+        expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument();
     });
 
     it('shows a load failure inside the year page', async () => {
@@ -417,7 +421,7 @@ describe('StatsDialog refresh from Strava', () => {
     it('keeps the overview on screen while refreshing', async () => {
         renderStats('imperial', { refreshedAt: hourAgo(), refreshing: false });
         fireEvent.click(await screen.findByRole('button', { name: 'Refresh from Strava' }));
-        expect(screen.getByText('Unique Miles')).toBeInTheDocument();
+        expect(screen.getByText('Distance')).toBeInTheDocument();
         expect(screen.queryByText(/Crunching your/)).not.toBeInTheDocument();
     });
 
@@ -437,13 +441,15 @@ describe('StatsDialog refresh from Strava', () => {
 });
 
 describe('StatsDialog FTP', () => {
-    it('shows when the latest FTP was measured and how long ago', async () => {
+    it('shows when the latest FTP was measured and how long ago in Saddle & Effort', async () => {
         const measured = new Date(Date.now() - 12 * 24 * 60 * 60 * 1000);
         ftpReadings = [{ value: 210, date: '2025-01-01T12:00:00Z', activityId: 1 }, { value: 222, date: measured.toISOString(), activityId: 2 }];
         renderStats('imperial');
-        expect(await screen.findByText((_, el) => el?.textContent === '222w')).toBeInTheDocument();
-        expect(screen.getByText(measured.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }))).toHaveClass('text-gray-700');
-        expect(screen.getByText('12 days ago')).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('tab', { name: 'Saddle & Effort' }));
+        expect(await screen.findByText('FTP Progression')).toBeInTheDocument();
+        expect(screen.getAllByText((_, el) => el?.textContent === '222W').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getByText(new RegExp(measured.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })))).toBeInTheDocument();
+        expect(screen.getByText(/12 days ago/)).toBeInTheDocument();
     });
 });
 
@@ -475,21 +481,21 @@ describe('StatsDialog before rides load', () => {
 
     it('loads stats from the server while the rides are still loading', async () => {
         renderWith(null);
-        expect(await screen.findByText('Unique Miles')).toBeInTheDocument();
-        expect(screen.getByText('100.0')).toBeInTheDocument();
+        expect(await screen.findByText('Distance')).toBeInTheDocument();
+        expect(screen.getByText('200')).toBeInTheDocument();
     });
 
     it('does not refetch when the rides finish loading', async () => {
         const { rerender } = renderWith(null);
-        await screen.findByText('Unique Miles');
+        await screen.findByText('Distance');
         rerender(dialog(true, jest.fn(), RIDDEN));
-        await screen.findByText('Unique Miles');
+        await screen.findByText('Distance');
         expect(statsFetches()).toBe(1);
     });
 
     it('shows zeros without asking the server when there are no rides', async () => {
         renderWith([]);
-        expect(await screen.findByText('Unique Miles')).toBeInTheDocument();
+        expect(await screen.findByText('Distance')).toBeInTheDocument();
         expect(statsFetches()).toBe(0);
     });
 });
@@ -498,7 +504,7 @@ describe('StatsDialog click away', () => {
     it('closes when the backdrop is clicked', async () => {
         const onClose = jest.fn();
         renderStats('imperial', {}, onClose);
-        await screen.findByText('Unique Miles');
+        await screen.findByText('Distance');
         fireEvent.mouseDown(document.querySelector('.fixed.inset-0')!);
         expect(onClose).toHaveBeenCalledTimes(1);
     });
@@ -506,7 +512,7 @@ describe('StatsDialog click away', () => {
     it('stays open when the panel is clicked', async () => {
         const onClose = jest.fn();
         renderStats('imperial', {}, onClose);
-        fireEvent.mouseDown(await screen.findByText('Unique Miles'));
+        fireEvent.mouseDown(await screen.findByText('Distance'));
         expect(onClose).not.toHaveBeenCalled();
     });
 });

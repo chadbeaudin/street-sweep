@@ -12,6 +12,7 @@ import {
     RideRecords,
     RideTypeBreakdown
 } from './stats';
+import { computeRiderInsights, type RiderInsights } from './statsInsights';
 import { fetchCyclingRiddenRoads, fetchGearFrameTypes } from './strava';
 import { prisma } from './prisma';
 import type { ActivityMode, Creds } from './riddenRoadsRefresh';
@@ -35,7 +36,8 @@ const MAX_CITIES = 5;
 // v12: virtualPerYear added for the per-year chart.
 // v13: moving time (hours) added to totals, per-year and ride types.
 // v14: a ride counts toward every place it passes through, not just its midpoint (#233).
-export const STATS_VERSION = 14;
+// v15: rider insights (Eddington, YTD pace, streaks, duration buckets, day-of-week & seasonality).
+export const STATS_VERSION = 15;
 
 interface CityStats {
     name: string;
@@ -63,6 +65,7 @@ export interface StatsPayload {
     split?: { irl: ActivityTotals; virtual: ActivityTotals };
     cities: CityStats[];
     bikingStats?: BikingGeographies;
+    insights?: RiderInsights;
 }
 
 interface BikingGeographies {
@@ -134,12 +137,19 @@ async function computeStats(riddenRoads: [number, number][][], activityElevation
     const irl = computeActivityTotals(activityDistances, activityElevations, activityStartDates, activityMovingTimes);
     const virtualTotals = computeActivityTotals(virtual.distances, virtual.elevations, virtual.startDates, virtual.movingTimes);
     const virtualRecords = computeRideRecords(virtual.distances, virtual.elevations, virtual.startDates, virtual.movingTimes);
-    const combined = computeRideRecords(
-        [...activityDistances, ...virtual.distances],
-        [...activityElevations, ...virtual.elevations],
-        [...activityStartDates, ...virtual.startDates],
-        // Padded so virtual times line up when outdoor times are missing.
-        [...activityDistances.map((_, i) => activityMovingTimes[i] ?? 0), ...virtual.movingTimes]
+    const allDistances = [...activityDistances, ...virtual.distances];
+    const allElevations = [...activityElevations, ...virtual.elevations];
+    const allStartDates = [...activityStartDates, ...virtual.startDates];
+    // Padded so virtual times line up when outdoor times are missing.
+    const allMovingTimes = [...activityDistances.map((_, i) => activityMovingTimes[i] ?? 0), ...virtual.movingTimes];
+    const combined = computeRideRecords(allDistances, allElevations, allStartDates, allMovingTimes);
+    const insights = computeRiderInsights(
+        allDistances.map((distanceM, i) => ({
+            distanceM,
+            elevationM: allElevations[i] ?? 0,
+            startDate: allStartDates[i] ?? '',
+            movingTimeS: allMovingTimes[i] ?? 0,
+        }))
     );
     const totalCells = buildCoverageCells(riddenRoads);
     const totalUniqueMiles = cellsToMiles(totalCells.size);
@@ -294,6 +304,7 @@ async function computeStats(riddenRoads: [number, number][][], activityElevation
         split: { irl, virtual: virtualTotals },
         cities,
         bikingStats,
+        insights,
     };
 }
 // The DB connection can intermittently reject on transient network blips.
