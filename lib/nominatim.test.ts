@@ -1,7 +1,6 @@
 jest.mock('./prisma', () => ({ prisma: {} }));
 
-import { reverseAddress, searchAddresses } from './nominatim';
-import { reverseGeocode } from './nominatim';
+import { reverseAddress, searchAddresses, reverseGeocode, clearNominatimCache } from './nominatim';
 import * as metrics from './metrics';
 
 const fetchMock = jest.fn();
@@ -86,5 +85,55 @@ describe('searchAddresses', () => {
         fetchMock.mockResolvedValueOnce(respond([chicago]));
         await searchAddresses('Grand Blvd', 5);
         expect(fetchMock.mock.calls[0][0]).not.toContain('viewbox');
+    }, 10000);
+});
+
+describe('self-hosted NOMINATIM_URL & in-flight deduplication (#266)', () => {
+    beforeEach(() => {
+        fetchMock.mockReset();
+        clearNominatimCache();
+        delete process.env.NOMINATIM_URL;
+    });
+
+    afterEach(() => {
+        delete process.env.NOMINATIM_URL;
+    });
+
+    it('uses NOMINATIM_URL without the 1.1s public throttle and deduplicates concurrent reverse lookups', async () => {
+        process.env.NOMINATIM_URL = 'https://nominatim.nas.local/';
+        fetchMock.mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: async () => ({ address: { city: 'Spokane', state: 'Washington', country: 'United States' } }),
+        });
+
+        const t0 = Date.now();
+        const [a, b] = await Promise.all([
+            reverseGeocode(47.65, -117.42),
+            reverseGeocode(47.65, -117.42),
+        ]);
+        const c = await reverseGeocode(47.80, -117.42);
+        const elapsed = Date.now() - t0;
+
+        expect(a).toEqual(b);
+        expect(a.city).toBe('Spokane');
+        expect(c.city).toBe('Spokane');
+        expect(fetchMock).toHaveBeenCalledTimes(2); // 1 deduped call for (47.65,-117.42) + 1 for (47.80,-117.42)
+        expect(fetchMock.mock.calls[0][0]).toMatch(/^https:\/\/nominatim\.nas\.local\/reverse\?/);
+        expect(elapsed).toBeLessThan(800); // would be >1100ms if public rateLimit ran
+    });
+
+    it('falls back to public Nominatim and opens breaker when self-hosted returns 5xx', async () => {
+        process.env.NOMINATIM_URL = 'https://nominatim.nas.local';
+        const breakers = jest.spyOn(metrics, 'recordExternalBreaker');
+        fetchMock
+            .mockResolvedValueOnce({ ok: false, status: 503 })
+            .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ display_name: 'Fallback Address' }) });
+
+        const label = await reverseAddress(47.65, -117.42);
+        expect(label).toBe('Fallback Address');
+        expect(fetchMock.mock.calls[0][0]).toMatch(/^https:\/\/nominatim\.nas\.local\/reverse\?/);
+        expect(fetchMock.mock.calls[1][0]).toMatch(/^https:\/\/nominatim\.openstreetmap\.org\/reverse\?/);
+        expect(breakers).toHaveBeenCalledWith('nominatim');
     }, 10000);
 });
