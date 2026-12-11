@@ -9,17 +9,19 @@ import { resolveRequestStravaCredentials } from '@/lib/serverStravaCredentials';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { creditMatchingActivities } from '@/lib/routeCredit';
+import { ROAD_ENCODING, encodeRoads } from '@/lib/roadEncoding';
 
 const ActivitiesBody = z.object({
     forceSync: z.boolean().optional(),
     activityMode: z.string().optional(),
+    encoding: z.string().max(32).optional(),
 });
 
 async function handlePOST(req: Request) {
     try {
         const parsed = await parseBody(req, ActivitiesBody);
         if ('error' in parsed) return parsed.error;
-        const { forceSync, activityMode } = parsed.data;
+        const { forceSync, activityMode, encoding } = parsed.data;
         const mode: 'cycling' | 'running' = activityMode === 'running' ? 'running' : 'cycling';
 
         const stravaCredentials = await resolveRequestStravaCredentials();
@@ -33,7 +35,7 @@ async function handlePOST(req: Request) {
             // viewport-scoped effect re-requests its current tiles right after
             // a forced resync (it resets its "already fetched" tracking then).
         }
-        const { riddenRoads, activityElevations, activityTypes } = await fetchCyclingRiddenRoads(stravaCredentials, mode);
+        const { riddenRoads, activityElevations, activityTypes } = await fetchCyclingRiddenRoads(stravaCredentials, mode, { deferBackfill: true });
 
         // Runs after the sync above so newly synced rides and their tracks are in the cache.
         const userId = (await getServerSession(authOptions).catch(() => null) as { user?: { id?: string } } | null)?.user?.id;
@@ -41,6 +43,14 @@ async function handlePOST(req: Request) {
             creditMatchingActivities(userId).catch(e => console.warn(`[RouteCredit] Skipped for ${userId}: ${e.message}`));
         }
 
+        if (encoding === ROAD_ENCODING) {
+            return NextResponse.json({
+                riddenRoads: encodeRoads(riddenRoads),
+                encoding: ROAD_ENCODING,
+                activityElevations,
+                activityTypes,
+            });
+        }
         return NextResponse.json({ riddenRoads, activityElevations, activityTypes });
     } catch (error: any) {
         return errorResponse(error, 'Strava Fetch Error:', "Couldn't load your Strava rides. Try again in a moment.");

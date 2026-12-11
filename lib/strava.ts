@@ -91,7 +91,7 @@ export interface RiddenActivities {
 // `fullResolution` swaps in a ride's stored full GPS track where one exists --
 // used by the ridden-roads worker for matching, while the browser keeps the
 // smaller route line.
-export async function fetchCyclingRiddenRoads(creds?: { clientId?: string; clientSecret?: string; refreshToken?: string }, mode: ActivityMode = 'cycling', { fullResolution = false } = {}): Promise<RiddenActivities> {
+export async function fetchCyclingRiddenRoads(creds?: { clientId?: string; clientSecret?: string; refreshToken?: string }, mode: ActivityMode = 'cycling', { fullResolution = false, deferBackfill = false } = {}): Promise<RiddenActivities> {
     const athleteId = await resolveAthleteId(creds);
     const all = await getCachedOrFetchActivities(creds);
     const realCandidates = all.filter(a => isModeActivity(a.sport_type || a.type, mode));
@@ -105,10 +105,15 @@ export async function fetchCyclingRiddenRoads(creds?: { clientId?: string; clien
     }).catch(() => [] as { activityId: string; polyline: string }[]);
     const detailByActivity = new Map(detailRows.map(d => [d.activityId, d.polyline]));
 
-    try {
-        await fetchRecentActivityStreams(athleteId, realCandidates, creds);
-    } catch (e: any) {
-        console.warn(`[Strava] Stream fetch skipped: ${e.message}`);
+    if (deferBackfill) {
+        fetchRecentActivityStreams(athleteId, realCandidates, creds)
+            .catch((e: any) => console.warn(`[Strava] Stream fetch skipped: ${e.message}`));
+    } else {
+        try {
+            await fetchRecentActivityStreams(athleteId, realCandidates, creds);
+        } catch (e: any) {
+            console.warn(`[Strava] Stream fetch skipped: ${e.message}`);
+        }
     }
     const streamRows = fullResolution
         ? await prisma.stravaActivityStream.findMany({
@@ -129,10 +134,15 @@ export async function fetchCyclingRiddenRoads(creds?: { clientId?: string; clien
     // sync hitting Strava's shared rate limit (#61) all at once. Permanent cache:
     // a completed ride's GPS trace never changes, so this is a one-time cost per
     // activity across the whole app's lifetime, not per sync.
-    try {
-        await backfillActivityDetails(athleteId, real.map(r => r.a), creds);
-    } catch (e: any) {
-        console.warn(`[Strava] Detail backfill skipped: ${e.message}`);
+    if (deferBackfill) {
+        backfillActivityDetails(athleteId, real.map(r => r.a), creds)
+            .catch((e: any) => console.warn(`[Strava] Detail backfill skipped: ${e.message}`));
+    } else {
+        try {
+            await backfillActivityDetails(athleteId, real.map(r => r.a), creds);
+        } catch (e: any) {
+            console.warn(`[Strava] Detail backfill skipped: ${e.message}`);
+        }
     }
 
     const allCycling = all.filter(a => isModeActivityBroad(a.sport_type || a.type, mode));

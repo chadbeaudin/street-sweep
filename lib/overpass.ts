@@ -25,8 +25,10 @@ async function delay(ms: number) {
 const ts = () => `[${new Date().toTimeString().slice(0, 8)}]`;
 
 const OSM_CACHE = new Map<string, { data: OverpassResponse; timestamp: number }>();
+const OSM_CELL_CACHE = new Map<string, { elements: OSMElement[]; timestamp: number }>();
 const CACHE_TTL = 1000 * 60 * 60 * 24 * 30; // 30 days — OSM streets are effectively static at this timescale
 const IN_FLIGHT_REQUESTS = new Map<string, Promise<OverpassResponse>>();
+const MAX_INDEXED_CELLS_PER_FETCH = 400;
 
 // OSM_CACHE was unbounded: every distinct ~0.02°-tile bbox ever fetched stayed
 // in memory for the process's whole lifetime. A single ridden-roads overlay
@@ -346,6 +348,90 @@ async function evictOsmCache(): Promise<void> {
 
 export function clearOSMCache() {
   OSM_CACHE.clear();
+  OSM_CELL_CACHE.clear();
+}
+
+function setOsmCell(key: string, elements: OSMElement[], now: number) {
+  OSM_CELL_CACHE.delete(key);
+  OSM_CELL_CACHE.set(key, { elements, timestamp: now });
+  while (OSM_CELL_CACHE.size > OSM_CACHE_MAX_ENTRIES) {
+    const oldestKey = OSM_CELL_CACHE.keys().next().value;
+    if (oldestKey === undefined) break;
+    OSM_CELL_CACHE.delete(oldestKey);
+  }
+}
+
+function cellRangeForBbox(bbox: BoundingBox) {
+  const cy0 = Math.round(bbox.south / TILE_DEG);
+  const cy1 = Math.round(bbox.north / TILE_DEG);
+  const cx0 = Math.round(bbox.west / TILE_DEG);
+  const cx1 = Math.round(bbox.east / TILE_DEG);
+  return { cy0, cy1, cx0, cx1, count: Math.max(0, cy1 - cy0) * Math.max(0, cx1 - cx0) };
+}
+
+function indexResponseIntoCells(bbox: BoundingBox, data: OverpassResponse, now = Date.now()) {
+  if (data.elements.length === 0) return;
+  const { cy0, cy1, cx0, cx1, count } = cellRangeForBbox(bbox);
+  if (count === 0 || count > MAX_INDEXED_CELLS_PER_FETCH) return;
+
+  const buckets = new Map<string, OSMElement[]>();
+  for (let cy = cy0; cy < cy1; cy++) {
+    for (let cx = cx0; cx < cx1; cx++) {
+      buckets.set(`${cy},${cx}`, []);
+    }
+  }
+
+  const nodeCoords = new Map<number, { lat: number; lon: number }>();
+  for (const el of data.elements) {
+    if (el.type === 'node') nodeCoords.set(el.id, { lat: el.lat, lon: el.lon });
+  }
+
+  const addToCell = (cy: number, cx: number, el: OSMElement, touched: Set<string>) => {
+    if (cy < cy0 || cy >= cy1 || cx < cx0 || cx >= cx1) return;
+    const key = `${cy},${cx}`;
+    if (touched.has(key)) return;
+    touched.add(key);
+    buckets.get(key)?.push(el);
+  };
+
+  for (const el of data.elements) {
+    const touched = new Set<string>();
+    if (el.type === 'node') {
+      addToCell(Math.floor(el.lat / TILE_DEG), Math.floor(el.lon / TILE_DEG), el, touched);
+    } else if (el.type === 'way') {
+      if (el.geometry && el.geometry.length > 0) {
+        for (const pt of el.geometry) {
+          addToCell(Math.floor(pt.lat / TILE_DEG), Math.floor(pt.lon / TILE_DEG), el, touched);
+        }
+      } else if (el.nodes && el.nodes.length > 0) {
+        for (const nid of el.nodes) {
+          const nc = nodeCoords.get(nid);
+          if (nc) addToCell(Math.floor(nc.lat / TILE_DEG), Math.floor(nc.lon / TILE_DEG), el, touched);
+        }
+      }
+    }
+    if (touched.size === 0) {
+      for (const bucket of buckets.values()) bucket.push(el);
+    }
+  }
+
+  for (const [key, elements] of buckets) {
+    setOsmCell(key, elements, now);
+  }
+}
+
+function mergeElementLists(lists: OSMElement[][]): OSMElement[] {
+  const seen = new Set<string>();
+  const merged: OSMElement[] = [];
+  for (const list of lists) {
+    for (const el of list) {
+      const id = `${el.type}/${el.id}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      merged.push(el);
+    }
+  }
+  return merged;
 }
 
 export function resetCircuitBreakers() {
@@ -368,7 +454,7 @@ export function snapBboxToTileGrid(bbox: BoundingBox): BoundingBox {
   };
 }
 
-export async function fetchOSMData(requestedBbox: BoundingBox): Promise<OverpassResponse> {
+export async function fetchOSMData(requestedBbox: BoundingBox, allowPartialSplit = true): Promise<OverpassResponse> {
   // Snap to a fine grid (~500m) so panning/redrawing similar areas hits cache
   // without fetching tiles much larger than the request.
   const bbox = snapBboxToTileGrid(requestedBbox);
@@ -422,6 +508,38 @@ export async function fetchOSMData(requestedBbox: BoundingBox): Promise<Overpass
     }
   }
 
+  // 1b. Check per-cell in-memory cache so overlapping viewports, /api/step,
+  // and /api/generate share already-fetched 0.005° cells without hitting Overpass (#263).
+  const cellRange = cellRangeForBbox(bbox);
+  const cachedCellLists: OSMElement[][] = [];
+  const missingCells: { cy: number; cx: number }[] = [];
+  if (cellRange.count > 0 && cellRange.count <= MAX_INDEXED_CELLS_PER_FETCH) {
+    for (let cy = cellRange.cy0; cy < cellRange.cy1; cy++) {
+      for (let cx = cellRange.cx0; cx < cellRange.cx1; cx++) {
+        const entry = OSM_CELL_CACHE.get(`${cy},${cx}`);
+        if (entry && now - entry.timestamp < CACHE_TTL) {
+          cachedCellLists.push(entry.elements);
+        } else {
+          missingCells.push({ cy, cx });
+        }
+      }
+    }
+    if (missingCells.length === 0 && cachedCellLists.length > 0) {
+      const merged = mergeElementLists(cachedCellLists);
+      if (merged.length > 0) {
+        const assembled: OverpassResponse = {
+          version: 0.6,
+          generator: 'StreetSweep cell-cache',
+          osm3s: { timestamp_osm_base: new Date().toISOString(), copyright: '' },
+          elements: merged,
+        };
+        setOsmCache(cacheKey, assembled);
+        recordCacheLookup('osm', 'memory');
+        return assembled;
+      }
+    }
+  }
+
   // 2. Check on-disk cache (survives process restart, no Neon egress).
   // OSM data is effectively static at 30-day timescales, so the disk layer is
   // the workhorse: after first read, Neon never sees this tile again.
@@ -429,6 +547,7 @@ export async function fetchOSMData(requestedBbox: BoundingBox): Promise<Overpass
   if (diskCached && diskCached.elements.length > 0) {
     console.log(`${ts()} Returning disk-cached OSM data (${diskCached.elements.length} elems) for ${cacheKey}`);
     setOsmCache(cacheKey, diskCached);
+    indexResponseIntoCells(bbox, diskCached, now);
     recordCacheLookup('osm', 'disk');
     return diskCached;
   }
@@ -440,11 +559,44 @@ export async function fetchOSMData(requestedBbox: BoundingBox): Promise<Overpass
   if (dbCached && dbCached.elements.length > 0) {
     console.log(`${ts()} Returning DB-cached OSM data (${dbCached.elements.length} elems) for ${cacheKey}`);
     setOsmCache(cacheKey, dbCached);
+    indexResponseIntoCells(bbox, dbCached, now);
     recordCacheLookup('osm', 'db');
     // Seed the local disk so subsequent reads skip Neon entirely.
     // writeDiskCache catches internally, so a fire-and-forget call is safe.
     void writeDiskCache(cacheKey, dbCached);
     return dbCached;
+  }
+
+  // 3b. Partial cell-cache hit (e.g. small pan): fetch only the tight missing
+  // strip in one Overpass call and merge with cached cells (#263).
+  if (allowPartialSplit && cachedCellLists.length > 0 && missingCells.length > 0) {
+    let minCy = Infinity, maxCy = -Infinity, minCx = Infinity, maxCx = -Infinity;
+    for (const c of missingCells) {
+      if (c.cy < minCy) minCy = c.cy;
+      if (c.cy > maxCy) maxCy = c.cy;
+      if (c.cx < minCx) minCx = c.cx;
+      if (c.cx > maxCx) maxCx = c.cx;
+    }
+    const round4 = (n: number) => Math.round(n * 1e4) / 1e4;
+    const missingBbox: BoundingBox = {
+      south: round4(minCy * TILE_DEG),
+      north: round4((maxCy + 1) * TILE_DEG),
+      west: round4(minCx * TILE_DEG),
+      east: round4((maxCx + 1) * TILE_DEG),
+    };
+    const missingArea = (missingBbox.north - missingBbox.south) * (missingBbox.east - missingBbox.west);
+    if (missingArea < bboxArea * 0.99) {
+      const strip = await fetchOSMData(missingBbox, false);
+      const merged = mergeElementLists([...cachedCellLists, strip.elements]);
+      const assembled: OverpassResponse = {
+        version: 0.6,
+        generator: 'StreetSweep cell-cache',
+        osm3s: { timestamp_osm_base: new Date().toISOString(), copyright: '' },
+        elements: merged,
+      };
+      if (merged.length > 0) setOsmCache(cacheKey, assembled);
+      return assembled;
+    }
   }
 
   // 3. Check for in-flight requests to avoid concurrent duplicate network calls
@@ -462,17 +614,17 @@ export async function fetchOSMData(requestedBbox: BoundingBox): Promise<Overpass
       [out:json][timeout:90];
       (
         way["highway"~"motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link|track|cycleway|path|bridleway"]
-           ["access"!~"no"]
+           ["access"!="no"]
            (${bbox.south},${bbox.west},${bbox.north},${bbox.east});
         way["highway"="footway"]["footway"!~"sidewalk|crossing"]["bicycle"!~"no|private"]
-           ["access"!~"no"]
+           ["access"!="no"]
            (${bbox.south},${bbox.west},${bbox.north},${bbox.east});
         way["highway"="service"]["service"!~"alley|driveway|parking_aisle|emergency_access|drive-through"]
            ["surface"~"unpaved|compacted|gravel|fine_gravel|dirt|ground|grass|earth|woodchips|pebblestone"]
-           ["access"!~"no"]
+           ["access"!="no"]
            (${bbox.south},${bbox.west},${bbox.north},${bbox.east});
       );
-      out geom;
+      out geom qt;
     `;
 
     let lastError: Error | null = null;
@@ -530,6 +682,7 @@ export async function fetchOSMData(requestedBbox: BoundingBox): Promise<Overpass
 
               recordSuccess(endpoint);
               setOsmCache(cacheKey, data);
+              indexResponseIntoCells(bbox, data);
               setDbCached(cacheKey, data); // fire-and-forget
               void writeDiskCache(cacheKey, data);
               return data;
@@ -563,6 +716,7 @@ export async function fetchOSMData(requestedBbox: BoundingBox): Promise<Overpass
       const osmFallback = await fetchFromOSMAPIWithSplit(bbox);
       if (osmFallback && osmFallback.elements.length > 0) {
         setOsmCache(cacheKey, osmFallback);
+        indexResponseIntoCells(bbox, osmFallback);
         setDbCached(cacheKey, osmFallback);
         void writeDiskCache(cacheKey, osmFallback);
         return osmFallback;
@@ -603,7 +757,7 @@ export async function fetchOSMDataByQuery(queryStr: string): Promise<OverpassRes
  */
 export async function fetchOSMDataForRegions(requestedRegions: BoundingBox[]): Promise<OverpassResponse> {
   const regions = splitOversizedRegions(requestedRegions);
-  const CONCURRENCY = 4;
+  const CONCURRENCY = process.env.OVERPASS_URL ? 12 : 4;
   const results: OverpassResponse[] = [];
   let skippedTooLarge = false;
 

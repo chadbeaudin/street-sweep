@@ -69,6 +69,59 @@ export function polylineSetFingerprint(lines: [number, number][][] | null | unde
     return `${pointCount}:${hash}`;
 }
 
+export interface IndexedPolylines {
+    lines: [number, number][][];
+    // Flat [minLat, maxLat, minLon, maxLon] per polyline for <1ms viewport culling (#271).
+    bounds: Float64Array;
+}
+
+export function indexPolylines(lines: [number, number][][] | null | undefined): IndexedPolylines {
+    if (!lines || lines.length === 0) return { lines: [], bounds: new Float64Array(0) };
+    const bounds = new Float64Array(lines.length * 4);
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+        for (let j = 0; j < line.length; j++) {
+            const lat = line[j][0], lon = line[j][1];
+            if (lat < minLat) minLat = lat;
+            if (lat > maxLat) maxLat = lat;
+            if (lon < minLon) minLon = lon;
+            if (lon > maxLon) maxLon = lon;
+        }
+        const o = i * 4;
+        bounds[o] = minLat;
+        bounds[o + 1] = maxLat;
+        bounds[o + 2] = minLon;
+        bounds[o + 3] = maxLon;
+    }
+    return { lines, bounds };
+}
+
+export function filterIndexedPolylinesToBbox(
+    indexed: IndexedPolylines,
+    bbox: { north: number; south: number; east: number; west: number },
+    paddingMeters: number = 50
+): [number, number][][] {
+    const { lines, bounds } = indexed;
+    if (lines.length === 0) return [];
+    const padLat = paddingMeters / M_PER_DEG_LAT;
+    const cosLat = Math.cos(((bbox.north + bbox.south) / 2) * Math.PI / 180);
+    const padLon = paddingMeters / (M_PER_DEG_LAT * Math.max(cosLat, 0.01));
+    const minLat = bbox.south - padLat;
+    const maxLat = bbox.north + padLat;
+    const minLon = bbox.west - padLon;
+    const maxLon = bbox.east + padLon;
+    const out: [number, number][][] = [];
+    for (let i = 0; i < lines.length; i++) {
+        const o = i * 4;
+        if (bounds[o + 1] < minLat || bounds[o] > maxLat || bounds[o + 3] < minLon || bounds[o + 2] > maxLon) {
+            continue;
+        }
+        out.push(lines[i]);
+    }
+    return out;
+}
+
 export function filterRiddenRoadsToBbox(
     riddenRoads: [number, number][][] | null | undefined,
     bbox: { north: number, south: number, east: number, west: number },

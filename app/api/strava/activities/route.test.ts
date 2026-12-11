@@ -102,7 +102,7 @@ describe('POST /api/strava/activities', () => {
             totalCyclingActivities: 0, totalCyclingElevationGainMeters: 0,
         });
         await POST(makeRequest({}));
-        expect(mockedFetch).toHaveBeenCalledWith(SIGNED_IN, 'cycling');
+        expect(mockedFetch).toHaveBeenCalledWith(SIGNED_IN, 'cycling', { deferBackfill: true });
     });
 
     it('passes activityMode: "running" through to fetchCyclingRiddenRoads', async () => {
@@ -113,7 +113,7 @@ describe('POST /api/strava/activities', () => {
             totalCyclingActivities: 0, totalCyclingElevationGainMeters: 0,
         });
         await POST(makeRequest({ activityMode: 'running' }));
-        expect(mockedFetch).toHaveBeenCalledWith(SIGNED_IN, 'running');
+        expect(mockedFetch).toHaveBeenCalledWith(SIGNED_IN, 'running', { deferBackfill: true });
     });
 
     it('force-syncs Strava activities when requested', async () => {
@@ -151,7 +151,7 @@ describe('POST /api/strava/activities', () => {
         const sent = { sessionLinked: true };
         await POST(makeRequest({ stravaCredentials: sent }));
         expect(mockedResolveCreds).toHaveBeenCalledWith();
-        expect(mockedFetch).toHaveBeenCalledWith(SIGNED_IN, 'cycling');
+        expect(mockedFetch).toHaveBeenCalledWith(SIGNED_IN, 'cycling', { deferBackfill: true });
     });
 
     it('credits matching rides for a signed-in user after syncing', async () => {
@@ -174,5 +174,18 @@ describe('POST /api/strava/activities', () => {
         mockedCredit.mockRejectedValueOnce(new Error('Strava down'));
         await POST(makeRequest({}));
         expect(mockJson.mock.calls[0][1]).toBeUndefined();
+    });
+
+    it('returns encoded polylines when encoding is requested (#269)', async () => {
+        const { ROAD_ENCODING, decodeRoads } = require('@/lib/roadEncoding');
+        mockedFetch.mockResolvedValueOnce({
+            ...emptyRides,
+            riddenRoads: [[[47.65, -117.39], [47.66, -117.38]]],
+        });
+        await POST(makeRequest({ encoding: ROAD_ENCODING }));
+        const [data] = mockJson.mock.calls[0];
+        expect(data.encoding).toBe(ROAD_ENCODING);
+        expect(typeof data.riddenRoads[0]).toBe('string');
+        expect(decodeRoads(data.riddenRoads)).toEqual([[[47.65, -117.39], [47.66, -117.38]]]);
     });
 });

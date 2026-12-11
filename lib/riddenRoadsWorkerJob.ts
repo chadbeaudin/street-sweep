@@ -42,9 +42,14 @@ export async function claimNextJob() {
 const TILE_MATCH_PADDING_M = 50;
 
 // Rides only pass through a small fraction of tiles, so those are the only
-// ones that cost an Overpass fetch; fetch several at once since Overpass is
-// self-hosted (its own per-client rate limit is configured on the server).
-const FETCH_CONCURRENCY = Number(process.env.RIDDEN_FETCH_CONCURRENCY ?? 4);
+// ones that cost an Overpass fetch; use higher concurrency against a self-hosted
+// NAS Overpass instance while staying polite to public mirrors (#265).
+function fetchConcurrency(): number {
+    const explicit = Number(process.env.RIDDEN_FETCH_CONCURRENCY);
+    if (Number.isFinite(explicit) && explicit >= 1) return Math.floor(explicit);
+    return process.env.OVERPASS_URL ? 12 : 4;
+}
+const DB_FLUSH_BATCH = 10;
 
 async function forEachConcurrent<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
     let next = 0;
@@ -97,22 +102,50 @@ async function processJob(job: Job) {
         }
 
         let done = empty.length;
-        await forEachConcurrent(withRides, FETCH_CONCURRENCY, async ({ tile, localRidden }) => {
+        const completedBatch: { tile: string; roads: [number, number][][] }[] = [];
+        let flushChain: Promise<void> = Promise.resolve();
+
+        const flushCompleted = () => {
+            if (completedBatch.length === 0) return flushChain;
+            const batch = completedBatch.splice(0, completedBatch.length);
+            flushChain = flushChain.then(async () => {
+                const refreshedAt = new Date();
+                const tileNames = batch.map(b => b.tile);
+                if (batch.length === 1) {
+                    const b = batch[0];
+                    await prisma.riddenRoadsTile.upsert({
+                        where: { athleteKey_tile: { athleteKey: key, tile: b.tile } },
+                        create: { athleteKey: key, tile: b.tile, roads: b.roads as any, version: RIDDEN_VERSION, refreshedAt },
+                        update: { roads: b.roads as any, version: RIDDEN_VERSION, refreshedAt },
+                    });
+                } else {
+                    await prisma.$transaction([
+                        prisma.riddenRoadsTile.deleteMany({ where: { athleteKey: key, tile: { in: tileNames } } }),
+                        prisma.riddenRoadsTile.createMany({
+                            data: batch.map(b => ({ athleteKey: key, tile: b.tile, roads: b.roads as any, version: RIDDEN_VERSION, refreshedAt })),
+                        }),
+                    ]);
+                }
+                await markTilesDone(key, tileNames);
+                done += batch.length;
+            });
+            return flushChain;
+        };
+
+        await forEachConcurrent(withRides, fetchConcurrency(), async ({ tile, localRidden }) => {
             try {
                 const osm = await fetchOSMData(tileBbox(tile));
                 const deduped = dedupeRiddenRoads(localRidden, roadsFromOSM(osm), tileBbox(tile));
-                await prisma.riddenRoadsTile.upsert({
-                    where: { athleteKey_tile: { athleteKey: key, tile } },
-                    create: { athleteKey: key, tile, roads: deduped as any, version: RIDDEN_VERSION, refreshedAt: new Date() },
-                    update: { roads: deduped as any, version: RIDDEN_VERSION, refreshedAt: new Date() },
-                });
-                await markTilesDone(key, [tile]);
-                done++;
+                completedBatch.push({ tile, roads: deduped });
+                if (completedBatch.length >= DB_FLUSH_BATCH) {
+                    await flushCompleted();
+                }
             } catch (e: any) {
                 console.warn(`${ts()} RiddenRoads worker: tile ${tile} failed, will retry next tick: ${e.message}`);
                 incrementMetric('worker.ridden_roads.tile_failed');
             }
         });
+        await flushCompleted();
         console.log(`${ts()} RiddenRoads worker: ${done}/${pending.length} tiles done for ${key}`);
     }
 
