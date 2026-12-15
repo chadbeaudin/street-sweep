@@ -34,6 +34,7 @@ import { getServerSession } from 'next-auth';
 import { GarminConnect } from 'garmin-connect';
 import { prisma } from '@/lib/prisma';
 import { resetRateLimits } from '@/lib/rateLimit';
+import { encryptGarminTokens } from '@/lib/garminBiometrics';
 import { GET, PATCH, POST } from './route';
 
 function req(method: string, body?: unknown): Request {
@@ -150,5 +151,43 @@ describe('/api/biometrics', () => {
         await POST(req('POST', { action: 'disconnect' }));
         const [body] = mockJson.mock.calls[mockJson.mock.calls.length - 1];
         expect(body).toMatchObject({ garminConnected: false, weightKg: 77, weightSource: 'manual' });
+    });
+
+    it('POST sync constructs GarminConnect with a credentials object and loads saved tokens', async () => {
+        (getServerSession as jest.Mock).mockResolvedValue({ user: { id: 'u1' } });
+        const oauth1 = { oauth_token: 'tok1', oauth_token_secret: 'sec1' };
+        const oauth2 = { access_token: 'acc1', refresh_token: 'ref1' } as any;
+        const encrypted = encryptGarminTokens({ oauth1, oauth2 });
+        (prisma.userBiometrics.findUnique as jest.Mock).mockResolvedValue({
+            userId: 'u1',
+            garminEmail: 'rider@example.com',
+            garminTokensEncrypted: encrypted,
+        });
+        mockGarminInstance.exportToken.mockReturnValue({ oauth1, oauth2 });
+        mockGarminInstance.getUserSettings.mockResolvedValue({ userData: { weight: 74500, vo2MaxCycling: 60 } });
+        mockGarminInstance.getDailyWeightData.mockResolvedValue({ dateWeightList: [] });
+        mockGarminInstance.getHeartRate.mockResolvedValue({ lastSevenDaysAvgRestingHeartRate: 46 });
+        mockGarminInstance.client.get.mockResolvedValue({ functionalThresholdPower: 295 });
+        (prisma.userBiometrics.update as jest.Mock).mockImplementation(async ({ data }) => ({
+            manualWeightKg: null,
+            manualWeightUpdatedAt: null,
+            garminEmail: 'rider@example.com',
+            garminConnectedAt: new Date('2026-06-01T00:00:00Z'),
+            garminVo2MaxRunning: null,
+            garminLactateHr: null,
+            ...data,
+        }));
+
+        await POST(req('POST', { action: 'sync' }));
+        expect(GarminConnect).toHaveBeenCalledWith({ username: 'rider@example.com', password: '' });
+        expect(mockGarminInstance.loadToken).toHaveBeenCalledWith(oauth1, oauth2);
+        const [body] = mockJson.mock.calls[mockJson.mock.calls.length - 1];
+        expect(body).toMatchObject({
+            garminConnected: true,
+            weightKg: 74.5,
+            vo2MaxCycling: 60,
+            restingHr: 46,
+            garminFtpWatts: 295,
+        });
     });
 });
