@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { X, Scale, Activity, Lock, User, RefreshCw, Unlink, CheckCircle2, Info, Loader2 } from 'lucide-react';
+import { X, Scale, Activity, Lock, User, RefreshCw, Unlink, CheckCircle2, Info, Loader2, Zap } from 'lucide-react';
 import { useUnits } from './UnitsContext';
-import { kgToLbs, lbsToKg, MIN_WEIGHT_KG, MAX_WEIGHT_KG, type ClientBiometrics } from '@/lib/garminBiometrics';
+import { kgToLbs, lbsToKg, MIN_WEIGHT_KG, MAX_WEIGHT_KG, type ClientBiometrics, type FtpSource } from '@/lib/garminBiometrics';
 
 interface BiometricsDialogProps {
     isOpen: boolean;
@@ -25,6 +25,7 @@ export function BiometricsDialog({ isOpen, onClose, biometrics, onUpdated }: Bio
     const [manualInput, setManualInput] = useState('');
     const [garminBusy, setGarminBusy] = useState<'connect' | 'sync' | 'disconnect' | null>(null);
     const [weightBusy, setWeightBusy] = useState(false);
+    const [ftpSourceBusy, setFtpSourceBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
 
@@ -151,6 +152,28 @@ export function BiometricsDialog({ isOpen, onClose, biometrics, onUpdated }: Bio
             setError(err instanceof Error ? err.message : 'Could not save weight');
         } finally {
             setWeightBusy(false);
+        }
+    };
+
+    const handleFtpSourceChange = async (ftpSource: FtpSource) => {
+        if (ftpSourceBusy || (biometrics?.ftpSource ?? 'strava') === ftpSource) return;
+        setError(null);
+        setNotice(null);
+        setFtpSourceBusy(true);
+        try {
+            const res = await fetch('/api/biometrics', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ftpSource }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Could not update FTP source');
+            onUpdated(data);
+            setNotice(`FTP source set to ${ftpSource === 'garmin' ? 'Garmin' : 'Strava'}.`);
+        } catch (err: unknown) {
+            setError(err instanceof Error ? err.message : 'Could not update FTP source');
+        } finally {
+            setFtpSourceBusy(false);
         }
     };
 
@@ -405,6 +428,45 @@ export function BiometricsDialog({ isOpen, onClose, biometrics, onUpdated }: Bio
                             )}
                         </div>
                     </form>
+
+                    {/* FTP Source preference */}
+                    <div className="rounded-xl border border-gray-200 p-4 space-y-2.5">
+                        <div>
+                            <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wider flex items-center gap-1.5">
+                                <Zap className="w-3.5 h-3.5 text-amber-500" />
+                                FTP Source
+                            </h3>
+                            <p className="text-[11px] text-gray-500 mt-0.5">
+                                Choose which FTP reading powers FTP W/kg. Falls back to the other source if unavailable.
+                            </p>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Preferred FTP source">
+                            {([
+                                { id: 'strava', label: 'Latest from Strava', desc: 'From Strava FTP tests' },
+                                { id: 'garmin', label: 'Latest from Garmin', desc: 'From Garmin Connect' },
+                            ] as const).map(opt => {
+                                const active = (biometrics?.ftpSource ?? 'strava') === opt.id;
+                                return (
+                                    <button
+                                        key={opt.id}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={active}
+                                        disabled={ftpSourceBusy}
+                                        onClick={() => handleFtpSourceChange(opt.id)}
+                                        className={`text-left rounded-lg border px-3 py-2 transition-all disabled:opacity-50 ${
+                                            active
+                                                ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500'
+                                                : 'border-gray-200 bg-gray-50 hover:bg-white'
+                                        }`}
+                                    >
+                                        <div className={`text-xs font-semibold ${active ? 'text-indigo-900' : 'text-gray-800'}`}>{opt.label}</div>
+                                        <div className="text-[10px] text-gray-500 mt-0.5">{opt.desc}</div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
 
                     <p className="text-[11px] text-gray-400 text-center">
                         Apple Health and Google Health Connect sync are planned for a future update.

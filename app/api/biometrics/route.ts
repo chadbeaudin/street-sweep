@@ -17,7 +17,10 @@ import {
 } from '@/lib/garminBiometrics';
 
 const PatchBody = z.object({
-    weightKg: z.number().min(MIN_WEIGHT_KG).max(MAX_WEIGHT_KG).nullable(),
+    weightKg: z.number().min(MIN_WEIGHT_KG).max(MAX_WEIGHT_KG).nullable().optional(),
+    ftpSource: z.enum(['strava', 'garmin']).optional(),
+}).refine(d => d.weightKg !== undefined || d.ftpSource !== undefined, {
+    message: 'Provide weightKg or ftpSource',
 });
 
 const PostBody = z.discriminatedUnion('action', [
@@ -50,20 +53,23 @@ async function handlePATCH(req: Request) {
     const parsed = await parseBody(req, PatchBody);
     if ('error' in parsed) return parsed.error;
 
-    const weightKg = parsed.data.weightKg !== null ? Math.round(parsed.data.weightKg * 10) / 10 : null;
-    const updatedAt = weightKg !== null ? new Date() : null;
+    const patchData: { manualWeightKg?: number | null; manualWeightUpdatedAt?: Date | null; ftpSource?: string } = {};
+    if (parsed.data.weightKg !== undefined) {
+        const weightKg = parsed.data.weightKg !== null ? Math.round(parsed.data.weightKg * 10) / 10 : null;
+        patchData.manualWeightKg = weightKg;
+        patchData.manualWeightUpdatedAt = weightKg !== null ? new Date() : null;
+    }
+    if (parsed.data.ftpSource !== undefined) {
+        patchData.ftpSource = parsed.data.ftpSource;
+    }
 
     const saved = await prisma.userBiometrics.upsert({
         where: { userId },
         create: {
             userId,
-            manualWeightKg: weightKg,
-            manualWeightUpdatedAt: updatedAt,
+            ...patchData,
         },
-        update: {
-            manualWeightKg: weightKg,
-            manualWeightUpdatedAt: updatedAt,
-        },
+        update: patchData,
     });
     return NextResponse.json(serializeBiometrics(saved));
 }
