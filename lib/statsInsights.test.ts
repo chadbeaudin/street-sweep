@@ -63,4 +63,43 @@ describe('computeRiderInsights', () => {
         expect(insights.dayOfWeek[6].rides).toBe(2);
         expect(insights.dayOfWeek[0].rides).toBe(1);
     });
+
+    it('computes power-meter and heart-rate insights while ignoring estimated power', () => {
+        const now = new Date('2026-06-15T12:00:00Z');
+        const activities = [
+            // Estimated power (deviceWatts: false) -> excluded from power metrics, HR still counted
+            { distanceM: 20 * MI, elevationM: 300, startDate: '2026-06-10T08:00:00Z', movingTimeS: 3600, deviceWatts: false, avgWatts: 250, weightedWatts: 260, kilojoules: 900, avgHr: 130, maxHr: 165 },
+            // Real power meter ride 1 (1h, NP 200, avg 180, HR 140, max 175)
+            { distanceM: 20 * MI, elevationM: 300, startDate: '2026-05-15T08:00:00Z', movingTimeS: 3600, deviceWatts: true, avgWatts: 180, weightedWatts: 200, maxWatts: 680, kilojoules: 648, avgHr: 140, maxHr: 175 },
+            // Real power meter ride 2 (2h, NP 230, avg 210, HR 155, max 190)
+            { distanceM: 40 * MI, elevationM: 800, startDate: '2026-06-01T08:00:00Z', movingTimeS: 7200, deviceWatts: true, avgWatts: 210, weightedWatts: 230, maxWatts: 820, kilojoules: 1512, avgHr: 155, maxHr: 190 },
+            // Older ride (> 1 year ago) with higher all-time max HR (198)
+            { distanceM: 15 * MI, elevationM: 200, startDate: '2024-07-01T08:00:00Z', movingTimeS: 3600, avgHr: 170, maxHr: 198 },
+        ];
+
+        const insights = computeRiderInsights(activities, now);
+
+        expect(insights.power).toBeDefined();
+        expect(insights.power!.ridesWithPower).toBe(2);
+        expect(insights.power!.totalKj).toBeCloseTo(2160, 5);
+        expect(insights.power!.avgKjPerHour).toBeCloseTo(720, 5);
+        // Time-weighted avg watts: (180*1 + 210*2) / 3 = 200
+        expect(insights.power!.avgWatts).toBeCloseTo(200, 5);
+        // Time-weighted NP: (200*1 + 230*2) / 3 = 220
+        expect(insights.power!.avgWeightedWatts).toBeCloseTo(220, 5);
+        expect(insights.power!.peakWeightedWatts).toBe(230);
+        expect(insights.power!.maxWatts).toBe(820);
+        expect(insights.power!.avgVariabilityIndex).toBeGreaterThan(1.09);
+        expect(insights.power!.monthlyEfficiency.map(m => m.month)).toEqual(['2026-05', '2026-06']);
+        expect(insights.power!.monthlyEfficiency[0].ef).toBeCloseTo(200 / 140, 4);
+        expect(insights.power!.monthlyEfficiency[1].ef).toBeCloseTo(230 / 155, 4);
+
+        expect(insights.heartRate).toBeDefined();
+        expect(insights.heartRate!.ridesWithHr).toBe(4);
+        expect(insights.heartRate!.observedMaxHr).toBe(198);
+        expect(insights.heartRate!.recentMaxHr).toBe(190);
+        // refMaxHr = 190: 130/190=68.4% (easy), 140/190=73.7% (easy), 155/190=81.6% (tempo), 170/190=89.5% (hard)
+        expect(insights.heartRate!.intensityBuckets.map(b => b.rides)).toEqual([2, 1, 1]);
+        expect(insights.heartRate!.avgAerobicEfficiency).toBeCloseTo(((200 / 140) * 1 + (230 / 155) * 2) / 3, 4);
+    });
 });
