@@ -136,6 +136,7 @@ const sampleBiometrics = {
     restingHr: 48,
     lactateHr: 171,
     garminFtpWatts: 285,
+    ftpSource: 'strava' as const,
 };
 
 describe('StatsDialog Rider Insights view', () => {
@@ -184,15 +185,18 @@ describe('StatsDialog Rider Insights view', () => {
         expect(screen.getByText('Seasonal Curve')).toBeInTheDocument();
         expect(screen.getByText('9 wks')).toBeInTheDocument();
         expect(screen.getByText('Power & W/kg')).toBeInTheDocument();
-        expect(screen.getByText('3.80')).toBeInTheDocument(); // 285W / 75kg
+        // Prefers latest Strava FTP (278W / 75kg = 3.71) when ftpSource is 'strava'
+        expect(screen.getByText('3.71')).toBeInTheDocument();
         expect(screen.getByText('Heart Rate & Fitness')).toBeInTheDocument();
         expect(screen.getByText('Aerobic Efficiency Trend (W/bpm)')).toBeInTheDocument();
         expect(screen.getByText('FTP Progression')).toBeInTheDocument();
 
-        // Open Biometrics & Weight dialog and verify Garmin explainer + manual weight
+        // Open Biometrics & Weight dialog and verify Garmin explainer + manual weight + FTP source toggle
         fireEvent.click(screen.getByRole('button', { name: /Update weight \/ Garmin/i }));
         expect(screen.getByText('Why connect Garmin for biometrics?')).toBeInTheDocument();
         expect(screen.getByText('Manual Weight')).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: /Latest from Strava/i })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('radio', { name: /Latest from Garmin/i })).toHaveAttribute('aria-checked', 'false');
         fireEvent.click(screen.getByRole('button', { name: 'Close biometrics dialog' }));
 
         // Switch to Exploration tab
