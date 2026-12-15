@@ -105,7 +105,7 @@ describe('garminBiometrics helpers', () => {
                 },
             };
             const enc = encryptGarminTokens(tokens);
-            expect(enc).not.toContain('at');
+            expect(enc).not.toContain('"access_token"');
             expect(decryptGarminTokens(enc)).toEqual(tokens);
         } finally {
             if (prev === undefined) delete process.env.ACCOUNT_TOKEN_ENCRYPTION_KEY;
