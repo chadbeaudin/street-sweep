@@ -59,7 +59,7 @@ export function BiometricsDialog({ isOpen, onClose, biometrics, onUpdated }: Bio
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ action: 'connect', email: email.trim(), password }),
             });
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.error || 'Garmin connection failed');
             onUpdated(data);
             setPassword('');
@@ -82,7 +82,7 @@ export function BiometricsDialog({ isOpen, onClose, biometrics, onUpdated }: Bio
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ action: 'sync' }),
             });
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.error || 'Garmin sync failed');
             onUpdated(data);
             setNotice('Garmin biometrics updated.');
@@ -104,7 +104,7 @@ export function BiometricsDialog({ isOpen, onClose, biometrics, onUpdated }: Bio
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ action: 'disconnect' }),
             });
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.error || 'Could not disconnect Garmin');
             onUpdated(data);
             setNotice('Garmin disconnected.');
@@ -143,7 +143,7 @@ export function BiometricsDialog({ isOpen, onClose, biometrics, onUpdated }: Bio
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ weightKg }),
             });
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.error || 'Could not save weight');
             onUpdated(data);
             setNotice(weightKg === null ? 'Manual weight cleared.' : 'Weight saved.');
@@ -165,7 +165,7 @@ export function BiometricsDialog({ isOpen, onClose, biometrics, onUpdated }: Bio
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ weightKg: null }),
             });
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.error || 'Could not clear weight');
             onUpdated(data);
             setManualInput('');

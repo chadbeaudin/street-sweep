@@ -158,7 +158,7 @@ function MiniBarChart({
                     const align = idx < 2 ? 'left-0' : idx > items.length - 3 ? 'right-0' : 'left-1/2 -translate-x-1/2';
                     return (
                         <div
-                            key={item.label}
+                            key={`${item.label}-${idx}`}
                             className="relative flex-1 flex flex-col items-center gap-1.5 h-full justify-end min-w-0"
                             onMouseEnter={() => setHovered(idx)}
                             onMouseLeave={() => setHovered(null)}

@@ -161,7 +161,8 @@ async function handlePOST(req: Request) {
         return NextResponse.json({ error: 'Garmin session expired. Please reconnect your Garmin account.' }, { status: 401 });
     }
 
-    const client = new GarminConnect();
+    // garmin-connect's constructor throws 'Missing credentials' if omitted, even when loading tokens.
+    const client = new GarminConnect({ username: existing.garminEmail ?? '', password: '' });
     client.loadToken(tokens.oauth1, tokens.oauth2);
 
     let snapshot: Awaited<ReturnType<typeof fetchGarminBiometrics>>;
