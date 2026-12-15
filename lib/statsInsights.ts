@@ -52,6 +52,42 @@ export interface PeakMonthStat {
     rides: number;
 }
 
+export interface MonthlyEfficiencyPoint {
+    month: string; // YYYY-MM
+    ef: number; // weighted watts / avg HR
+    avgWeightedWatts: number;
+    avgHr: number;
+    rides: number;
+}
+
+export interface PowerInsights {
+    ridesWithPower: number;
+    totalKj: number;
+    avgKjPerHour: number;
+    avgWatts: number;
+    avgWeightedWatts: number;
+    peakWeightedWatts: number;
+    maxWatts: number;
+    avgVariabilityIndex: number | null;
+    monthlyEfficiency: MonthlyEfficiencyPoint[];
+}
+
+export interface HrIntensityBucket {
+    key: 'easy' | 'tempo' | 'hard';
+    label: string;
+    rides: number;
+    hours: number;
+}
+
+export interface HeartRateInsights {
+    ridesWithHr: number;
+    avgHr: number;
+    observedMaxHr: number;
+    recentMaxHr: number;
+    avgAerobicEfficiency: number | null;
+    intensityBuckets: HrIntensityBucket[];
+}
+
 export interface RiderInsights {
     avgRideHours: number;
     longestRideHours: number;
@@ -71,6 +107,8 @@ export interface RiderInsights {
     };
     dayOfWeek: DayOfWeekStat[];
     seasonality: SeasonalityStat[];
+    power?: PowerInsights;
+    heartRate?: HeartRateInsights;
 }
 
 export interface InsightActivityInput {
@@ -78,6 +116,14 @@ export interface InsightActivityInput {
     elevationM: number;
     startDate: string;
     movingTimeS: number;
+    deviceWatts?: boolean;
+    avgWatts?: number;
+    weightedWatts?: number;
+    maxWatts?: number;
+    kilojoules?: number;
+    avgHr?: number;
+    maxHr?: number;
+    sufferScore?: number;
 }
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -137,6 +183,30 @@ export function computeRiderInsights(
 
     const currentYear = now.getUTCFullYear();
     const todayMd = monthDayKey(now.getUTCMonth() + 1, now.getUTCDate());
+    const oneYearAgoMs = now.getTime() - 365 * 24 * 60 * 60 * 1000;
+
+    let ridesWithPower = 0;
+    let totalKj = 0;
+    let kjHours = 0;
+    let avgWattsWeightSum = 0;
+    let avgWattsWeighted = 0;
+    let npWeightSum = 0;
+    let npWeighted = 0;
+    let peakWeightedWatts = 0;
+    let maxWatts = 0;
+    let viWeightSum = 0;
+    let viWeighted = 0;
+
+    let ridesWithHr = 0;
+    let hrWeightSum = 0;
+    let hrWeighted = 0;
+    let observedMaxHr = 0;
+    let recentMaxHr = 0;
+    let efWeightSum = 0;
+    let efWeighted = 0;
+    const hrSamples: { avgHr: number; hours: number }[] = [];
+    const monthlyEf = new Map<string, { wSum: number; hrSum: number; weight: number; rides: number }>();
+
     const ytd: YtdComparison = {
         year: currentYear,
         hours: 0,
@@ -171,6 +241,68 @@ export function computeRiderInsights(
                 : durationBuckets[3];
             bucket.rides += 1;
             bucket.hours += hours;
+        }
+
+        const timeWeight = hours > 0 ? hours : 1;
+        const avgHr = act.avgHr && act.avgHr >= 40 && act.avgHr <= 230 ? act.avgHr : 0;
+        const maxHr = act.maxHr && act.maxHr >= 60 && act.maxHr <= 230 ? act.maxHr : 0;
+        const parsedForHr = act.startDate && act.startDate.length >= 10 ? new Date(act.startDate) : null;
+        const parsedMs = parsedForHr && !Number.isNaN(parsedForHr.getTime()) ? parsedForHr.getTime() : null;
+
+        if (avgHr > 0 || maxHr > 0) {
+            ridesWithHr += 1;
+            if (avgHr > 0) {
+                hrWeighted += avgHr * timeWeight;
+                hrWeightSum += timeWeight;
+                hrSamples.push({ avgHr, hours });
+            }
+            if (maxHr > observedMaxHr) observedMaxHr = maxHr;
+            if (maxHr > recentMaxHr && parsedMs !== null && parsedMs >= oneYearAgoMs) recentMaxHr = maxHr;
+        }
+
+        if (act.deviceWatts) {
+            const aw = act.avgWatts && act.avgWatts > 0 ? act.avgWatts : 0;
+            const np = act.weightedWatts && act.weightedWatts > 0 ? act.weightedWatts : 0;
+            const mw = act.maxWatts && act.maxWatts > 0 ? act.maxWatts : 0;
+            const kj = act.kilojoules && act.kilojoules > 0 ? act.kilojoules : (aw > 0 && secs > 0 ? (aw * secs) / 1000 : 0);
+            if (aw > 0 || np > 0 || kj > 0) {
+                ridesWithPower += 1;
+                if (kj > 0) {
+                    totalKj += kj;
+                    if (hours > 0) kjHours += hours;
+                }
+                if (aw > 0) {
+                    avgWattsWeighted += aw * timeWeight;
+                    avgWattsWeightSum += timeWeight;
+                }
+                if (np > 0) {
+                    npWeighted += np * timeWeight;
+                    npWeightSum += timeWeight;
+                    if (np > peakWeightedWatts) peakWeightedWatts = np;
+                }
+                if (mw > maxWatts) maxWatts = mw;
+                if (np > 0 && aw > 0) {
+                    const vi = np / aw;
+                    if (vi >= 0.9 && vi <= 2.5) {
+                        viWeighted += vi * timeWeight;
+                        viWeightSum += timeWeight;
+                    }
+                }
+                const efWatts = np > 0 ? np : aw;
+                if (efWatts > 0 && avgHr > 0) {
+                    efWeighted += (efWatts / avgHr) * timeWeight;
+                    efWeightSum += timeWeight;
+                    if (act.startDate && act.startDate.length >= 7) {
+                        const ym = act.startDate.slice(0, 7);
+                        const cur = monthlyEf.get(ym) ?? { wSum: 0, hrSum: 0, weight: 0, rides: 0 };
+                        cur.wSum += efWatts * timeWeight;
+                        cur.hrSum += avgHr * timeWeight;
+                        cur.weight += timeWeight;
+                        cur.rides += 1;
+                        monthlyEf.set(ym, cur);
+                    }
+                }
+            }
         }
 
         const iso = act.startDate;
@@ -255,6 +387,59 @@ export function computeRiderInsights(
         rides: m.rides,
     }));
 
+    const monthlyEfficiency: MonthlyEfficiencyPoint[] = Array.from(monthlyEf.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(-18)
+        .map(([month, v]) => {
+            const avgWeightedWatts = v.wSum / v.weight;
+            const avgHrVal = v.hrSum / v.weight;
+            return {
+                month,
+                ef: avgWeightedWatts / avgHrVal,
+                avgWeightedWatts,
+                avgHr: avgHrVal,
+                rides: v.rides,
+            };
+        });
+
+    const power: PowerInsights | undefined = ridesWithPower > 0 ? {
+        ridesWithPower,
+        totalKj,
+        avgKjPerHour: kjHours > 0 ? totalKj / kjHours : 0,
+        avgWatts: avgWattsWeightSum > 0 ? avgWattsWeighted / avgWattsWeightSum : 0,
+        avgWeightedWatts: npWeightSum > 0 ? npWeighted / npWeightSum : 0,
+        peakWeightedWatts,
+        maxWatts,
+        avgVariabilityIndex: viWeightSum > 0 ? viWeighted / viWeightSum : null,
+        monthlyEfficiency,
+    } : undefined;
+
+    const refMaxHr = recentMaxHr || observedMaxHr;
+    const intensityBuckets: HrIntensityBucket[] = [
+        { key: 'easy', label: 'Easy (<75%)', rides: 0, hours: 0 },
+        { key: 'tempo', label: 'Tempo (75–85%)', rides: 0, hours: 0 },
+        { key: 'hard', label: 'Hard (85%+)', rides: 0, hours: 0 },
+    ];
+    if (refMaxHr > 0) {
+        for (const s of hrSamples) {
+            const ratio = s.avgHr / refMaxHr;
+            const bucket = ratio < 0.75 ? intensityBuckets[0]
+                : ratio < 0.85 ? intensityBuckets[1]
+                : intensityBuckets[2];
+            bucket.rides += 1;
+            bucket.hours += s.hours;
+        }
+    }
+
+    const heartRate: HeartRateInsights | undefined = ridesWithHr > 0 ? {
+        ridesWithHr,
+        avgHr: hrWeightSum > 0 ? hrWeighted / hrWeightSum : 0,
+        observedMaxHr,
+        recentMaxHr,
+        avgAerobicEfficiency: efWeightSum > 0 ? efWeighted / efWeightSum : null,
+        intensityBuckets,
+    } : undefined;
+
     return {
         avgRideHours: timedRides > 0 ? totalHours / timedRides : 0,
         longestRideHours,
@@ -274,5 +459,7 @@ export function computeRiderInsights(
         },
         dayOfWeek,
         seasonality,
+        ...(power ? { power } : {}),
+        ...(heartRate ? { heartRate } : {}),
     };
 }

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import {
     Clock, Route, Mountain, Award, Flame, Compass, TrendingUp, TrendingDown,
     Zap, Calendar, Globe, Map as MapIcon, Landmark, Building2, MapPin,
-    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike,
+    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale,
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
@@ -12,6 +12,7 @@ import { StatsBarChart } from './StatsBarChart';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, formatHours } from '@/lib/stats';
 import type { RiderInsights } from '@/lib/statsInsights';
+import { computeWattsPerKg, kgToLbs, type ClientBiometrics } from '@/lib/garminBiometrics';
 
 interface CityStats {
     name: string;
@@ -62,6 +63,9 @@ export interface InsightsFtpReading {
 interface StatsInsightsPanelProps {
     stats: InsightsStatsData;
     ftpReadings: InsightsFtpReading[] | null;
+    biometrics?: ClientBiometrics | null;
+    canEditBiometrics?: boolean;
+    onOpenBiometrics?: () => void;
     activityMode: 'cycling' | 'running';
     onSelectYear: (year: number) => void;
 }
@@ -185,7 +189,7 @@ function MiniBarChart({
     );
 }
 
-export function StatsInsightsPanel({ stats, ftpReadings, activityMode, onSelectYear }: StatsInsightsPanelProps) {
+export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiometrics, onOpenBiometrics, activityMode, onSelectYear }: StatsInsightsPanelProps) {
     const { units } = useUnits();
     const [tab, setTab] = useState<InsightsTab>('overview');
     const [drill, setDrill] = useState<DrillStep[]>([]);
@@ -263,6 +267,18 @@ export function StatsInsightsPanel({ stats, ftpReadings, activityMode, onSelectY
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         Calculating deep insights…
                     </span>
+                )}
+                {canEditBiometrics && onOpenBiometrics && (
+                    <button
+                        type="button"
+                        onClick={onOpenBiometrics}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-gray-200 bg-white text-gray-700 hover:border-indigo-300 hover:text-indigo-700 transition-colors"
+                    >
+                        <Scale className="w-3.5 h-3.5 text-indigo-500" />
+                        {biometrics?.weightKg
+                            ? `${units === 'metric' ? `${biometrics.weightKg.toFixed(1)} kg` : `${kgToLbs(biometrics.weightKg).toFixed(0)} lbs`}${biometrics.garminConnected ? ' · Garmin' : ''}`
+                            : 'Biometrics & Weight'}
+                    </button>
                 )}
             </div>
 
@@ -579,6 +595,252 @@ export function StatsInsightsPanel({ stats, ftpReadings, activityMode, onSelectY
                         </div>
                     )}
 
+                    {/* Power & W/kg */}
+                    {!isRunning && (insights?.power || biometrics?.garminFtpWatts) && (() => {
+                        const power = insights?.power;
+                        const weightKg = biometrics?.weightKg ?? null;
+                        const latestStravaFtp = ftpReadings && ftpReadings.length > 0 ? ftpReadings[ftpReadings.length - 1].value : null;
+                        const effectiveFtp = biometrics?.garminFtpWatts ?? latestStravaFtp;
+                        const ftpWkg = computeWattsPerKg(effectiveFtp, weightKg);
+                        const npWkg = computeWattsPerKg(power?.avgWeightedWatts || power?.avgWatts, weightKg);
+                        const peakNpWkg = computeWattsPerKg(power?.peakWeightedWatts, weightKg);
+                        return (
+                            <div className="bg-gray-50 border border-gray-100 rounded-xl p-4 space-y-3">
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    <div className="flex items-center gap-2">
+                                        <Zap className="w-4 h-4 text-amber-500" />
+                                        <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wider">Power &amp; W/kg</h4>
+                                        {power && (
+                                            <span className="text-[11px] text-gray-400">
+                                                · {power.ridesWithPower.toLocaleString()} power-meter {power.ridesWithPower === 1 ? 'ride' : 'rides'}
+                                            </span>
+                                        )}
+                                    </div>
+                                    {canEditBiometrics && onOpenBiometrics && (
+                                        <button
+                                            type="button"
+                                            onClick={onOpenBiometrics}
+                                            className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
+                                        >
+                                            {weightKg ? 'Update weight / Garmin' : 'Set weight or connect Garmin for W/kg'}
+                                        </button>
+                                    )}
+                                </div>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                    {effectiveFtp !== null && (
+                                        <div className="bg-white border border-gray-100 rounded-xl p-3">
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">
+                                                {ftpWkg !== null ? 'FTP W/kg' : 'Current FTP'}
+                                            </div>
+                                            <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
+                                                {ftpWkg !== null ? `${ftpWkg.toFixed(2)}` : `${effectiveFtp}W`}
+                                                {ftpWkg !== null && <span className="text-xs font-semibold text-gray-400 ml-1">W/kg</span>}
+                                            </div>
+                                            <div className="text-[10px] text-gray-400 tabular-nums">
+                                                {ftpWkg !== null ? `${effectiveFtp} W` : 'Set weight for W/kg'}
+                                                {biometrics?.garminFtpWatts ? ' · Garmin' : ''}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {power && (power.avgWeightedWatts > 0 || power.avgWatts > 0) && (
+                                        <div className="bg-white border border-gray-100 rounded-xl p-3">
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">
+                                                {power.avgWeightedWatts > 0 ? 'Avg Norm Power' : 'Avg Power'}
+                                            </div>
+                                            <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
+                                                {Math.round(power.avgWeightedWatts > 0 ? power.avgWeightedWatts : power.avgWatts)}
+                                                <span className="text-xs font-semibold text-gray-400 ml-0.5">W</span>
+                                            </div>
+                                            <div className="text-[10px] text-gray-400 tabular-nums">
+                                                {npWkg !== null ? `${npWkg.toFixed(2)} W/kg` : `Avg ${Math.round(power.avgWatts)} W`}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {power && power.totalKj > 0 && (
+                                        <div className="bg-white border border-gray-100 rounded-xl p-3">
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Total Work</div>
+                                            <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
+                                                {Math.round(power.totalKj).toLocaleString()}
+                                                <span className="text-xs font-semibold text-gray-400 ml-1">kJ</span>
+                                            </div>
+                                            <div className="text-[10px] text-gray-400 tabular-nums">
+                                                {power.avgKjPerHour > 0 ? `${Math.round(power.avgKjPerHour)} kJ/hr avg` : 'Mechanical work'}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {power && (power.peakWeightedWatts > 0 || power.maxWatts > 0) && (
+                                        <div className="bg-white border border-gray-100 rounded-xl p-3">
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Peak Output</div>
+                                            <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
+                                                {Math.round(power.peakWeightedWatts > 0 ? power.peakWeightedWatts : power.maxWatts)}
+                                                <span className="text-xs font-semibold text-gray-400 ml-0.5">W</span>
+                                            </div>
+                                            <div className="text-[10px] text-gray-400 tabular-nums">
+                                                {power.peakWeightedWatts > 0
+                                                    ? `Best NP${peakNpWkg !== null ? ` (${peakNpWkg.toFixed(2)} W/kg)` : ''}${power.maxWatts > 0 ? ` · ${Math.round(power.maxWatts)}W max` : ''}`
+                                                    : 'All-time sprint peak'}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {power && power.avgVariabilityIndex !== null && (
+                                        <div className="bg-white border border-gray-100 rounded-xl p-3">
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Variability (VI)</div>
+                                            <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
+                                                {power.avgVariabilityIndex.toFixed(2)}
+                                            </div>
+                                            <div className="text-[10px] text-gray-400">
+                                                {power.avgVariabilityIndex < 1.08 ? 'Steady pacing' : power.avgVariabilityIndex < 1.16 ? 'Mixed terrain' : 'Surgey efforts'}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })()}
+
+                    {/* Heart Rate & Biometrics */}
+                    {(insights?.heartRate || biometrics?.restingHr || biometrics?.vo2MaxCycling || biometrics?.vo2MaxRunning || biometrics?.lactateHr) && (() => {
+                        const hr = insights?.heartRate;
+                        const vo2 = isRunning ? biometrics?.vo2MaxRunning : biometrics?.vo2MaxCycling;
+                        const totalHrRides = hr ? hr.intensityBuckets.reduce((s, b) => s + b.rides, 0) : 0;
+                        const bucketColors = ['bg-emerald-400', 'bg-amber-400', 'bg-rose-500'];
+                        const efSeries = !isRunning ? (insights?.power?.monthlyEfficiency ?? []) : [];
+                        return (
+                            <div className="bg-gray-50 border border-gray-100 rounded-xl p-4 space-y-3">
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    <div className="flex items-center gap-2">
+                                        <Heart className="w-4 h-4 text-rose-500" />
+                                        <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wider">Heart Rate &amp; Fitness</h4>
+                                        {hr && (
+                                            <span className="text-[11px] text-gray-400">
+                                                · {hr.ridesWithHr.toLocaleString()} {hr.ridesWithHr === 1 ? activityNoun : activityNounPlural} with HR
+                                            </span>
+                                        )}
+                                    </div>
+                                    {canEditBiometrics && onOpenBiometrics && !biometrics?.garminConnected && (
+                                        <button
+                                            type="button"
+                                            onClick={onOpenBiometrics}
+                                            className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
+                                        >
+                                            Connect Garmin for VO2 max &amp; resting HR
+                                        </button>
+                                    )}
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                    {hr && hr.avgHr > 0 && (
+                                        <div className="bg-white border border-gray-100 rounded-xl p-3">
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Avg Heart Rate</div>
+                                            <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
+                                                {Math.round(hr.avgHr)}<span className="text-xs font-semibold text-gray-400 ml-1">bpm</span>
+                                            </div>
+                                            <div className="text-[10px] text-gray-400">Time-weighted avg</div>
+                                        </div>
+                                    )}
+                                    {hr && hr.observedMaxHr > 0 && (
+                                        <div className="bg-white border border-gray-100 rounded-xl p-3">
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Observed Max HR</div>
+                                            <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
+                                                {Math.round(hr.observedMaxHr)}<span className="text-xs font-semibold text-gray-400 ml-1">bpm</span>
+                                            </div>
+                                            <div className="text-[10px] text-gray-400 tabular-nums">
+                                                {hr.recentMaxHr > 0 ? `${Math.round(hr.recentMaxHr)} bpm (12 mo)` : 'All-time peak'}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {!isRunning && hr && hr.avgAerobicEfficiency !== null && (
+                                        <div className="bg-white border border-gray-100 rounded-xl p-3">
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Aerobic Efficiency</div>
+                                            <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
+                                                {hr.avgAerobicEfficiency.toFixed(2)}<span className="text-xs font-semibold text-gray-400 ml-1">W/bpm</span>
+                                            </div>
+                                            <div className="text-[10px] text-gray-400">Higher = fitter</div>
+                                        </div>
+                                    )}
+                                    {vo2 !== null && vo2 !== undefined && (
+                                        <div className="bg-white border border-gray-100 rounded-xl p-3">
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">VO2 Max</div>
+                                            <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">{vo2}</div>
+                                            <div className="text-[10px] text-gray-400">Garmin</div>
+                                        </div>
+                                    )}
+                                    {biometrics?.restingHr !== null && biometrics?.restingHr !== undefined && (
+                                        <div className="bg-white border border-gray-100 rounded-xl p-3">
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Resting HR</div>
+                                            <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
+                                                {biometrics.restingHr}<span className="text-xs font-semibold text-gray-400 ml-1">bpm</span>
+                                            </div>
+                                            <div className="text-[10px] text-gray-400">Garmin 7-day avg</div>
+                                        </div>
+                                    )}
+                                    {biometrics?.lactateHr !== null && biometrics?.lactateHr !== undefined && (
+                                        <div className="bg-white border border-gray-100 rounded-xl p-3">
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Lactate HR</div>
+                                            <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
+                                                {biometrics.lactateHr}<span className="text-xs font-semibold text-gray-400 ml-1">bpm</span>
+                                            </div>
+                                            <div className="text-[10px] text-gray-400">Garmin threshold</div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {hr && totalHrRides > 0 && (
+                                    <div className="pt-1">
+                                        <div className="flex items-center justify-between text-[11px] text-gray-500 mb-1.5">
+                                            <span className="font-semibold text-gray-700">HR Intensity Mix</span>
+                                            <span>of observed max HR</span>
+                                        </div>
+                                        <div className="flex h-2 rounded-full overflow-hidden bg-gray-200 mb-2">
+                                            {hr.intensityBuckets.map((b, i) => (
+                                                <div
+                                                    key={b.key}
+                                                    className={bucketColors[i]}
+                                                    style={{ width: `${(b.rides / totalHrRides) * 100}%` }}
+                                                />
+                                            ))}
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-gray-600 tabular-nums">
+                                            {hr.intensityBuckets.map((b, i) => (
+                                                <span key={b.key} className="inline-flex items-center gap-1.5">
+                                                    <span className={`w-2 h-2 rounded-sm ${bucketColors[i]}`} />
+                                                    <span>{b.label}:</span>
+                                                    <strong className="text-gray-900">{Math.round((b.rides / totalHrRides) * 100)}%</strong>
+                                                </span>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {efSeries.length >= 2 && (
+                                    <div className="pt-2 border-t border-gray-200/70">
+                                        <div className="flex items-center justify-between mb-2">
+                                            <div className="flex items-center gap-1.5">
+                                                <Activity className="w-3.5 h-3.5 text-emerald-600" />
+                                                <span className="text-[11px] font-semibold text-gray-700">Aerobic Efficiency Trend (W/bpm)</span>
+                                            </div>
+                                            <span className="text-[10px] text-gray-400">Monthly avg NP ÷ avg HR</span>
+                                        </div>
+                                        <div className="h-32">
+                                            <ResponsiveContainer width="100%" height="100%">
+                                                <LineChart data={efSeries.map(p => ({ ...p, label: formatMonthLabel(p.month), efRounded: Number(p.ef.toFixed(2)) }))} margin={{ top: 6, right: 12, left: 0, bottom: 0 }}>
+                                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
+                                                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} />
+                                                    <YAxis tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} width={34} domain={['dataMin - 0.1', 'dataMax + 0.1']} />
+                                                    <Tooltip
+                                                        formatter={(value?: number) => [`${(value ?? 0).toFixed(2)} W/bpm`, 'Efficiency']}
+                                                        contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #E5E7EB' }}
+                                                    />
+                                                    <Line type="monotone" dataKey="efRounded" stroke="#059669" strokeWidth={2.5} dot={{ r: 3, fill: '#059669', strokeWidth: 0 }} activeDot={{ r: 5 }} />
+                                                </LineChart>
+                                            </ResponsiveContainer>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })()}
+
                     {/* FTP Progression (Always expanded in Time & Effort tab) */}
                     {!isRunning && ftpReadings && ftpReadings.length > 0 && (() => {
                         const latest = ftpReadings[ftpReadings.length - 1];
@@ -606,7 +868,14 @@ export function StatsInsightsPanel({ stats, ftpReadings, activityMode, onSelectY
                                     <div className="flex items-center gap-4 tabular-nums">
                                         <div className="text-right">
                                             <div className="text-[10px] text-gray-400 uppercase font-semibold">Current</div>
-                                            <div className="text-lg font-black text-gray-900">{latest.value}<span className="text-xs font-medium text-gray-400 ml-0.5">W</span></div>
+                                            <div className="text-lg font-black text-gray-900">
+                                                {latest.value}<span className="text-xs font-medium text-gray-400 ml-0.5">W</span>
+                                                {computeWattsPerKg(latest.value, biometrics?.weightKg) !== null && (
+                                                    <span className="text-xs font-semibold text-indigo-600 ml-1.5">
+                                                        {computeWattsPerKg(latest.value, biometrics?.weightKg)!.toFixed(2)} W/kg
+                                                    </span>
+                                                )}
+                                            </div>
                                         </div>
                                         <div className="text-right">
                                             <div className="text-[10px] text-gray-400 uppercase font-semibold">Peak</div>
