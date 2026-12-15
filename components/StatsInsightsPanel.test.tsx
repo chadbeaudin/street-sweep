@@ -61,6 +61,32 @@ const sampleInsights: RiderInsights = {
         totalHours: (10 + i * 2) * 3,
         rides: 20 + i,
     })),
+    power: {
+        ridesWithPower: 140,
+        totalKj: 185000,
+        avgKjPerHour: 710,
+        avgWatts: 195,
+        avgWeightedWatts: 215,
+        peakWeightedWatts: 268,
+        maxWatts: 940,
+        avgVariabilityIndex: 1.1,
+        monthlyEfficiency: [
+            { month: '2026-03', ef: 1.42, avgWeightedWatts: 210, avgHr: 148, rides: 14 },
+            { month: '2026-04', ef: 1.48, avgWeightedWatts: 216, avgHr: 146, rides: 16 },
+        ],
+    },
+    heartRate: {
+        ridesWithHr: 210,
+        avgHr: 144,
+        observedMaxHr: 192,
+        recentMaxHr: 188,
+        avgAerobicEfficiency: 1.46,
+        intensityBuckets: [
+            { key: 'easy', label: 'Easy (<75%)', rides: 90, hours: 160 },
+            { key: 'tempo', label: 'Tempo (75–85%)', rides: 85, hours: 150 },
+            { key: 'hard', label: 'Hard (85%+)', rides: 35, hours: 45 },
+        ],
+    },
 };
 
 const sampleStats = {
@@ -95,11 +121,36 @@ const sampleStats = {
     insights: sampleInsights,
 };
 
+const sampleBiometrics = {
+    weightKg: 75,
+    weightSource: 'garmin' as const,
+    weightUpdatedAt: '2026-06-14T12:00:00Z',
+    manualWeightKg: null,
+    manualWeightUpdatedAt: null,
+    garminConnected: true,
+    garminEmail: 'rider@example.com',
+    garminSyncedAt: '2026-06-14T12:00:00Z',
+    garminWeightKg: 75,
+    vo2MaxCycling: 58,
+    vo2MaxRunning: 54,
+    restingHr: 48,
+    lactateHr: 171,
+    garminFtpWatts: 285,
+    ftpSource: 'strava' as const,
+};
+
 describe('StatsDialog Rider Insights view', () => {
     beforeEach(() => {
         localStorage.clear();
         global.fetch = jest.fn((url: string) => Promise.resolve({
-            json: async () => (url === '/api/stats' ? sampleStats : { readings: [{ value: 255, date: '2025-01-10', activityId: '1' }, { value: 278, date: '2026-04-01', activityId: '2' }] }),
+            ok: true,
+            json: async () => (
+                url === '/api/stats'
+                    ? sampleStats
+                    : url === '/api/biometrics'
+                        ? sampleBiometrics
+                        : { readings: [{ value: 255, date: '2025-01-10', activityId: '1' }, { value: 278, date: '2026-04-01', activityId: '2' }] }
+            ),
         })) as unknown as typeof fetch;
     });
 
@@ -133,7 +184,20 @@ describe('StatsDialog Rider Insights view', () => {
         expect(screen.getByText('Day of Week Rhythm')).toBeInTheDocument();
         expect(screen.getByText('Seasonal Curve')).toBeInTheDocument();
         expect(screen.getByText('9 wks')).toBeInTheDocument();
+        expect(screen.getByText('Power & W/kg')).toBeInTheDocument();
+        // Prefers latest Strava FTP (278W / 75kg = 3.71) when ftpSource is 'strava'
+        expect(screen.getByText('3.71')).toBeInTheDocument();
+        expect(screen.getByText('Heart Rate & Fitness')).toBeInTheDocument();
+        expect(screen.getByText('Aerobic Efficiency Trend (W/bpm)')).toBeInTheDocument();
         expect(screen.getByText('FTP Progression')).toBeInTheDocument();
+
+        // Open Biometrics & Weight dialog and verify Garmin explainer + manual weight + FTP source toggle
+        fireEvent.click(screen.getByRole('button', { name: /Update weight \/ Garmin/i }));
+        expect(screen.getByText('Why connect Garmin for biometrics?')).toBeInTheDocument();
+        expect(screen.getByText('Manual Weight')).toBeInTheDocument();
+        expect(screen.getByRole('radio', { name: /Latest from Strava/i })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('radio', { name: /Latest from Garmin/i })).toHaveAttribute('aria-checked', 'false');
+        fireEvent.click(screen.getByRole('button', { name: 'Close biometrics dialog' }));
 
         // Switch to Exploration tab
         fireEvent.click(screen.getByRole('tab', { name: 'Exploration' }));

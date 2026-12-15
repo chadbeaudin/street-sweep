@@ -45,6 +45,26 @@ export interface StravaActivity {
     sport_type?: string;
     gear_id?: string | null;
     comment_count?: number;
+    device_watts?: boolean;
+    average_watts?: number;
+    weighted_average_watts?: number;
+    max_watts?: number;
+    kilojoules?: number;
+    has_heartrate?: boolean;
+    average_heartrate?: number;
+    max_heartrate?: number;
+    suffer_score?: number;
+}
+
+export interface ActivityEffortSample {
+    deviceWatts?: boolean;
+    avgWatts?: number;
+    weightedWatts?: number;
+    maxWatts?: number;
+    kilojoules?: number;
+    avgHr?: number;
+    maxHr?: number;
+    sufferScore?: number;
 }
 
 type RawStravaIdObj = { id_str?: unknown; id?: unknown };
@@ -81,6 +101,21 @@ export interface RiddenActivities {
     virtualElevations: number[];
     virtualStartDates: string[]; // ISO
     virtualMovingTimes: number[]; // seconds
+    activityEffort?: ActivityEffortSample[];
+    virtualEffort?: ActivityEffortSample[];
+}
+
+function toEffortSample(a: StravaActivity): ActivityEffortSample {
+    return {
+        deviceWatts: a.device_watts,
+        avgWatts: a.average_watts,
+        weightedWatts: a.weighted_average_watts,
+        maxWatts: a.max_watts,
+        kilojoules: a.kilojoules,
+        avgHr: a.has_heartrate === false ? undefined : a.average_heartrate,
+        maxHr: a.has_heartrate === false ? undefined : a.max_heartrate,
+        sufferScore: a.suffer_score,
+    };
 }
 
 // Single source of truth for what the app treats as "ridden": real-world
@@ -162,6 +197,8 @@ export async function fetchCyclingRiddenRoads(creds?: { clientId?: string; clien
         virtualElevations: virtual.map(a => a.total_elevation_gain ?? 0),
         virtualStartDates: virtual.map(a => a.start_date ?? ''),
         virtualMovingTimes: virtual.map(a => a.moving_time ?? 0),
+        activityEffort: real.map(r => toEffortSample(r.a)),
+        virtualEffort: virtual.map(toEffortSample),
     };
 }
 
@@ -450,6 +487,15 @@ export async function fetchStravaActivity(accessToken: string, activityId: strin
             sport_type: d.sport_type,
             gear_id: d.gear_id,
             comment_count: d.comment_count,
+            device_watts: d.device_watts,
+            average_watts: d.average_watts,
+            weighted_average_watts: d.weighted_average_watts,
+            max_watts: d.max_watts,
+            kilojoules: d.kilojoules,
+            has_heartrate: d.has_heartrate,
+            average_heartrate: d.average_heartrate,
+            max_heartrate: d.max_heartrate,
+            suffer_score: d.suffer_score,
         },
         fullPolyline: d.map.polyline || undefined,
     };

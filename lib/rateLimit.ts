@@ -15,6 +15,8 @@ export const RATE_LIMITS = {
     import: 10,
     exportFit: 20,
     exportGarmin: 5,
+    biometrics: 20,
+    garminConnect: 5,
     clientError: 60,
     suggest: 20,
     stravaActivities: 20,

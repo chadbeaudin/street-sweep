@@ -156,6 +156,7 @@ model User {
   exportedRoutes ExportedRoute[]
   avoidedRoads  AvoidedRoads?
   preferredRoads PreferredRoads?
+  biometrics    UserBiometrics?
 
   @@index([createdAt])
   @@index([lastSeenAt])
@@ -181,6 +182,28 @@ model PreferredRoads {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("preferred_roads")
+}
+
+model UserBiometrics {
+  userId                String    @id
+  manualWeightKg        Float?
+  manualWeightUpdatedAt DateTime?
+  garminTokensEncrypted String?   @db.Text
+  garminEmail           String?
+  garminConnectedAt     DateTime?
+  garminSyncedAt        DateTime?
+  garminWeightKg        Float?
+  garminWeightDate      DateTime?
+  garminVo2MaxCycling   Float?
+  garminVo2MaxRunning   Float?
+  garminRestingHr       Int?
+  garminLactateHr       Int?
+  garminFtpWatts        Int?
+  ftpSource             String    @default("strava")
+  updatedAt             DateTime  @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_biometrics")
 }
 
 // A route the user downloaded or sent to a device, kept so a later Strava
