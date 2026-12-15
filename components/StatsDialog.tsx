@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, X, Loader2, RefreshCw } from 'lucide-react';
 import { StatsYearDetail } from './StatsYearDetail';
 import { StatsInsightsPanel, type InsightsFtpReading, type InsightsStatsData } from './StatsInsightsPanel';
+import { BiometricsDialog } from './BiometricsDialog';
+import type { ClientBiometrics } from '@/lib/garminBiometrics';
 import { STATS_REFRESH_COOLDOWN_MS } from '@/lib/stats';
 import { reportClientError } from '@/lib/clientErrors';
 
@@ -133,6 +135,32 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, stravaCredentials, a
     };
 
     const [ftpReadings, setFtpReadings] = useState<InsightsFtpReading[] | null>(null);
+    const [biometrics, setBiometrics] = useState<ClientBiometrics | null>(null);
+    const [canEditBiometrics, setCanEditBiometrics] = useState(false);
+    const [showBiometrics, setShowBiometrics] = useState(false);
+
+    useEffect(() => {
+        if (!isOpen) {
+            setShowBiometrics(false);
+            return;
+        }
+        let cancelled = false;
+        fetch('/api/biometrics')
+            .then(async res => {
+                if (cancelled) return;
+                if (res.ok) {
+                    const data = await res.json() as ClientBiometrics;
+                    if (!cancelled) {
+                        setBiometrics(data);
+                        setCanEditBiometrics(true);
+                    }
+                } else {
+                    setCanEditBiometrics(false);
+                }
+            })
+            .catch(() => { /* non-critical */ });
+        return () => { cancelled = true; };
+    }, [isOpen]);
 
     useEffect(() => {
         // FTP (Functional Threshold Power) is a cycling-specific metric; there's
@@ -258,12 +286,21 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, stravaCredentials, a
                         <StatsInsightsPanel
                             stats={stats}
                             ftpReadings={ftpReadings}
+                            biometrics={biometrics}
+                            canEditBiometrics={canEditBiometrics}
+                            onOpenBiometrics={() => setShowBiometrics(true)}
                             activityMode={activityMode}
                             onSelectYear={year => drillInto(() => setSelectedYear(year))}
                         />
                     )}
                 </div>
             </div>
+            <BiometricsDialog
+                isOpen={showBiometrics}
+                onClose={() => setShowBiometrics(false)}
+                biometrics={biometrics}
+                onUpdated={setBiometrics}
+            />
         </div>
     );
 }

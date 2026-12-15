@@ -13,7 +13,7 @@ import {
     RideTypeBreakdown
 } from './stats';
 import { computeRiderInsights, type RiderInsights } from './statsInsights';
-import { fetchCyclingRiddenRoads, fetchGearFrameTypes } from './strava';
+import { fetchCyclingRiddenRoads, fetchGearFrameTypes, type ActivityEffortSample } from './strava';
 import { prisma } from './prisma';
 import type { ActivityMode, Creds } from './riddenRoadsRefresh';
 
@@ -37,7 +37,8 @@ const MAX_CITIES = 5;
 // v13: moving time (hours) added to totals, per-year and ride types.
 // v14: a ride counts toward every place it passes through, not just its midpoint (#233).
 // v15: rider insights (Eddington, YTD pace, streaks, duration buckets, day-of-week & seasonality).
-export const STATS_VERSION = 15;
+// v16: power (kJ, NP, peak watts, VI, monthly EF) and heart rate (avg/max HR, intensity mix) insights.
+export const STATS_VERSION = 16;
 
 interface CityStats {
     name: string;
@@ -83,6 +84,7 @@ interface VirtualActivities {
     elevations: number[];
     startDates: string[];
     movingTimes: number[];
+    effort?: ActivityEffortSample[];
 }
 
 export const statsCacheKey = (athleteId: string, mode: ActivityMode) => mode === 'running' ? `${athleteId}__running` : athleteId;
@@ -131,7 +133,7 @@ const METERS_TO_FEET = 3.28084;
 // — they also include VirtualRide (indoor trainer rides have no real-world
 // location, but their elevation/activity count are still real) — so the
 // "Activities" and "Climbed" dashboard totals aren't missing indoor rides.
-async function computeStats(riddenRoads: [number, number][][], activityElevations: number[], activityDistances: number[] = [], activityStartDates: string[] = [], activityTypes: string[] = [], activityGearIds: string[] = [], gearFrameTypes: Map<string, number> = new Map(), mode: ActivityMode = 'cycling', totalCyclingActivities: number = riddenRoads.length, totalCyclingElevationGainMeters: number = activityElevations.reduce((sum, m) => sum + (m || 0), 0), virtual: VirtualActivities = { distances: [], elevations: [], startDates: [], movingTimes: [] }, activityMovingTimes: number[] = []): Promise<StatsPayload> {
+async function computeStats(riddenRoads: [number, number][][], activityElevations: number[], activityDistances: number[] = [], activityStartDates: string[] = [], activityTypes: string[] = [], activityGearIds: string[] = [], gearFrameTypes: Map<string, number> = new Map(), mode: ActivityMode = 'cycling', totalCyclingActivities: number = riddenRoads.length, totalCyclingElevationGainMeters: number = activityElevations.reduce((sum, m) => sum + (m || 0), 0), virtual: VirtualActivities = { distances: [], elevations: [], startDates: [], movingTimes: [] }, activityMovingTimes: number[] = [], activityEffort: ActivityEffortSample[] = []): Promise<StatsPayload> {
     console.log(`${ts()} Stats: computing coverage cells for ${riddenRoads.length} cycling activities`);
     const records = computeRideRecords(activityDistances, activityElevations, activityStartDates, activityMovingTimes);
     const irl = computeActivityTotals(activityDistances, activityElevations, activityStartDates, activityMovingTimes);
@@ -142,6 +144,10 @@ async function computeStats(riddenRoads: [number, number][][], activityElevation
     const allStartDates = [...activityStartDates, ...virtual.startDates];
     // Padded so virtual times line up when outdoor times are missing.
     const allMovingTimes = [...activityDistances.map((_, i) => activityMovingTimes[i] ?? 0), ...virtual.movingTimes];
+    const allEffort: (ActivityEffortSample | undefined)[] = [
+        ...activityDistances.map((_, i) => activityEffort[i]),
+        ...virtual.distances.map((_, i) => virtual.effort?.[i]),
+    ];
     const combined = computeRideRecords(allDistances, allElevations, allStartDates, allMovingTimes);
     const insights = computeRiderInsights(
         allDistances.map((distanceM, i) => ({
@@ -149,6 +155,7 @@ async function computeStats(riddenRoads: [number, number][][], activityElevation
             elevationM: allElevations[i] ?? 0,
             startDate: allStartDates[i] ?? '',
             movingTimeS: allMovingTimes[i] ?? 0,
+            ...allEffort[i],
         }))
     );
     const totalCells = buildCoverageCells(riddenRoads);
@@ -338,9 +345,9 @@ async function persistStats(athleteId: string, stats: StatsPayload): Promise<voi
 export async function recomputeStats(athleteId: string, creds: Creds | undefined, mode: ActivityMode): Promise<void> {
     const key = statsCacheKey(athleteId, mode);
     console.log(`${ts()} Stats: recompute starting for ${key}`);
-    const { riddenRoads, activityElevations, activityDistances, activityStartDates, activityTypes, activityGearIds, totalCyclingActivities, totalCyclingElevationGainMeters, virtualDistances, virtualElevations, virtualStartDates, activityMovingTimes, virtualMovingTimes } = await fetchCyclingRiddenRoads(creds, mode);
+    const { riddenRoads, activityElevations, activityDistances, activityStartDates, activityTypes, activityGearIds, totalCyclingActivities, totalCyclingElevationGainMeters, virtualDistances, virtualElevations, virtualStartDates, activityMovingTimes, virtualMovingTimes, activityEffort, virtualEffort } = await fetchCyclingRiddenRoads(creds, mode);
     const gearFrameTypes = mode === 'cycling' ? await fetchGearFrameTypes(creds, activityGearIds) : new Map<string, number>();
-    const fresh = await computeStats(riddenRoads, activityElevations, activityDistances, activityStartDates, activityTypes, activityGearIds, gearFrameTypes, mode, totalCyclingActivities, totalCyclingElevationGainMeters, { distances: virtualDistances, elevations: virtualElevations, startDates: virtualStartDates, movingTimes: virtualMovingTimes ?? [] }, activityMovingTimes ?? []);
+    const fresh = await computeStats(riddenRoads, activityElevations, activityDistances, activityStartDates, activityTypes, activityGearIds, gearFrameTypes, mode, totalCyclingActivities, totalCyclingElevationGainMeters, { distances: virtualDistances, elevations: virtualElevations, startDates: virtualStartDates, movingTimes: virtualMovingTimes ?? [], effort: virtualEffort }, activityMovingTimes ?? [], activityEffort ?? []);
     await persistStats(key, fresh);
     console.log(`${ts()} Stats: recompute complete for ${key}`);
 }
