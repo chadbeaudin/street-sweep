@@ -16,6 +16,8 @@ export interface GarminBiometricsSnapshot {
     ftpWatts: number | null;
 }
 
+export type FtpSource = 'strava' | 'garmin';
+
 export interface StoredBiometrics {
     manualWeightKg: number | null;
     manualWeightUpdatedAt: Date | null;
@@ -30,6 +32,7 @@ export interface StoredBiometrics {
     garminRestingHr: number | null;
     garminLactateHr: number | null;
     garminFtpWatts: number | null;
+    ftpSource?: string | null;
 }
 
 export interface ClientBiometrics {
@@ -47,6 +50,7 @@ export interface ClientBiometrics {
     restingHr: number | null;
     lactateHr: number | null;
     garminFtpWatts: number | null;
+    ftpSource: FtpSource;
 }
 
 export function kgToLbs(kg: number): number {
@@ -60,6 +64,27 @@ export function lbsToKg(lbs: number): number {
 export function computeWattsPerKg(watts: number | null | undefined, weightKg: number | null | undefined): number | null {
     if (!watts || watts <= 0 || !weightKg || weightKg <= 0) return null;
     return watts / weightKg;
+}
+
+export function normalizeFtpSource(raw: unknown): FtpSource {
+    return raw === 'garmin' ? 'garmin' : 'strava';
+}
+
+export function resolveEffectiveFtp(
+    preferred: FtpSource | null | undefined,
+    garminFtpWatts: number | null | undefined,
+    stravaFtpWatts: number | null | undefined,
+): { watts: number | null; source: FtpSource | null } {
+    const hasGarmin = typeof garminFtpWatts === 'number' && garminFtpWatts > 0;
+    const hasStrava = typeof stravaFtpWatts === 'number' && stravaFtpWatts > 0;
+    if (preferred === 'garmin') {
+        if (hasGarmin) return { watts: garminFtpWatts, source: 'garmin' };
+        if (hasStrava) return { watts: stravaFtpWatts, source: 'strava' };
+        return { watts: null, source: null };
+    }
+    if (hasStrava) return { watts: stravaFtpWatts, source: 'strava' };
+    if (hasGarmin) return { watts: garminFtpWatts, source: 'garmin' };
+    return { watts: null, source: null };
 }
 
 // Garmin Connect reports weight in grams (e.g. 75200 for 75.2 kg).
@@ -128,6 +153,7 @@ export function serializeBiometrics(record: StoredBiometrics | null | undefined)
         restingHr: record?.garminRestingHr ?? null,
         lactateHr: record?.garminLactateHr ?? null,
         garminFtpWatts: record?.garminFtpWatts ?? null,
+        ftpSource: normalizeFtpSource(record?.ftpSource),
     };
 }
 

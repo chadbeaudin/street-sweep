@@ -3,6 +3,7 @@ import {
     kgToLbs,
     lbsToKg,
     computeWattsPerKg,
+    resolveEffectiveFtp,
     normalizeGarminWeightKg,
     resolveEffectiveWeight,
     serializeBiometrics,
@@ -18,6 +19,14 @@ describe('garminBiometrics helpers', () => {
         expect(computeWattsPerKg(300, 75)).toBeCloseTo(4.0, 5);
         expect(computeWattsPerKg(null, 75)).toBeNull();
         expect(computeWattsPerKg(300, 0)).toBeNull();
+    });
+
+    it('resolves effective FTP according to user preference with fallback', () => {
+        expect(resolveEffectiveFtp('strava', 222, 213)).toEqual({ watts: 213, source: 'strava' });
+        expect(resolveEffectiveFtp('garmin', 222, 213)).toEqual({ watts: 222, source: 'garmin' });
+        expect(resolveEffectiveFtp('strava', 222, null)).toEqual({ watts: 222, source: 'garmin' });
+        expect(resolveEffectiveFtp('garmin', null, 213)).toEqual({ watts: 213, source: 'strava' });
+        expect(resolveEffectiveFtp('strava', null, null)).toEqual({ watts: null, source: null });
     });
 
     it('normalizes Garmin weight from grams or kg and rejects out-of-range values', () => {

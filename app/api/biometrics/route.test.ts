@@ -92,7 +92,35 @@ describe('/api/biometrics', () => {
         }));
         const [body, init] = mockJson.mock.calls[mockJson.mock.calls.length - 1];
         expect(init).toBeUndefined();
-        expect(body).toMatchObject({ weightKg: 76.5, weightSource: 'manual', garminConnected: false });
+        expect(body).toMatchObject({ weightKg: 76.5, weightSource: 'manual', garminConnected: false, ftpSource: 'strava' });
+    });
+
+    it('PATCH updates preferred FTP source without modifying weight', async () => {
+        (getServerSession as jest.Mock).mockResolvedValue({ user: { id: 'u1' } });
+        (prisma.userBiometrics.upsert as jest.Mock).mockResolvedValue({
+            manualWeightKg: null,
+            manualWeightUpdatedAt: null,
+            garminTokensEncrypted: null,
+            garminEmail: null,
+            garminConnectedAt: null,
+            garminSyncedAt: null,
+            garminWeightKg: null,
+            garminWeightDate: null,
+            garminVo2MaxCycling: null,
+            garminVo2MaxRunning: null,
+            garminRestingHr: null,
+            garminLactateHr: null,
+            garminFtpWatts: 222,
+            ftpSource: 'garmin',
+        });
+
+        await PATCH(req('PATCH', { ftpSource: 'garmin' }));
+        expect(prisma.userBiometrics.upsert).toHaveBeenCalledWith(expect.objectContaining({
+            where: { userId: 'u1' },
+            update: { ftpSource: 'garmin' },
+        }));
+        const [body] = mockJson.mock.calls[mockJson.mock.calls.length - 1];
+        expect(body).toMatchObject({ ftpSource: 'garmin', garminFtpWatts: 222 });
     });
 
     it('POST connect logs into Garmin, stores encrypted tokens (never password), and returns biometrics', async () => {
