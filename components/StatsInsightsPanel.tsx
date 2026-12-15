@@ -12,7 +12,7 @@ import { StatsBarChart } from './StatsBarChart';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, formatHours } from '@/lib/stats';
 import type { RiderInsights } from '@/lib/statsInsights';
-import { computeWattsPerKg, kgToLbs, type ClientBiometrics } from '@/lib/garminBiometrics';
+import { computeWattsPerKg, kgToLbs, resolveEffectiveFtp, type ClientBiometrics } from '@/lib/garminBiometrics';
 
 interface CityStats {
     name: string;
@@ -596,11 +596,12 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                     )}
 
                     {/* Power & W/kg */}
-                    {!isRunning && (insights?.power || biometrics?.garminFtpWatts) && (() => {
+                    {!isRunning && (insights?.power || biometrics?.garminFtpWatts || (ftpReadings && ftpReadings.length > 0)) && (() => {
                         const power = insights?.power;
                         const weightKg = biometrics?.weightKg ?? null;
                         const latestStravaFtp = ftpReadings && ftpReadings.length > 0 ? ftpReadings[ftpReadings.length - 1].value : null;
-                        const effectiveFtp = biometrics?.garminFtpWatts ?? latestStravaFtp;
+                        const resolvedFtp = resolveEffectiveFtp(biometrics?.ftpSource, biometrics?.garminFtpWatts, latestStravaFtp);
+                        const effectiveFtp = resolvedFtp.watts;
                         const ftpWkg = computeWattsPerKg(effectiveFtp, weightKg);
                         const npWkg = computeWattsPerKg(power?.avgWeightedWatts || power?.avgWatts, weightKg);
                         const peakNpWkg = computeWattsPerKg(power?.peakWeightedWatts, weightKg);
@@ -638,7 +639,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                             </div>
                                             <div className="text-[10px] text-gray-400 tabular-nums">
                                                 {ftpWkg !== null ? `${effectiveFtp} W` : 'Set weight for W/kg'}
-                                                {biometrics?.garminFtpWatts ? ' · Garmin' : ''}
+                                                {resolvedFtp.source === 'garmin' ? ' · Garmin' : resolvedFtp.source === 'strava' ? ' · Strava' : ''}
                                             </div>
                                         </div>
                                     )}
