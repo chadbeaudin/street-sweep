@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">StreetSweep</string>
+    <string name="offline_title">Can\'t reach StreetSweep</string>
+    <string name="offline_body">Check your connection and try again.</string>
+    <string name="retry">Retry</string>
+    <string name="sign_in_failed">Strava sign-in didn\'t complete. Please try again.</string>
+    <string name="sign_in_expired">That sign-in link expired. Please sign in again.</string>
+    <string name="no_app_for_link">No app can open this link.</string>
+    <string name="export_saved">Saved %1$s to Downloads</string>
+    <string name="export_failed">Couldn\'t save %1$s</string>
+    <string name="share_export">Send route to…</string>
+</resources>

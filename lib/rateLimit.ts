@@ -23,6 +23,7 @@ export const RATE_LIMITS = {
     statsYear: 30,
     exportedRoutes: 30,
     rwgps: 30,
+    mobileAuth: 20,
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;
