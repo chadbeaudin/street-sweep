@@ -51,6 +51,19 @@ npm run build
 npm start
 ```
 
+## Android App
+
+`android/` is a thin Kotlin shell that loads the deployed site in a WebView, so UI and routing changes ship with the web app. Native code only covers what a WebView can't: Strava sign-in (Chrome Custom Tab plus a one-time handoff via `/mobile-auth` and `/api/auth/mobile/*`), GPS permission, file import, and FIT/GPX export (saved to Downloads and offered to the share sheet).
+
+Requires JDK 17+ and the Android SDK (`sdk.dir` in `android/local.properties` or `ANDROID_HOME`).
+
+```bash
+cd android
+./gradlew testDebugUnitTest assembleDebug
+```
+
+The debug APK lands in `android/app/build/outputs/apk/debug/`. To test against a local server, build with `-PstreetsweepBaseUrl=http://localhost:3888` and run `adb reverse tcp:3888 tcp:3888`. Release builds are signed when `android/keystore.properties` exists (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`).
+
 ## Elevation Data
 
 StreetSweep uses a multi-provider fallback system to ensure reliable elevation data fetching:
