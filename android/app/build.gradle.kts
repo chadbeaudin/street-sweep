@@ -30,6 +30,11 @@ android {
     }
 
     signingConfigs {
+        // CI passes -PdebugKeystore so every build is signed with the same key
+        // and installs as an update over the last one.
+        (project.findProperty("debugKeystore") as String?)?.let { path ->
+            getByName("debug").storeFile = file(path)
+        }
         if (keystoreProps.isNotEmpty()) {
             create("release") {
                 storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
