@@ -68,8 +68,9 @@ jobs:
         if: env.HAS_SIGNING_KEY == 'true'
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
-          actual=$("$apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
-          echo "Signer: $actual"
+          certs=$("$apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk 2>&1)
+          echo "$certs"
+          actual=$(echo "$certs" | grep -m1 -i 'certificate SHA-256 digest:' | awk '{print $NF}')
           test "$actual" = "$EXPECTED_SIGNER_SHA256"
 
       - name: Upload debug APK
