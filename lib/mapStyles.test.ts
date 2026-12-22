@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { MAP_STYLES, MAP_MAX_ZOOM, DEFAULT_MAP_STYLE_ID, DEFAULT_RIDDEN_COLOR, resolveMapStyle, riddenColorFor, riddenPathOptionsFor, tileLayerProps } from './mapStyles';
+import { MAP_STYLES, MAP_MAX_ZOOM, DEFAULT_MAP_STYLE_ID, DEFAULT_RIDDEN_COLOR, AVOID_ROAD_STYLE, resolveMapStyle, riddenColorFor, riddenPathOptionsFor, tileLayerProps } from './mapStyles';
 
 const byId = (id: string) => MAP_STYLES.find(s => s.id === id)!;
 
@@ -38,6 +38,16 @@ describe('riddenPathOptionsFor', () => {
             pending: { color: '#EA580C', weight: 2, opacity: 0.35, dashArray: '4 6' },
             matched: { color: '#EA580C', weight: 3, opacity: 0.9 },
         });
+    });
+});
+
+describe('AVOID_ROAD_STYLE', () => {
+    it('draws a crimson base with narrower white barricade dashes on top', () => {
+        expect(AVOID_ROAD_STYLE.committed.base.color).toBe('#DC2626');
+        expect(AVOID_ROAD_STYLE.committed.stripe.color).toBe('#FFFFFF');
+        expect(AVOID_ROAD_STYLE.committed.stripe.weight).toBeLessThan(AVOID_ROAD_STYLE.committed.base.weight);
+        expect(AVOID_ROAD_STYLE.draft.base.opacity).toBeLessThan(AVOID_ROAD_STYLE.committed.base.opacity);
+        expect(AVOID_ROAD_STYLE.draft.stripe.weight).toBeLessThan(AVOID_ROAD_STYLE.draft.base.weight);
     });
 });
 
