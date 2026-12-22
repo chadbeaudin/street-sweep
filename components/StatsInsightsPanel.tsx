@@ -4,7 +4,7 @@ import { useState } from 'react';
 import {
     Clock, Route, Mountain, Award, Flame, Compass, TrendingUp, TrendingDown,
     Zap, Calendar, Globe, Map as MapIcon, Landmark, Building2, MapPin,
-    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale,
+    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale, Info,
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
@@ -195,6 +195,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
     const { units } = useUnits();
     const [tab, setTab] = useState<InsightsTab>('overview');
     const [drill, setDrill] = useState<DrillStep[]>([]);
+    const [showEddingtonHelp, setShowEddingtonHelp] = useState(false);
 
     const isRunning = activityMode === 'running';
     const activityNoun = isRunning ? 'run' : 'ride';
@@ -343,16 +344,27 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             </div>
                         </div>
 
-                        <div className="bg-gradient-to-br from-amber-50 to-orange-100/60 rounded-2xl p-4 border border-amber-200/70 flex flex-col justify-between">
+                        <div className="bg-gradient-to-br from-amber-50 to-orange-100/60 rounded-2xl p-4 border border-amber-200/70 flex flex-col justify-between min-w-0">
                             <div>
                                 <div className="flex items-center justify-between">
                                     <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider">Climbed</span>
                                     <Mountain className="w-4 h-4 text-amber-500" />
                                 </div>
-                                <div className="text-2xl sm:text-3xl font-black text-amber-950 mt-1.5 tabular-nums leading-none">
-                                    {Math.round(elev(totalElevFeet)).toLocaleString()}
-                                    <span className="text-sm font-semibold text-amber-600 ml-1">{eUnit}</span>
-                                </div>
+                                {(() => {
+                                    const elevVal = Math.round(elev(totalElevFeet));
+                                    const compact = elevVal >= 1_000_000;
+                                    const display = compact ? `${(elevVal / 1_000_000).toFixed(2)}M` : elevVal.toLocaleString();
+                                    const sizeCls = !compact && elevVal >= 100_000 ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl';
+                                    return (
+                                        <div
+                                            title={`${elevVal.toLocaleString()} ${eUnit}`}
+                                            className={`${sizeCls} font-black text-amber-950 mt-1.5 tabular-nums leading-none whitespace-nowrap`}
+                                        >
+                                            {display}
+                                            <span className="text-sm font-semibold text-amber-600 ml-1">{eUnit}</span>
+                                        </div>
+                                    );
+                                })()}
                                 <div className="text-[11px] text-amber-800/80 mt-1 tabular-nums">
                                     {everests.toFixed(1)}× Mt. Everest
                                 </div>
@@ -362,14 +374,37 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             </div>
                         </div>
 
-                        <div className="bg-gradient-to-br from-emerald-50 to-teal-100/60 rounded-2xl p-4 border border-emerald-200/70 flex flex-col justify-between">
+                        <div className="relative bg-gradient-to-br from-emerald-50 to-teal-100/60 rounded-2xl p-4 border border-emerald-200/70 flex flex-col justify-between min-w-0">
                             {eddington ? (
                                 <>
                                     <div>
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">Eddington</span>
-                                            <Award className="w-4 h-4 text-emerald-600" />
+                                        <div className="flex items-center justify-between gap-1">
+                                            <span className="inline-flex items-center gap-1">
+                                                <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">Eddington</span>
+                                                <button
+                                                    type="button"
+                                                    aria-label="What is the Eddington number?"
+                                                    aria-expanded={showEddingtonHelp}
+                                                    onMouseEnter={() => setShowEddingtonHelp(true)}
+                                                    onMouseLeave={() => setShowEddingtonHelp(false)}
+                                                    onFocus={() => setShowEddingtonHelp(true)}
+                                                    onBlur={() => setShowEddingtonHelp(false)}
+                                                    onClick={() => setShowEddingtonHelp(v => !v)}
+                                                    className="text-emerald-600/80 hover:text-emerald-800 transition-colors"
+                                                >
+                                                    <Info className="w-3 h-3" />
+                                                </button>
+                                            </span>
+                                            <Award className="w-4 h-4 text-emerald-600 shrink-0" />
                                         </div>
+                                        {showEddingtonHelp && (
+                                            <div
+                                                role="tooltip"
+                                                className="absolute right-3 top-10 z-30 w-56 rounded-lg bg-gray-900 text-white text-[11px] leading-relaxed px-3 py-2 shadow-xl"
+                                            >
+                                                Your Eddington number (E) is the largest number where you&apos;ve {isRunning ? 'run' : 'ridden'} at least E {units === 'metric' ? 'km' : 'miles'} in a single day on E different days. Each new level takes more long days to reach.
+                                            </div>
+                                        )}
                                         <div className="text-2xl sm:text-3xl font-black text-emerald-950 mt-1.5 tabular-nums leading-none">
                                             E{eddington.value}
                                             <span className="text-xs font-semibold text-emerald-700 ml-1">{dUnit}</span>
