@@ -11,6 +11,7 @@ import { useUnits } from './UnitsContext';
 import { StatsBarChart } from './StatsBarChart';
 import { StatsTimelinePanel } from './StatsTimelinePanel';
 import { RecentTrendCard } from './RecentTrendCard';
+import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, formatHours } from '@/lib/stats';
 import type { RiderInsights } from '@/lib/statsInsights';
@@ -791,8 +792,9 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                     )}
                                     {power && (power.avgWeightedWatts > 0 || power.avgWatts > 0) && (
                                         <div className="bg-white border border-gray-100 rounded-xl p-3">
-                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">
-                                                {power.avgWeightedWatts > 0 ? 'Avg Norm Power' : 'Avg Power'}
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
+                                                <span>{power.avgWeightedWatts > 0 ? 'Avg Norm Power' : 'Avg Power'}</span>
+                                                {power.avgWeightedWatts > 0 && <MetricInfoTip label="What is Normalized Power?" text={METRIC_HELP.np} />}
                                             </div>
                                             <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
                                                 {Math.round(power.avgWeightedWatts > 0 ? power.avgWeightedWatts : power.avgWatts)}
@@ -805,7 +807,10 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                     )}
                                     {power && power.totalKj > 0 && (
                                         <div className="bg-white border border-gray-100 rounded-xl p-3">
-                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Total Work</div>
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
+                                                <span>Total Work</span>
+                                                <MetricInfoTip label="What is Total Work (kJ)?" text={METRIC_HELP.kj} />
+                                            </div>
                                             <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
                                                 {Math.round(power.totalKj).toLocaleString()}
                                                 <span className="text-xs font-semibold text-gray-400 ml-1">kJ</span>
@@ -831,7 +836,10 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                     )}
                                     {power && power.avgVariabilityIndex !== null && (
                                         <div className="bg-white border border-gray-100 rounded-xl p-3">
-                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Variability (VI)</div>
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
+                                                <span>Variability (VI)</span>
+                                                <MetricInfoTip label="What is Variability Index?" text={METRIC_HELP.vi} align="left" />
+                                            </div>
                                             <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
                                                 {power.avgVariabilityIndex.toFixed(2)}
                                             </div>
@@ -898,7 +906,10 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                     )}
                                     {!isRunning && hr && hr.avgAerobicEfficiency !== null && (
                                         <div className="bg-white border border-gray-100 rounded-xl p-3">
-                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Aerobic Efficiency</div>
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
+                                                <span>Aerobic Efficiency</span>
+                                                <MetricInfoTip label="What is Aerobic Efficiency?" text={METRIC_HELP.ef} />
+                                            </div>
                                             <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
                                                 {hr.avgAerobicEfficiency.toFixed(2)}<span className="text-xs font-semibold text-gray-400 ml-1">W/bpm</span>
                                             </div>
