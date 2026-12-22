@@ -9,6 +9,7 @@ import {
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
 import { StatsBarChart } from './StatsBarChart';
+import { StatsTimelinePanel } from './StatsTimelinePanel';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, formatHours } from '@/lib/stats';
 import type { RiderInsights } from '@/lib/statsInsights';
@@ -70,7 +71,7 @@ interface StatsInsightsPanelProps {
     onSelectYear: (year: number) => void;
 }
 
-type InsightsTab = 'overview' | 'effort' | 'exploration';
+type InsightsTab = 'overview' | 'effort' | 'timeline' | 'exploration';
 type GeoKey = 'countries' | 'states' | 'counties' | 'cities';
 interface DrillStep { level: GeoKey; label: string; country?: string; state?: string; county?: string }
 
@@ -226,6 +227,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
     const tabs: { id: InsightsTab; label: string; Icon: typeof Clock }[] = [
         { id: 'overview', label: 'Overview', Icon: Flame },
         { id: 'effort', label: isRunning ? 'Time & Effort' : 'Saddle & Effort', Icon: Clock },
+        { id: 'timeline', label: 'Timeline', Icon: Calendar },
         { id: 'exploration', label: 'Exploration', Icon: Compass },
     ];
 
@@ -912,6 +914,14 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                         );
                     })()}
                 </div>
+            )}
+
+            {/* ================= TIMELINE TAB ================= */}
+            {tab === 'timeline' && (
+                <StatsTimelinePanel
+                    activityMode={activityMode}
+                    availableYears={years}
+                />
             )}
 
             {/* ================= EXPLORATION TAB ================= */}
