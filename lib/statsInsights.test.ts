@@ -43,6 +43,8 @@ describe('computeRiderInsights', () => {
 
         // Eddington miles: daily totals are [100, 70, 50, 30, 4] -> 4 days >= 4 -> E=4, need 1 more day >= 5 (already have 4 days >= 5)
         expect(insights.eddington.miles).toEqual({ value: 4, nextTarget: 5, daysNeeded: 1 });
+        // Eddington minutes: daily totals are [360, 270, 180, 120, 90] -> 5 days >= 5 -> E=5, need 1 more day >= 6 (already have 5 days >= 6)
+        expect(insights.eddington.minutes).toEqual({ value: 5, nextTarget: 6, daysNeeded: 1 });
 
         // YTD 2026 (through Jun 15): 4 rides, 124 mi, 9h; prevYTD 2025 (through Jun 15): 1 ride, 30 mi, 2h
         expect(insights.ytd.year).toBe(2026);

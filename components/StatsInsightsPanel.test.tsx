@@ -22,6 +22,7 @@ const sampleInsights: RiderInsights = {
     eddington: {
         miles: { value: 52, nextTarget: 53, daysNeeded: 4 },
         km: { value: 84, nextTarget: 85, daysNeeded: 2 },
+        minutes: { value: 112, nextTarget: 113, daysNeeded: 3 },
     },
     durationBuckets: [
         { key: 'short', label: '< 1h', rides: 40, hours: 28 },
@@ -196,9 +197,12 @@ describe('StatsDialog Rider Insights view', () => {
         // Million+ climbing formats compactly (1.21M) without overflowing, keeping exact value in title
         expect(screen.getByTitle('1,209,886 ft')).toHaveTextContent('1.21Mft');
         expect(screen.getByText(/E52/)).toBeInTheDocument();
-        // Eddington explanation tooltip opens on click/hover
+        // Eddington explanation tooltip opens on click/hover and toggles between mi and min
         fireEvent.click(screen.getByRole('button', { name: 'What is the Eddington number?' }));
         expect(screen.getByRole('tooltip')).toHaveTextContent(/largest number where you've ridden at least E miles/i);
+        fireEvent.click(screen.getByRole('button', { name: 'min' }));
+        expect(screen.getByText(/E112/)).toBeInTheDocument();
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/at least E moving minutes/i);
         fireEvent.click(screen.getByRole('button', { name: 'What is the Eddington number?' }));
         expect(screen.getByText('2026 Pace vs 2025 YTD')).toBeInTheDocument();
         // Distilled 14-day Trend summary on Overview clicks through to full trend on Saddle & Effort
