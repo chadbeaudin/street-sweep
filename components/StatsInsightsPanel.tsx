@@ -4,12 +4,13 @@ import { useState } from 'react';
 import {
     Clock, Route, Mountain, Award, Flame, Compass, TrendingUp, TrendingDown,
     Zap, Calendar, Globe, Map as MapIcon, Landmark, Building2, MapPin,
-    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale,
+    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale, Info,
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
 import { StatsBarChart } from './StatsBarChart';
 import { StatsTimelinePanel } from './StatsTimelinePanel';
+import { RecentTrendCard } from './RecentTrendCard';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, formatHours } from '@/lib/stats';
 import type { RiderInsights } from '@/lib/statsInsights';
@@ -194,6 +195,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
     const { units } = useUnits();
     const [tab, setTab] = useState<InsightsTab>('overview');
     const [drill, setDrill] = useState<DrillStep[]>([]);
+    const [showEddingtonHelp, setShowEddingtonHelp] = useState(false);
 
     const isRunning = activityMode === 'running';
     const activityNoun = isRunning ? 'run' : 'ride';
@@ -342,16 +344,27 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             </div>
                         </div>
 
-                        <div className="bg-gradient-to-br from-amber-50 to-orange-100/60 rounded-2xl p-4 border border-amber-200/70 flex flex-col justify-between">
+                        <div className="bg-gradient-to-br from-amber-50 to-orange-100/60 rounded-2xl p-4 border border-amber-200/70 flex flex-col justify-between min-w-0">
                             <div>
                                 <div className="flex items-center justify-between">
                                     <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider">Climbed</span>
                                     <Mountain className="w-4 h-4 text-amber-500" />
                                 </div>
-                                <div className="text-2xl sm:text-3xl font-black text-amber-950 mt-1.5 tabular-nums leading-none">
-                                    {Math.round(elev(totalElevFeet)).toLocaleString()}
-                                    <span className="text-sm font-semibold text-amber-600 ml-1">{eUnit}</span>
-                                </div>
+                                {(() => {
+                                    const elevVal = Math.round(elev(totalElevFeet));
+                                    const compact = elevVal >= 1_000_000;
+                                    const display = compact ? `${(elevVal / 1_000_000).toFixed(2)}M` : elevVal.toLocaleString();
+                                    const sizeCls = !compact && elevVal >= 100_000 ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl';
+                                    return (
+                                        <div
+                                            title={`${elevVal.toLocaleString()} ${eUnit}`}
+                                            className={`${sizeCls} font-black text-amber-950 mt-1.5 tabular-nums leading-none whitespace-nowrap`}
+                                        >
+                                            {display}
+                                            <span className="text-sm font-semibold text-amber-600 ml-1">{eUnit}</span>
+                                        </div>
+                                    );
+                                })()}
                                 <div className="text-[11px] text-amber-800/80 mt-1 tabular-nums">
                                     {everests.toFixed(1)}× Mt. Everest
                                 </div>
@@ -361,14 +374,37 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             </div>
                         </div>
 
-                        <div className="bg-gradient-to-br from-emerald-50 to-teal-100/60 rounded-2xl p-4 border border-emerald-200/70 flex flex-col justify-between">
+                        <div className="relative bg-gradient-to-br from-emerald-50 to-teal-100/60 rounded-2xl p-4 border border-emerald-200/70 flex flex-col justify-between min-w-0">
                             {eddington ? (
                                 <>
                                     <div>
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">Eddington</span>
-                                            <Award className="w-4 h-4 text-emerald-600" />
+                                        <div className="flex items-center justify-between gap-1">
+                                            <span className="inline-flex items-center gap-1">
+                                                <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">Eddington</span>
+                                                <button
+                                                    type="button"
+                                                    aria-label="What is the Eddington number?"
+                                                    aria-expanded={showEddingtonHelp}
+                                                    onMouseEnter={() => setShowEddingtonHelp(true)}
+                                                    onMouseLeave={() => setShowEddingtonHelp(false)}
+                                                    onFocus={() => setShowEddingtonHelp(true)}
+                                                    onBlur={() => setShowEddingtonHelp(false)}
+                                                    onClick={() => setShowEddingtonHelp(v => !v)}
+                                                    className="text-emerald-600/80 hover:text-emerald-800 transition-colors"
+                                                >
+                                                    <Info className="w-3 h-3" />
+                                                </button>
+                                            </span>
+                                            <Award className="w-4 h-4 text-emerald-600 shrink-0" />
                                         </div>
+                                        {showEddingtonHelp && (
+                                            <div
+                                                role="tooltip"
+                                                className="absolute right-3 top-10 z-30 w-56 rounded-lg bg-gray-900 text-white text-[11px] leading-relaxed px-3 py-2 shadow-xl"
+                                            >
+                                                Your Eddington number (E) is the largest number where you&apos;ve {isRunning ? 'run' : 'ridden'} at least E {units === 'metric' ? 'km' : 'miles'} in a single day on E different days. Each new level takes more long days to reach.
+                                            </div>
+                                        )}
                                         <div className="text-2xl sm:text-3xl font-black text-emerald-950 mt-1.5 tabular-nums leading-none">
                                             E{eddington.value}
                                             <span className="text-xs font-semibold text-emerald-700 ml-1">{dUnit}</span>
@@ -440,6 +476,44 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             </div>
                         </div>
                     )}
+
+                    {/* Distilled 14-day Trend summary — clicks through to the full trend in Saddle & Effort */}
+                    {insights?.recentTrends && (() => {
+                        const d14 = insights.recentTrends.windows.d14;
+                        const statusLabel = d14.status === 'steady' ? 'Steady'
+                            : d14.status === 'ramping' ? 'Ramping Up'
+                            : d14.status === 'tapering' ? 'Tapering'
+                            : d14.status === 'returning' ? 'Returning'
+                            : 'Quiet';
+                        const badgeCls = d14.status === 'steady' ? 'bg-indigo-100 text-indigo-700'
+                            : d14.status === 'ramping' ? 'bg-emerald-100 text-emerald-700'
+                            : d14.status === 'tapering' ? 'bg-amber-100 text-amber-800'
+                            : 'bg-gray-200 text-gray-600';
+                        return (
+                            <button
+                                type="button"
+                                onClick={() => setTab('effort')}
+                                className="w-full text-left bg-gray-50 hover:bg-indigo-50/50 border border-gray-200/70 hover:border-indigo-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap transition-colors group"
+                            >
+                                <div className="flex items-center gap-2.5 flex-wrap text-xs">
+                                    <Activity className="w-4 h-4 text-indigo-600 shrink-0" />
+                                    <span className="font-bold text-gray-800 uppercase tracking-wider text-[11px]">Last 14 Days</span>
+                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeCls}`}>{statusLabel}</span>
+                                    <span className="text-gray-600 tabular-nums">
+                                        <strong className="text-gray-900">{d14.hours > 0 ? formatDuration(d14.hours) : '0m'}</strong>
+                                        {' · '}
+                                        {dist(d14.miles).toLocaleString(undefined, { maximumFractionDigits: d14.miles < 100 ? 1 : 0 })} {dUnit}
+                                        {' · '}
+                                        {d14.activeDays}/14 days
+                                    </span>
+                                </div>
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 group-hover:text-indigo-800 shrink-0">
+                                    View 12-week trend
+                                    <ChevronRight className="w-3.5 h-3.5" />
+                                </span>
+                            </button>
+                        );
+                    })()}
 
                     {/* Yearly Volume & Saddle Time Chart */}
                     {years.length >= 2 && stats.ridesPerYear && (() => {
@@ -546,6 +620,10 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
             {/* ================= TIME & EFFORT TAB ================= */}
             {tab === 'effort' && (
                 <div className="space-y-5">
+                    {insights?.recentTrends && (
+                        <RecentTrendCard trends={insights.recentTrends} activityMode={activityMode} />
+                    )}
+
                     {/* Saddle Time & Consistency Spotlight */}
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                         {[
