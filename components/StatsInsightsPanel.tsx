@@ -10,6 +10,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { useUnits } from './UnitsContext';
 import { StatsBarChart } from './StatsBarChart';
 import { StatsTimelinePanel } from './StatsTimelinePanel';
+import { RecentTrendCard } from './RecentTrendCard';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, formatHours } from '@/lib/stats';
 import type { RiderInsights } from '@/lib/statsInsights';
@@ -441,6 +442,11 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                         </div>
                     )}
 
+                    {/* Recent Trend & Momentum (temporarily shown in both Overview and Saddle & Effort for comparison) */}
+                    {insights?.recentTrends && (
+                        <RecentTrendCard trends={insights.recentTrends} activityMode={activityMode} />
+                    )}
+
                     {/* Yearly Volume & Saddle Time Chart */}
                     {years.length >= 2 && stats.ridesPerYear && (() => {
                         const typeByYear = new Map((!isRunning ? stats.rideTypeBreakdown?.perYear ?? [] : []).map(t => [t.year, t]));
@@ -546,6 +552,11 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
             {/* ================= TIME & EFFORT TAB ================= */}
             {tab === 'effort' && (
                 <div className="space-y-5">
+                    {/* Recent Trend & Momentum (temporarily shown in both Overview and Saddle & Effort for comparison) */}
+                    {insights?.recentTrends && (
+                        <RecentTrendCard trends={insights.recentTrends} activityMode={activityMode} />
+                    )}
+
                     {/* Saddle Time & Consistency Spotlight */}
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                         {[

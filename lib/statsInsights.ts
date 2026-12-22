@@ -88,6 +88,48 @@ export interface HeartRateInsights {
     intensityBuckets: HrIntensityBucket[];
 }
 
+export type MomentumStatus = 'steady' | 'ramping' | 'tapering' | 'returning' | 'quiet';
+
+export interface RollingWindowStat {
+    days: 7 | 14 | 28;
+    hours: number;
+    prevHours: number;
+    miles: number;
+    prevMiles: number;
+    elevationFeet: number;
+    prevElevationFeet: number;
+    rides: number;
+    prevRides: number;
+    activeDays: number;
+    prevActiveDays: number;
+    avgWeightedWatts: number | null;
+    prevAvgWeightedWatts: number | null;
+    avgEfficiency: number | null;
+    prevAvgEfficiency: number | null;
+    status: MomentumStatus;
+}
+
+export interface WeeklyTrendPoint {
+    weekStart: string; // YYYY-MM-DD (Monday UTC)
+    hours: number;
+    miles: number;
+    elevationFeet: number;
+    rides: number;
+    rolling4wkHours: number;
+    rolling4wkMiles: number;
+    avgWeightedWatts: number | null;
+    avgEfficiency: number | null;
+}
+
+export interface RecentTrends {
+    windows: {
+        d7: RollingWindowStat;
+        d14: RollingWindowStat;
+        d28: RollingWindowStat;
+    };
+    weekly12: WeeklyTrendPoint[];
+}
+
 export interface RiderInsights {
     avgRideHours: number;
     longestRideHours: number;
@@ -109,6 +151,7 @@ export interface RiderInsights {
     seasonality: SeasonalityStat[];
     power?: PowerInsights;
     heartRate?: HeartRateInsights;
+    recentTrends?: RecentTrends;
 }
 
 export interface InsightActivityInput {
@@ -153,6 +196,169 @@ function weekStartMs(date: Date): number {
 
 function monthDayKey(month: number, day: number): number {
     return month * 100 + day;
+}
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+interface TrendSample {
+    dayMs: number;
+    dayKey: string;
+    weekStart: number;
+    hours: number;
+    miles: number;
+    elevFt: number;
+    npWatts: number;
+    ef: number;
+}
+
+export function classifyMomentum(hours: number, prevHours: number): MomentumStatus {
+    if (hours <= 0 && prevHours <= 0) return 'quiet';
+    if (prevHours <= 0 && hours > 0) return 'returning';
+    const ratio = (hours - prevHours) / prevHours;
+    if (ratio >= 0.15) return 'ramping';
+    if (ratio <= -0.15) return 'tapering';
+    return 'steady';
+}
+
+function summarizeWindow(samples: TrendSample[], startMs: number, endMs: number) {
+    let hours = 0;
+    let miles = 0;
+    let elevationFeet = 0;
+    let rides = 0;
+    let npSum = 0;
+    let npWeight = 0;
+    let efSum = 0;
+    let efWeight = 0;
+    const days = new Set<string>();
+
+    for (const s of samples) {
+        if (s.dayMs < startMs || s.dayMs > endMs) continue;
+        hours += s.hours;
+        miles += s.miles;
+        elevationFeet += s.elevFt;
+        rides += 1;
+        days.add(s.dayKey);
+        const w = s.hours > 0 ? s.hours : 1;
+        if (s.npWatts > 0) { npSum += s.npWatts * w; npWeight += w; }
+        if (s.ef > 0) { efSum += s.ef * w; efWeight += w; }
+    }
+
+    return {
+        hours,
+        miles,
+        elevationFeet,
+        rides,
+        activeDays: days.size,
+        avgWeightedWatts: npWeight > 0 ? npSum / npWeight : null,
+        avgEfficiency: efWeight > 0 ? efSum / efWeight : null,
+    };
+}
+
+function buildRollingWindow(samples: TrendSample[], todayMs: number, days: 7 | 14 | 28): RollingWindowStat {
+    const currStart = todayMs - (days - 1) * MS_PER_DAY;
+    const prevEnd = currStart - MS_PER_DAY;
+    const prevStart = prevEnd - (days - 1) * MS_PER_DAY;
+    const curr = summarizeWindow(samples, currStart, todayMs);
+    const prev = summarizeWindow(samples, prevStart, prevEnd);
+    return {
+        days,
+        hours: curr.hours,
+        prevHours: prev.hours,
+        miles: curr.miles,
+        prevMiles: prev.miles,
+        elevationFeet: curr.elevationFeet,
+        prevElevationFeet: prev.elevationFeet,
+        rides: curr.rides,
+        prevRides: prev.rides,
+        activeDays: curr.activeDays,
+        prevActiveDays: prev.activeDays,
+        avgWeightedWatts: curr.avgWeightedWatts,
+        prevAvgWeightedWatts: prev.avgWeightedWatts,
+        avgEfficiency: curr.avgEfficiency,
+        prevAvgEfficiency: prev.avgEfficiency,
+        status: classifyMomentum(curr.hours, prev.hours),
+    };
+}
+
+function computeRecentTrends(samples: TrendSample[], now: Date): RecentTrends {
+    const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    const thisWeek = weekStartMs(now);
+
+    // Compute 15 weeks so the oldest of the 12 displayed weeks has a full 4-week rolling average.
+    const rawWeeks: {
+        weekStartMs: number;
+        weekStart: string;
+        hours: number;
+        miles: number;
+        elevationFeet: number;
+        rides: number;
+        npSum: number;
+        npWeight: number;
+        efSum: number;
+        efWeight: number;
+    }[] = [];
+    const byWeek = new Map<number, typeof rawWeeks[number]>();
+
+    for (let i = 14; i >= 0; i--) {
+        const ws = thisWeek - i * MS_PER_WEEK;
+        const entry = {
+            weekStartMs: ws,
+            weekStart: new Date(ws).toISOString().slice(0, 10),
+            hours: 0,
+            miles: 0,
+            elevationFeet: 0,
+            rides: 0,
+            npSum: 0,
+            npWeight: 0,
+            efSum: 0,
+            efWeight: 0,
+        };
+        rawWeeks.push(entry);
+        byWeek.set(ws, entry);
+    }
+
+    for (const s of samples) {
+        const wk = byWeek.get(s.weekStart);
+        if (!wk) continue;
+        wk.hours += s.hours;
+        wk.miles += s.miles;
+        wk.elevationFeet += s.elevFt;
+        wk.rides += 1;
+        const w = s.hours > 0 ? s.hours : 1;
+        if (s.npWatts > 0) { wk.npSum += s.npWatts * w; wk.npWeight += w; }
+        if (s.ef > 0) { wk.efSum += s.ef * w; wk.efWeight += w; }
+    }
+
+    const weekly12: WeeklyTrendPoint[] = [];
+    for (let i = 3; i < rawWeeks.length; i++) {
+        const w = rawWeeks[i];
+        let sumH = 0;
+        let sumM = 0;
+        for (let k = i - 3; k <= i; k++) {
+            sumH += rawWeeks[k].hours;
+            sumM += rawWeeks[k].miles;
+        }
+        weekly12.push({
+            weekStart: w.weekStart,
+            hours: w.hours,
+            miles: w.miles,
+            elevationFeet: w.elevationFeet,
+            rides: w.rides,
+            rolling4wkHours: sumH / 4,
+            rolling4wkMiles: sumM / 4,
+            avgWeightedWatts: w.npWeight > 0 ? w.npSum / w.npWeight : null,
+            avgEfficiency: w.efWeight > 0 ? w.efSum / w.efWeight : null,
+        });
+    }
+
+    return {
+        windows: {
+            d7: buildRollingWindow(samples, todayMs, 7),
+            d14: buildRollingWindow(samples, todayMs, 14),
+            d28: buildRollingWindow(samples, todayMs, 28),
+        },
+        weekly12,
+    };
 }
 
 export function computeRiderInsights(
@@ -206,6 +412,7 @@ export function computeRiderInsights(
     let efWeighted = 0;
     const hrSamples: { avgHr: number; hours: number }[] = [];
     const monthlyEf = new Map<string, { wSum: number; hrSum: number; weight: number; rides: number }>();
+    const trendSamples: TrendSample[] = [];
 
     const ytd: YtdComparison = {
         year: currentYear,
@@ -318,7 +525,23 @@ export function computeRiderInsights(
         const monthIdx = parsed.getUTCMonth();
         const dayOfMonth = parsed.getUTCDate();
         activeYears.add(year);
-        activeWeekStarts.add(weekStartMs(parsed));
+        const ws = weekStartMs(parsed);
+        activeWeekStarts.add(ws);
+
+        const trendNp = act.deviceWatts
+            ? ((act.weightedWatts && act.weightedWatts > 0) ? act.weightedWatts : (act.avgWatts && act.avgWatts > 0 ? act.avgWatts : 0))
+            : 0;
+        const trendEf = trendNp > 0 && avgHr > 0 ? trendNp / avgHr : 0;
+        trendSamples.push({
+            dayMs: Date.UTC(year, monthIdx, dayOfMonth),
+            dayKey,
+            weekStart: ws,
+            hours,
+            miles,
+            elevFt,
+            npWatts: trendNp,
+            ef: trendEf,
+        });
 
         const dowIdx = (parsed.getUTCDay() + 6) % 7;
         dayOfWeek[dowIdx].rides += 1;
@@ -440,6 +663,8 @@ export function computeRiderInsights(
         intensityBuckets,
     } : undefined;
 
+    const recentTrends = computeRecentTrends(trendSamples, now);
+
     return {
         avgRideHours: timedRides > 0 ? totalHours / timedRides : 0,
         longestRideHours,
@@ -461,5 +686,6 @@ export function computeRiderInsights(
         seasonality,
         ...(power ? { power } : {}),
         ...(heartRate ? { heartRate } : {}),
+        recentTrends,
     };
 }

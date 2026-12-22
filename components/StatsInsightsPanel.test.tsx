@@ -10,7 +10,7 @@ import type { RiderInsights } from '@/lib/statsInsights';
 
 jest.mock('recharts', () => {
     const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
-    return { LineChart: Pass, Line: Pass, XAxis: Pass, YAxis: Pass, CartesianGrid: Pass, Tooltip: Pass, ResponsiveContainer: Pass };
+    return { ComposedChart: Pass, Bar: Pass, LineChart: Pass, Line: Pass, XAxis: Pass, YAxis: Pass, CartesianGrid: Pass, Tooltip: Pass, ResponsiveContainer: Pass };
 });
 
 const sampleInsights: RiderInsights = {
@@ -86,6 +86,24 @@ const sampleInsights: RiderInsights = {
             { key: 'tempo', label: 'Tempo (75–85%)', rides: 85, hours: 150 },
             { key: 'hard', label: 'Hard (85%+)', rides: 35, hours: 45 },
         ],
+    },
+    recentTrends: {
+        windows: {
+            d7: { days: 7, hours: 5, prevHours: 5, miles: 75, prevMiles: 72, elevationFeet: 3500, prevElevationFeet: 3400, rides: 3, prevRides: 3, activeDays: 3, prevActiveDays: 3, avgWeightedWatts: 212, prevAvgWeightedWatts: 210, avgEfficiency: 1.48, prevAvgEfficiency: 1.46, status: 'steady' },
+            d14: { days: 14, hours: 10, prevHours: 9.8, miles: 147, prevMiles: 142, elevationFeet: 6900, prevElevationFeet: 6600, rides: 6, prevRides: 6, activeDays: 6, prevActiveDays: 6, avgWeightedWatts: 211, prevAvgWeightedWatts: 206, avgEfficiency: 1.47, prevAvgEfficiency: 1.44, status: 'steady' },
+            d28: { days: 28, hours: 19.8, prevHours: 16, miles: 289, prevMiles: 240, elevationFeet: 13500, prevElevationFeet: 11000, rides: 12, prevRides: 10, activeDays: 12, prevActiveDays: 10, avgWeightedWatts: 209, prevAvgWeightedWatts: 202, avgEfficiency: 1.46, prevAvgEfficiency: 1.41, status: 'ramping' },
+        },
+        weekly12: Array.from({ length: 12 }, (_, i) => ({
+            weekStart: `2026-04-${String((i % 28) + 1).padStart(2, '0')}`,
+            hours: 4.5 + (i % 3) * 0.5,
+            miles: 70 + (i % 3) * 8,
+            elevationFeet: 3200,
+            rides: 3,
+            rolling4wkHours: 5.0,
+            rolling4wkMiles: 75,
+            avgWeightedWatts: 205 + i,
+            avgEfficiency: 1.42 + i * 0.005,
+        })),
     },
 };
 
@@ -177,10 +195,16 @@ describe('StatsDialog Rider Insights view', () => {
         expect(screen.getByText(/17\.9 full days/)).toBeInTheDocument();
         expect(screen.getByText(/E52/)).toBeInTheDocument();
         expect(screen.getByText('2026 Pace vs 2025 YTD')).toBeInTheDocument();
+        expect(screen.getByText('Recent Trend & Momentum')).toBeInTheDocument();
+        expect(screen.getByText('Steady')).toBeInTheDocument();
+        // Switch trend window to 28d -> shows Ramping Up
+        fireEvent.click(screen.getByRole('button', { name: '28d' }));
+        expect(screen.getByText('Ramping Up')).toBeInTheDocument();
         expect(screen.getByText('Duration Breakdown')).toBeInTheDocument();
 
-        // Switch to Saddle & Effort tab
+        // Switch to Saddle & Effort tab -> Recent Trend & Momentum also shown here for comparison
         fireEvent.click(screen.getByRole('tab', { name: 'Saddle & Effort' }));
+        expect(screen.getByText('Recent Trend & Momentum')).toBeInTheDocument();
         expect(screen.getByText('Day of Week Rhythm')).toBeInTheDocument();
         expect(screen.getByText('Seasonal Curve')).toBeInTheDocument();
         expect(screen.getByText('9 wks')).toBeInTheDocument();

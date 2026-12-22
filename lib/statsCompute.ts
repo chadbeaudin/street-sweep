@@ -38,7 +38,8 @@ const MAX_CITIES = 5;
 // v14: a ride counts toward every place it passes through, not just its midpoint (#233).
 // v15: rider insights (Eddington, YTD pace, streaks, duration buckets, day-of-week & seasonality).
 // v16: power (kJ, NP, peak watts, VI, monthly EF) and heart rate (avg/max HR, intensity mix) insights.
-export const STATS_VERSION = 16;
+// v17: recent rolling trends (7d/14d/28d momentum + 12-week rolling average + NP/EF trends).
+export const STATS_VERSION = 17;
 
 interface CityStats {
     name: string;

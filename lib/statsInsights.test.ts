@@ -1,4 +1,4 @@
-import { computeEddington, computeRiderInsights } from './statsInsights';
+import { computeEddington, computeRiderInsights, classifyMomentum } from './statsInsights';
 
 const MI = 1609.344;
 
@@ -101,5 +101,37 @@ describe('computeRiderInsights', () => {
         // refMaxHr = 190: 130/190=68.4% (easy), 140/190=73.7% (easy), 155/190=81.6% (tempo), 170/190=89.5% (hard)
         expect(insights.heartRate!.intensityBuckets.map(b => b.rides)).toEqual([2, 1, 1]);
         expect(insights.heartRate!.avgAerobicEfficiency).toBeCloseTo(((200 / 140) * 1 + (230 / 155) * 2) / 3, 4);
+    });
+
+    it('computes 7d/14d/28d rolling momentum and 12-week rolling averages with NP and EF', () => {
+        expect(classifyMomentum(6, 6)).toBe('steady');
+        expect(classifyMomentum(6.5, 6)).toBe('steady'); // +8.3%
+        expect(classifyMomentum(8, 6)).toBe('ramping');  // +33%
+        expect(classifyMomentum(4, 6)).toBe('tapering'); // -33%
+        expect(classifyMomentum(3, 0)).toBe('returning');
+        expect(classifyMomentum(0, 0)).toBe('quiet');
+
+        const now = new Date('2026-06-15T12:00:00Z');
+        const activities = [
+            // Current 14d (Jun 2..Jun 15): 4h total, NP 210, HR 140 -> EF 1.50
+            { distanceM: 30 * MI, elevationM: 500, startDate: '2026-06-14T09:00:00Z', movingTimeS: 7200, deviceWatts: true, weightedWatts: 210, avgHr: 140 },
+            { distanceM: 30 * MI, elevationM: 500, startDate: '2026-06-05T09:00:00Z', movingTimeS: 7200, deviceWatts: true, weightedWatts: 210, avgHr: 140 },
+            // Prior 14d (May 19..Jun 1): 4h total, NP 200, HR 140 -> EF 1.4286
+            { distanceM: 30 * MI, elevationM: 500, startDate: '2026-05-30T09:00:00Z', movingTimeS: 7200, deviceWatts: true, weightedWatts: 200, avgHr: 140 },
+            { distanceM: 30 * MI, elevationM: 500, startDate: '2026-05-22T09:00:00Z', movingTimeS: 7200, deviceWatts: true, weightedWatts: 200, avgHr: 140 },
+        ];
+
+        const insights = computeRiderInsights(activities, now);
+        expect(insights.recentTrends).toBeDefined();
+        const d14 = insights.recentTrends!.windows.d14;
+        expect(d14.hours).toBeCloseTo(4, 5);
+        expect(d14.prevHours).toBeCloseTo(4, 5);
+        expect(d14.status).toBe('steady');
+        expect(d14.activeDays).toBe(2);
+        expect(d14.prevActiveDays).toBe(2);
+        expect(d14.avgWeightedWatts).toBeCloseTo(210, 5);
+        expect(d14.prevAvgWeightedWatts).toBeCloseTo(200, 5);
+        expect(d14.avgEfficiency).toBeCloseTo(1.5, 4);
+        expect(insights.recentTrends!.weekly12).toHaveLength(12);
     });
 });
