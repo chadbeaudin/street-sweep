@@ -216,6 +216,17 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
     const irlHours = stats.split?.irl.hours ?? totalHours;
     const virtualHours = stats.split?.virtual.hours ?? 0;
     const irlHourPct = totalHours > 0 ? Math.min(100, (irlHours / totalHours) * 100) : 100;
+    const irlMiles = stats.split?.irl.distanceMiles ?? totalMiles;
+    const virtualMiles = stats.split?.virtual.distanceMiles ?? 0;
+    const irlMilePct = totalMiles > 0 ? Math.min(100, (irlMiles / totalMiles) * 100) : 100;
+    const irlElevFeet = stats.split?.irl.elevationFeet ?? totalElevFeet;
+    const virtualElevFeet = stats.split?.virtual.elevationFeet ?? 0;
+    const irlElevPct = totalElevFeet > 0 ? Math.min(100, (irlElevFeet / totalElevFeet) * 100) : 100;
+    const formatCompact = (n: number) => n >= 1_000_000
+        ? `${(n / 1_000_000).toFixed(2)}M`
+        : n >= 10_000
+            ? `${Math.round(n / 1_000)}k`
+            : Math.round(n).toLocaleString();
     const saddleDays = totalHours / 24;
 
     const hasMinutesEddington = !!insights?.eddington.minutes;
@@ -333,7 +344,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             )}
                         </div>
 
-                        <div className="bg-gradient-to-br from-sky-50 to-blue-100/60 rounded-2xl p-4 border border-sky-200/70 flex flex-col justify-between">
+                        <div className="bg-gradient-to-br from-sky-50 to-blue-100/60 rounded-2xl p-4 border border-sky-200/70 flex flex-col justify-between min-w-0">
                             <div>
                                 <div className="flex items-center justify-between">
                                     <span className="text-[10px] font-bold text-sky-700 uppercase tracking-wider">Distance</span>
@@ -344,12 +355,25 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                     <span className="text-sm font-semibold text-sky-600 ml-1">{dUnit}</span>
                                 </div>
                                 <div className="text-[11px] text-sky-700/80 mt-1 tabular-nums">
-                                    {(stats.totalActivities ?? 0).toLocaleString()} {activityNounPlural}
+                                    {(stats.totalActivities ?? 0).toLocaleString()} {activityNounPlural} · {Math.round(stats.explorationPct ?? 0)}% new
                                 </div>
                             </div>
-                            <div className="mt-3 pt-2 border-t border-sky-200/60 text-[10px] text-sky-800 font-medium tabular-nums">
-                                {dist(stats.totalUniqueMiles ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} unique {dUnit} · {Math.round(stats.explorationPct ?? 0)}% new
-                            </div>
+                            {stats.split && totalMiles > 0 ? (
+                                <div className="mt-3">
+                                    <div className="flex h-1.5 rounded-full overflow-hidden bg-sky-200/60">
+                                        <div className="bg-sky-600" style={{ width: `${irlMilePct}%` }} />
+                                        <div className="bg-orange-400" style={{ width: `${100 - irlMilePct}%` }} />
+                                    </div>
+                                    <div className="flex justify-between gap-1 text-[10px] text-sky-800/80 mt-1 tabular-nums">
+                                        <span>IRL {Math.round(dist(irlMiles)).toLocaleString()} {dUnit}</span>
+                                        {virtualMiles > 0 && <span>Virt {Math.round(dist(virtualMiles)).toLocaleString()} {dUnit}</span>}
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="mt-3 pt-2 border-t border-sky-200/60 text-[10px] text-sky-800 font-medium tabular-nums">
+                                    {dist(stats.totalUniqueMiles ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} unique {dUnit} · {Math.round(stats.explorationPct ?? 0)}% new
+                                </div>
+                            )}
                         </div>
 
                         <div className="bg-gradient-to-br from-amber-50 to-orange-100/60 rounded-2xl p-4 border border-amber-200/70 flex flex-col justify-between min-w-0">
@@ -374,12 +398,25 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                     );
                                 })()}
                                 <div className="text-[11px] text-amber-800/80 mt-1 tabular-nums">
-                                    {everests.toFixed(1)}× Mt. Everest
+                                    {everests.toFixed(1)}× Everest · {Math.round(climbRateDisplay)} {eUnit}/{dUnit}
                                 </div>
                             </div>
-                            <div className="mt-3 pt-2 border-t border-amber-200/60 text-[10px] text-amber-900 font-medium tabular-nums">
-                                {Math.round(climbRateDisplay)} {eUnit}/{dUnit} avg grade
-                            </div>
+                            {stats.split && totalElevFeet > 0 ? (
+                                <div className="mt-3">
+                                    <div className="flex h-1.5 rounded-full overflow-hidden bg-amber-200/60">
+                                        <div className="bg-amber-600" style={{ width: `${irlElevPct}%` }} />
+                                        <div className="bg-orange-400" style={{ width: `${100 - irlElevPct}%` }} />
+                                    </div>
+                                    <div className="flex justify-between gap-1 text-[10px] text-amber-900/80 mt-1 tabular-nums">
+                                        <span title={`${Math.round(elev(irlElevFeet)).toLocaleString()} ${eUnit}`}>IRL {formatCompact(elev(irlElevFeet))} {eUnit}</span>
+                                        {virtualElevFeet > 0 && <span title={`${Math.round(elev(virtualElevFeet)).toLocaleString()} ${eUnit}`}>Virt {formatCompact(elev(virtualElevFeet))} {eUnit}</span>}
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="mt-3 pt-2 border-t border-amber-200/60 text-[10px] text-amber-900 font-medium tabular-nums">
+                                    {Math.round(climbRateDisplay)} {eUnit}/{dUnit} avg grade
+                                </div>
+                            )}
                         </div>
 
                         <div className="relative bg-gradient-to-br from-emerald-50 to-teal-100/60 rounded-2xl p-4 border border-emerald-200/70 flex flex-col justify-between min-w-0">

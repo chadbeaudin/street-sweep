@@ -194,6 +194,11 @@ describe('StatsDialog Rider Insights view', () => {
         expect(screen.queryByRole('button', { name: 'Insights' })).not.toBeInTheDocument();
         expect(screen.getAllByText('Time in the Saddle').length).toBeGreaterThanOrEqual(1);
         expect(screen.getByText(/17\.9 full days/)).toBeInTheDocument();
+        // IRL vs Virtual splits on Time, Distance, and Climbed cards
+        expect(screen.getByText('IRL 5,200 mi')).toBeInTheDocument();
+        expect(screen.getByText('Virt 1,390 mi')).toBeInTheDocument();
+        expect(screen.getByText('IRL 290k ft')).toBeInTheDocument();
+        expect(screen.getByText('Virt 70k ft')).toBeInTheDocument();
         // Million+ climbing formats compactly (1.21M) without overflowing, keeping exact value in title
         expect(screen.getByTitle('1,209,886 ft')).toHaveTextContent('1.21Mft');
         expect(screen.getByText(/E52/)).toBeInTheDocument();
