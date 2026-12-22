@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Activity, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
+import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration } from '@/lib/stats';
 import type { MomentumStatus, RecentTrends } from '@/lib/statsInsights';
@@ -176,7 +177,10 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
                 {showNpCard && (
                     <div className="bg-white rounded-xl p-3 border border-gray-100">
                         <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Avg NP</span>
+                            <span className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
+                                <span>Avg NP</span>
+                                <MetricInfoTip label="What is Normalized Power?" text={METRIC_HELP.np} />
+                            </span>
                             <TrendDeltaBadge current={win.avgWeightedWatts ?? 0} previous={win.prevAvgWeightedWatts ?? 0} />
                         </div>
                         <div className="text-lg font-bold text-gray-900 mt-1 tabular-nums">
@@ -191,7 +195,10 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
                 {showEfCard && (
                     <div className="bg-white rounded-xl p-3 border border-gray-100">
                         <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Efficiency</span>
+                            <span className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
+                                <span>Efficiency (EF)</span>
+                                <MetricInfoTip label="What is Aerobic Efficiency?" text={METRIC_HELP.ef} align="right" />
+                            </span>
                             <TrendDeltaBadge current={win.avgEfficiency ?? 0} previous={win.prevAvgEfficiency ?? 0} />
                         </div>
                         <div className="text-lg font-bold text-gray-900 mt-1 tabular-nums">
@@ -217,14 +224,15 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
                         </div>
                         <div className="inline-flex p-0.5 bg-gray-100 rounded-lg text-[10px]" role="group" aria-label="12-week chart metric">
                             {([
-                                { id: 'hours', label: 'Hours', show: true },
-                                { id: 'miles', label: units === 'metric' ? 'km' : 'Miles', show: true },
-                                { id: 'np', label: 'NP (W)', show: hasWeeklyNp },
-                                { id: 'ef', label: 'EF', show: hasWeeklyEf },
+                                { id: 'hours', label: 'Hours', show: true, tip: 'Weekly moving hours + 4-week rolling average' },
+                                { id: 'miles', label: units === 'metric' ? 'km' : 'Miles', show: true, tip: 'Weekly distance + 4-week rolling average' },
+                                { id: 'np', label: 'NP (W)', show: hasWeeklyNp, tip: METRIC_HELP.np },
+                                { id: 'ef', label: 'EF', show: hasWeeklyEf, tip: METRIC_HELP.ef },
                             ] as const).filter(m => m.show).map(m => (
                                 <button
                                     key={m.id}
                                     type="button"
+                                    title={m.tip}
                                     onClick={() => setChartMode(m.id)}
                                     className={`px-2 py-0.5 rounded font-semibold transition-colors ${
                                         effectiveChartMode === m.id ? 'bg-white text-indigo-700 shadow-sm' : 'text-gray-500 hover:text-gray-800'
