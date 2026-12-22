@@ -13,7 +13,7 @@ import { RoadHoverCursor } from './RoadHoverCursor';
 import { buildChevronMarkers as buildChevronMarkersImpl } from '@/lib/chevrons';
 import { useMapStyle } from './MapStyleContext';
 import { MapStylePicker } from './MapStylePicker';
-import { riddenColorFor, riddenPathOptionsFor, tileLayerProps } from '@/lib/mapStyles';
+import { riddenColorFor, riddenPathOptionsFor, tileLayerProps, AVOID_ROAD_STYLE } from '@/lib/mapStyles';
 import { AvoidEraserOverlay } from './AvoidEraserOverlay';
 import { RouteDragLayer, HoverMarker, SelectionTool, RouteHoverTracker, EraserTool } from './map/MapTools';
 import { loopTwinIndex } from '@/lib/pointMove';
@@ -41,7 +41,7 @@ const HOME_MARKER_ICON = L.divIcon({
 
 const AVOID_DRAFT_ICON = L.divIcon({
     className: '',
-    html: '<div style="width:12px;height:12px;background:#F97316;border:2px solid white;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,0.4)"></div>',
+    html: '<div style="width:12px;height:12px;background:#DC2626;border:2px solid white;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,0.4)"></div>',
     iconSize: [12, 12],
     iconAnchor: [6, 6],
 });
@@ -701,26 +701,17 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
                     />
                 ))}
 
-                {/* User-marked "avoid" roads (#45). Black/white hazard hash (solid
-                    black with white dashes on top) so it can't be mistaken for the
-                    red route or the yellow base-map roads. The canvas renderer
-                    ignores dashOffset, so two offset-dashed lines would just overlap. */}
+                {/* User-marked "avoid" roads (#45, #286): crimson/white road-closed barricade stripe. */}
                 {displayedAvoidedRoads && displayedAvoidedRoads.map((road, idx) => (
                     <React.Fragment key={`avoided-${idx}`}>
                         <Polyline
                             positions={road as [number, number][]}
-                            color="#000000"
-                            weight={5}
-                            opacity={0.45}
+                            {...AVOID_ROAD_STYLE.committed.base}
                             interactive={false}
                         />
                         <Polyline
                             positions={road as [number, number][]}
-                            color="#FFFFFF"
-                            weight={5}
-                            opacity={0.75}
-                            dashArray="8, 24"
-                            lineCap="butt"
+                            {...AVOID_ROAD_STYLE.committed.stripe}
                             interactive={false}
                         />
                     </React.Fragment>
@@ -793,24 +784,17 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
                     />
                 ))}
 
-                {/* In-progress avoid-segment draft (#45) — same black/white hash as the
-                    committed lines above, just lighter/thinner until finalized */}
+                {/* In-progress avoid-segment draft (#45, #286) — lighter/thinner barricade stripe until finalized. */}
                 {markKind !== 'prefer' && avoidDraftPath && avoidDraftPath.map((segment, idx) => (
                     <React.Fragment key={`avoided-draft-${idx}`}>
                         <Polyline
                             positions={segment as [number, number][]}
-                            color="#000000"
-                            weight={4}
-                            opacity={0.35}
+                            {...AVOID_ROAD_STYLE.draft.base}
                             interactive={false}
                         />
                         <Polyline
                             positions={segment as [number, number][]}
-                            color="#FFFFFF"
-                            weight={4}
-                            opacity={0.6}
-                            dashArray="6, 18"
-                            lineCap="butt"
+                            {...AVOID_ROAD_STYLE.draft.stripe}
                             interactive={false}
                         />
                     </React.Fragment>

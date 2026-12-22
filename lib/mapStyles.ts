@@ -28,6 +28,19 @@ export function riddenPathOptionsFor(color: string) {
     };
 }
 
+// Road-closed crimson/white barricade stripe for user-marked avoided roads (#45, #286).
+// Slightly narrower white dashes inside the crimson base keep the stripes crisp over light roads.
+export const AVOID_ROAD_STYLE = {
+    committed: {
+        base: { color: '#DC2626', weight: 6, opacity: 0.85 },
+        stripe: { color: '#FFFFFF', weight: 4, opacity: 0.9, dashArray: '6, 10', lineCap: 'butt' as const },
+    },
+    draft: {
+        base: { color: '#DC2626', weight: 5, opacity: 0.55 },
+        stripe: { color: '#FFFFFF', weight: 3, opacity: 0.75, dashArray: '5, 9', lineCap: 'butt' as const },
+    },
+};
+
 const OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 export const MAP_STYLES: MapStyle[] = [
