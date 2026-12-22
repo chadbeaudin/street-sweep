@@ -411,6 +411,8 @@ export function computeRiderInsights(
     let efWeightSum = 0;
     let efWeighted = 0;
     const hrSamples: { avgHr: number; hours: number }[] = [];
+    const allMaxHrs: number[] = [];
+    const recentMaxHrs: number[] = [];
     const monthlyEf = new Map<string, { wSum: number; hrSum: number; weight: number; rides: number }>();
     const trendSamples: TrendSample[] = [];
 
@@ -462,6 +464,10 @@ export function computeRiderInsights(
                 hrWeighted += avgHr * timeWeight;
                 hrWeightSum += timeWeight;
                 hrSamples.push({ avgHr, hours });
+            }
+            if (maxHr > 0) {
+                allMaxHrs.push(maxHr);
+                if (parsedMs !== null && parsedMs >= oneYearAgoMs) recentMaxHrs.push(maxHr);
             }
             if (maxHr > observedMaxHr) observedMaxHr = maxHr;
             if (maxHr > recentMaxHr && parsedMs !== null && parsedMs >= oneYearAgoMs) recentMaxHr = maxHr;
@@ -637,17 +643,27 @@ export function computeRiderInsights(
         monthlyEfficiency,
     } : undefined;
 
-    const refMaxHr = recentMaxHr || observedMaxHr;
+    // Use the 98th percentile when enough HR rides exist so a single dry-strap spike (e.g. 225 bpm)
+    // doesn't distort max HR or push every ride into Easy.
+    const robustMax = (vals: number[], fallback: number): number => {
+        if (vals.length < 5) return fallback;
+        const sorted = [...vals].sort((a, b) => a - b);
+        const idx = Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * 0.98));
+        return sorted[idx];
+    };
+    const cleanObservedMaxHr = robustMax(allMaxHrs, observedMaxHr);
+    const cleanRecentMaxHr = robustMax(recentMaxHrs, recentMaxHr);
+    const refMaxHr = cleanRecentMaxHr || cleanObservedMaxHr;
     const intensityBuckets: HrIntensityBucket[] = [
-        { key: 'easy', label: 'Easy (<75%)', rides: 0, hours: 0 },
-        { key: 'tempo', label: 'Tempo (75–85%)', rides: 0, hours: 0 },
-        { key: 'hard', label: 'Hard (85%+)', rides: 0, hours: 0 },
+        { key: 'easy', label: 'Easy (<70%)', rides: 0, hours: 0 },
+        { key: 'tempo', label: 'Tempo (70–80%)', rides: 0, hours: 0 },
+        { key: 'hard', label: 'Hard (80%+)', rides: 0, hours: 0 },
     ];
     if (refMaxHr > 0) {
         for (const s of hrSamples) {
             const ratio = s.avgHr / refMaxHr;
-            const bucket = ratio < 0.75 ? intensityBuckets[0]
-                : ratio < 0.85 ? intensityBuckets[1]
+            const bucket = ratio < 0.70 ? intensityBuckets[0]
+                : ratio < 0.80 ? intensityBuckets[1]
                 : intensityBuckets[2];
             bucket.rides += 1;
             bucket.hours += s.hours;
@@ -657,8 +673,8 @@ export function computeRiderInsights(
     const heartRate: HeartRateInsights | undefined = ridesWithHr > 0 ? {
         ridesWithHr,
         avgHr: hrWeightSum > 0 ? hrWeighted / hrWeightSum : 0,
-        observedMaxHr,
-        recentMaxHr,
+        observedMaxHr: cleanObservedMaxHr,
+        recentMaxHr: cleanRecentMaxHr,
         avgAerobicEfficiency: efWeightSum > 0 ? efWeighted / efWeightSum : null,
         intensityBuckets,
     } : undefined;
