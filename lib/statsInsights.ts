@@ -139,6 +139,7 @@ export interface RiderInsights {
     eddington: {
         miles: EddingtonStat;
         km: EddingtonStat;
+        minutes?: EddingtonStat;
     };
     durationBuckets: DurationBucket[];
     ytd: YtdComparison;
@@ -373,6 +374,7 @@ export function computeRiderInsights(
 
     const dailyMiles = new Map<string, number>();
     const dailyKm = new Map<string, number>();
+    const dailyMinutes = new Map<string, number>();
     const activeWeekStarts = new Set<number>();
     const activeYears = new Set<number>();
     const monthTotals = new Map<string, { hours: number; miles: number; rides: number }>();
@@ -523,6 +525,7 @@ export function computeRiderInsights(
         const dayKey = iso.slice(0, 10);
         dailyMiles.set(dayKey, (dailyMiles.get(dayKey) ?? 0) + miles);
         dailyKm.set(dayKey, (dailyKm.get(dayKey) ?? 0) + km);
+        dailyMinutes.set(dayKey, (dailyMinutes.get(dayKey) ?? 0) + secs / 60);
 
         const parsed = new Date(iso);
         if (Number.isNaN(parsed.getTime())) continue;
@@ -690,6 +693,7 @@ export function computeRiderInsights(
         eddington: {
             miles: computeEddington(Array.from(dailyMiles.values())),
             km: computeEddington(Array.from(dailyKm.values())),
+            minutes: computeEddington(Array.from(dailyMinutes.values())),
         },
         durationBuckets,
         ytd,

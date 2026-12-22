@@ -196,6 +196,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
     const [tab, setTab] = useState<InsightsTab>('overview');
     const [drill, setDrill] = useState<DrillStep[]>([]);
     const [showEddingtonHelp, setShowEddingtonHelp] = useState(false);
+    const [eddingtonBasis, setEddingtonBasis] = useState<'distance' | 'minutes'>('distance');
 
     const isRunning = activityMode === 'running';
     const activityNoun = isRunning ? 'run' : 'ride';
@@ -217,7 +218,14 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
     const irlHourPct = totalHours > 0 ? Math.min(100, (irlHours / totalHours) * 100) : 100;
     const saddleDays = totalHours / 24;
 
-    const eddington = insights ? (units === 'metric' ? insights.eddington.km : insights.eddington.miles) : null;
+    const hasMinutesEddington = !!insights?.eddington.minutes;
+    const effectiveEddingtonBasis = eddingtonBasis === 'minutes' && hasMinutesEddington ? 'minutes' : 'distance';
+    const eddington = insights
+        ? (effectiveEddingtonBasis === 'minutes'
+            ? insights.eddington.minutes!
+            : (units === 'metric' ? insights.eddington.km : insights.eddington.miles))
+        : null;
+    const eddingtonUnit = effectiveEddingtonBasis === 'minutes' ? 'min' : dUnit;
     const everests = insights?.everests ?? (totalElevFeet / 29029);
     const avgSpeedDisplay = insights
         ? dist(insights.avgSpeedMph)
@@ -395,22 +403,43 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                                     <Info className="w-3 h-3" />
                                                 </button>
                                             </span>
-                                            <Award className="w-4 h-4 text-emerald-600 shrink-0" />
+                                            {hasMinutesEddington ? (
+                                                <div className="inline-flex p-0.5 bg-emerald-200/60 rounded-md text-[9px] font-bold" role="group" aria-label="Eddington basis">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setEddingtonBasis('distance')}
+                                                        className={`px-1.5 py-0.5 rounded transition-colors ${effectiveEddingtonBasis === 'distance' ? 'bg-white text-emerald-800 shadow-sm' : 'text-emerald-700/80 hover:text-emerald-900'}`}
+                                                    >
+                                                        {dUnit}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setEddingtonBasis('minutes')}
+                                                        className={`px-1.5 py-0.5 rounded transition-colors ${effectiveEddingtonBasis === 'minutes' ? 'bg-white text-emerald-800 shadow-sm' : 'text-emerald-700/80 hover:text-emerald-900'}`}
+                                                    >
+                                                        min
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <Award className="w-4 h-4 text-emerald-600 shrink-0" />
+                                            )}
                                         </div>
                                         {showEddingtonHelp && (
                                             <div
                                                 role="tooltip"
                                                 className="absolute right-3 top-10 z-30 w-56 rounded-lg bg-gray-900 text-white text-[11px] leading-relaxed px-3 py-2 shadow-xl"
                                             >
-                                                Your Eddington number (E) is the largest number where you&apos;ve {isRunning ? 'run' : 'ridden'} at least E {units === 'metric' ? 'km' : 'miles'} in a single day on E different days. Each new level takes more long days to reach.
+                                                {effectiveEddingtonBasis === 'minutes'
+                                                    ? `Your time Eddington number (E) is the largest number where you've ${isRunning ? 'run' : 'ridden'} at least E moving minutes in a single day on E different days. Each new level takes more long days to reach.`
+                                                    : `Your Eddington number (E) is the largest number where you've ${isRunning ? 'run' : 'ridden'} at least E ${units === 'metric' ? 'km' : 'miles'} in a single day on E different days. Each new level takes more long days to reach.`}
                                             </div>
                                         )}
                                         <div className="text-2xl sm:text-3xl font-black text-emerald-950 mt-1.5 tabular-nums leading-none">
                                             E{eddington.value}
-                                            <span className="text-xs font-semibold text-emerald-700 ml-1">{dUnit}</span>
+                                            <span className="text-xs font-semibold text-emerald-700 ml-1">{eddingtonUnit}</span>
                                         </div>
                                         <div className="text-[11px] text-emerald-800/80 mt-1 tabular-nums">
-                                            {eddington.value} days ≥ {eddington.value} {dUnit}
+                                            {eddington.value} days ≥ {eddington.value} {eddingtonUnit}
                                         </div>
                                     </div>
                                     <div className="mt-3">
@@ -421,7 +450,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                             />
                                         </div>
                                         <div className="text-[10px] text-emerald-800 mt-1 tabular-nums">
-                                            {eddington.daysNeeded} more {eddington.daysNeeded === 1 ? 'day' : 'days'} of {eddington.nextTarget}+ {dUnit} → E{eddington.nextTarget}
+                                            {eddington.daysNeeded} more {eddington.daysNeeded === 1 ? 'day' : 'days'} of {eddington.nextTarget}+ {eddingtonUnit} → E{eddington.nextTarget}
                                         </div>
                                     </div>
                                 </>
