@@ -214,6 +214,33 @@ export async function fetchActivitiesForYear(creds: { clientId?: string; clientS
     return candidates.filter(a => isRealTrack(polyline.decode(detailByActivity.get(a.id) || a.map.summary_polyline) as [number, number][]));
 }
 
+export interface RangeStravaActivity {
+    activity: StravaActivity;
+    isVirtual: boolean;
+}
+
+// Broad mode activities (outdoor + virtual/indoor) in [startDate, endDate] (YYYY-MM-DD, inclusive),
+// served from the Postgres activity cache so interactive zooming never burns Strava API quota.
+export async function fetchActivitiesForRange(
+    creds: { clientId?: string; clientSecret?: string; refreshToken?: string; athleteId?: string } | undefined,
+    mode: ActivityMode,
+    startDate: string,
+    endDate: string,
+): Promise<RangeStravaActivity[]> {
+    const all = await getCachedOrFetchActivities(creds, { staleOk: true });
+    return all
+        .filter(a => {
+            if (!isModeActivityBroad(a.sport_type || a.type, mode)) return false;
+            const ymd = a.start_date?.slice(0, 10) ?? '';
+            return ymd >= startDate && ymd <= endDate;
+        })
+        .map(a => {
+            const outdoorType = isModeActivity(a.sport_type || a.type, mode);
+            const hasRealTrack = outdoorType && !!a.map?.summary_polyline && isRealTrack(polyline.decode(a.map.summary_polyline) as [number, number][]);
+            return { activity: a, isVirtual: !hasRealTrack };
+        });
+}
+
 // Every real-world ride of the mode as a track, preferring the stored full-resolution
 // polyline -- used to find the rider's most common route and mark ridden streets (#80).
 export async function fetchRideTracks(creds: { clientId?: string; clientSecret?: string; refreshToken?: string; athleteId?: string } | undefined, mode: ActivityMode): Promise<RideTrack[]> {
