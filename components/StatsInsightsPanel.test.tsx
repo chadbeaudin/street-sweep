@@ -225,6 +225,25 @@ describe('StatsDialog Rider Insights view', () => {
         expect(screen.getByText('Aerobic Efficiency Trend (W/bpm)')).toBeInTheDocument();
         expect(screen.getByText('FTP Progression')).toBeInTheDocument();
 
+        // Info tooltips for NP, EF, VI, and kJ open on click/hover
+        const npButtons = screen.getAllByRole('button', { name: 'What is Normalized Power?' });
+        fireEvent.click(npButtons[0]);
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/Normalized Power \(NP\)/i);
+        fireEvent.click(npButtons[0]);
+
+        const efButtons = screen.getAllByRole('button', { name: 'What is Aerobic Efficiency?' });
+        fireEvent.click(efButtons[0]);
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/Aerobic Efficiency \(EF/i);
+        fireEvent.click(efButtons[0]);
+
+        fireEvent.click(screen.getByRole('button', { name: 'What is Variability Index?' }));
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/Variability Index \(VI/i);
+        fireEvent.click(screen.getByRole('button', { name: 'What is Variability Index?' }));
+
+        fireEvent.click(screen.getByRole('button', { name: 'What is Total Work (kJ)?' }));
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/kilojoules \(kJ\)/i);
+        fireEvent.click(screen.getByRole('button', { name: 'What is Total Work (kJ)?' }));
+
         // Open Biometrics & Weight dialog and verify Garmin explainer + manual weight + FTP source toggle
         fireEvent.click(screen.getByRole('button', { name: /Update weight \/ Garmin/i }));
         expect(screen.getByText('Why connect Garmin for biometrics?')).toBeInTheDocument();

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Loader2, RotateCcw, ArrowUpDown, Zap, Heart } from 'lucide-react';
 import { useUnits } from './UnitsContext';
+import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, formatHours } from '@/lib/stats';
 import {
@@ -374,8 +375,9 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, available
                         </div>
 
                         <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
-                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">
-                                {summary.avgWeightedWatts !== null ? 'Avg NP / HR' : summary.avgHr !== null ? 'Avg Heart Rate' : 'Outdoor / Virtual'}
+                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
+                                <span>{summary.avgWeightedWatts !== null ? 'Avg NP / HR' : summary.avgHr !== null ? 'Avg Heart Rate' : 'Outdoor / Virtual'}</span>
+                                {summary.avgWeightedWatts !== null && <MetricInfoTip label="What is Normalized Power?" text={METRIC_HELP.np} align="right" />}
                             </div>
                             <div className="text-xl font-black text-gray-900 mt-0.5 tabular-nums">
                                 {summary.avgWeightedWatts !== null ? (
@@ -527,7 +529,7 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, available
                                             <th className="text-right px-2.5 py-2 whitespace-nowrap">Dist</th>
                                             <th className="text-right px-2.5 py-2 whitespace-nowrap">Climb</th>
                                             {hasPowerCol && (
-                                                <th className="text-right px-2.5 py-2 whitespace-nowrap">
+                                                <th className="text-right px-2.5 py-2 whitespace-nowrap" title={`${METRIC_HELP.np} ${METRIC_HELP.kj}`}>
                                                     <span className="inline-flex items-center gap-0.5"><Zap className="w-3 h-3 text-amber-500" /> NP / kJ</span>
                                                 </th>
                                             )}
