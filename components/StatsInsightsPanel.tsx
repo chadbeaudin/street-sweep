@@ -477,10 +477,43 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                         </div>
                     )}
 
-                    {/* Recent Trend & Momentum (temporarily shown in both Overview and Saddle & Effort for comparison) */}
-                    {insights?.recentTrends && (
-                        <RecentTrendCard trends={insights.recentTrends} activityMode={activityMode} />
-                    )}
+                    {/* Distilled 14-day Trend summary — clicks through to the full trend in Saddle & Effort */}
+                    {insights?.recentTrends && (() => {
+                        const d14 = insights.recentTrends.windows.d14;
+                        const statusLabel = d14.status === 'steady' ? 'Steady'
+                            : d14.status === 'ramping' ? 'Ramping Up'
+                            : d14.status === 'tapering' ? 'Tapering'
+                            : d14.status === 'returning' ? 'Returning'
+                            : 'Quiet';
+                        const badgeCls = d14.status === 'steady' ? 'bg-indigo-100 text-indigo-700'
+                            : d14.status === 'ramping' ? 'bg-emerald-100 text-emerald-700'
+                            : d14.status === 'tapering' ? 'bg-amber-100 text-amber-800'
+                            : 'bg-gray-200 text-gray-600';
+                        return (
+                            <button
+                                type="button"
+                                onClick={() => setTab('effort')}
+                                className="w-full text-left bg-gray-50 hover:bg-indigo-50/50 border border-gray-200/70 hover:border-indigo-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap transition-colors group"
+                            >
+                                <div className="flex items-center gap-2.5 flex-wrap text-xs">
+                                    <Activity className="w-4 h-4 text-indigo-600 shrink-0" />
+                                    <span className="font-bold text-gray-800 uppercase tracking-wider text-[11px]">Last 14 Days</span>
+                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeCls}`}>{statusLabel}</span>
+                                    <span className="text-gray-600 tabular-nums">
+                                        <strong className="text-gray-900">{d14.hours > 0 ? formatDuration(d14.hours) : '0m'}</strong>
+                                        {' · '}
+                                        {dist(d14.miles).toLocaleString(undefined, { maximumFractionDigits: d14.miles < 100 ? 1 : 0 })} {dUnit}
+                                        {' · '}
+                                        {d14.activeDays}/14 days
+                                    </span>
+                                </div>
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 group-hover:text-indigo-800 shrink-0">
+                                    View 12-week trend
+                                    <ChevronRight className="w-3.5 h-3.5" />
+                                </span>
+                            </button>
+                        );
+                    })()}
 
                     {/* Yearly Volume & Saddle Time Chart */}
                     {years.length >= 2 && stats.ridesPerYear && (() => {
@@ -587,7 +620,6 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
             {/* ================= TIME & EFFORT TAB ================= */}
             {tab === 'effort' && (
                 <div className="space-y-5">
-                    {/* Recent Trend & Momentum (temporarily shown in both Overview and Saddle & Effort for comparison) */}
                     {insights?.recentTrends && (
                         <RecentTrendCard trends={insights.recentTrends} activityMode={activityMode} />
                     )}

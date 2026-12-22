@@ -39,7 +39,8 @@ const MAX_CITIES = 5;
 // v15: rider insights (Eddington, YTD pace, streaks, duration buckets, day-of-week & seasonality).
 // v16: power (kJ, NP, peak watts, VI, monthly EF) and heart rate (avg/max HR, intensity mix) insights.
 // v17: recent rolling trends (7d/14d/28d momentum + 12-week rolling average + NP/EF trends).
-export const STATS_VERSION = 17;
+// v18: outlier-resistant 98th-percentile max HR and realistic ride-average HR intensity buckets (<70 / 70-80 / 80%+).
+export const STATS_VERSION = 18;
 
 interface CityStats {
     name: string;

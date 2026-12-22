@@ -201,16 +201,16 @@ describe('StatsDialog Rider Insights view', () => {
         expect(screen.getByRole('tooltip')).toHaveTextContent(/largest number where you've ridden at least E miles/i);
         fireEvent.click(screen.getByRole('button', { name: 'What is the Eddington number?' }));
         expect(screen.getByText('2026 Pace vs 2025 YTD')).toBeInTheDocument();
-        expect(screen.getByText('Recent Trend & Momentum')).toBeInTheDocument();
+        // Distilled 14-day Trend summary on Overview clicks through to full trend on Saddle & Effort
+        expect(screen.getByText('Last 14 Days')).toBeInTheDocument();
         expect(screen.getByText('Steady')).toBeInTheDocument();
-        // Switch trend window to 28d -> shows Ramping Up
-        fireEvent.click(screen.getByRole('button', { name: '28d' }));
-        expect(screen.getByText('Ramping Up')).toBeInTheDocument();
         expect(screen.getByText('Duration Breakdown')).toBeInTheDocument();
 
-        // Switch to Saddle & Effort tab -> Recent Trend & Momentum also shown here for comparison
-        fireEvent.click(screen.getByRole('tab', { name: 'Saddle & Effort' }));
+        // Click distilled 14-day trend banner -> jumps straight to Saddle & Effort with full 12-week trend
+        fireEvent.click(screen.getByRole('button', { name: /Last 14 Days.*View 12-week trend/i }));
         expect(screen.getByText('Recent Trend & Momentum')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '28d' }));
+        expect(screen.getByText('Ramping Up')).toBeInTheDocument();
         expect(screen.getByText('Day of Week Rhythm')).toBeInTheDocument();
         expect(screen.getByText('Seasonal Curve')).toBeInTheDocument();
         expect(screen.getByText('9 wks')).toBeInTheDocument();
