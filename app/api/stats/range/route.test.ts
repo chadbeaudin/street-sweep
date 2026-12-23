@@ -4,6 +4,7 @@ jest.mock('next/server', () => ({
 }));
 jest.mock('@/lib/serverStravaCredentials', () => ({ resolveRequestStravaCredentials: jest.fn() }));
 jest.mock('@/lib/strava', () => ({
+    activityLocalDate: (a: { start_date: string; start_date_local?: string }) => a.start_date_local || a.start_date || '',
     fetchActivitiesForRange: jest.fn(),
     fetchGearFrameTypes: jest.fn(),
 }));
@@ -68,7 +69,8 @@ describe('POST /api/stats/range', () => {
                 activity: {
                     id: '102',
                     name: 'Zwift Intervals',
-                    start_date: '2026-06-14T18:00:00Z',
+                    start_date: '2026-06-15T01:00:00Z',
+                    start_date_local: '2026-06-14T18:00:00Z',
                     distance: 16093.44,
                     total_elevation_gain: 100,
                     moving_time: 3600,
@@ -92,6 +94,7 @@ describe('POST /api/stats/range', () => {
         // Sorted newest first
         expect(body.activities[0]).toMatchObject({
             id: '102',
+            date: '2026-06-14T18:00:00Z',
             isVirtual: true,
             weightedWatts: 230,
             kilojoules: 800,
