@@ -10,7 +10,7 @@ import type { RiderInsights } from '@/lib/statsInsights';
 
 jest.mock('recharts', () => {
     const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
-    return { ComposedChart: Pass, Bar: Pass, LineChart: Pass, Line: Pass, XAxis: Pass, YAxis: Pass, CartesianGrid: Pass, Tooltip: Pass, ResponsiveContainer: Pass };
+    return { ComposedChart: Pass, Bar: Pass, Area: Pass, ReferenceLine: Pass, LineChart: Pass, Line: Pass, XAxis: Pass, YAxis: Pass, CartesianGrid: Pass, Tooltip: Pass, ResponsiveContainer: Pass };
 });
 
 const sampleInsights: RiderInsights = {
@@ -23,6 +23,8 @@ const sampleInsights: RiderInsights = {
         miles: { value: 52, nextTarget: 53, daysNeeded: 4 },
         km: { value: 84, nextTarget: 85, daysNeeded: 2 },
         minutes: { value: 112, nextTarget: 113, daysNeeded: 3 },
+        elevationFeet100: { value: 33, nextTarget: 34, daysNeeded: 3 },
+        elevationMeters100: { value: 14, nextTarget: 15, daysNeeded: 5 },
     },
     durationBuckets: [
         { key: 'short', label: '< 1h', rides: 40, hours: 28 },
@@ -106,6 +108,17 @@ const sampleInsights: RiderInsights = {
             avgEfficiency: 1.42 + i * 0.005,
         })),
     },
+    dailyEffort: Array.from({ length: 14 }, (_, i) => ({
+        date: new Date(Date.now() - i * 86400000).toISOString().slice(0, 10),
+        hours: 1.5,
+        powerWork: 1.5 * 220 * 220,
+        powerHours: 1.5,
+        hrWeightedSum: 0,
+        hrHours: 0,
+        allHrWeightedSum: 1.5 * 145,
+        allHrHours: 1.5,
+        fallbackHours: 0,
+    })),
 };
 
 const sampleStats = {
@@ -208,6 +221,11 @@ describe('StatsDialog Rider Insights view', () => {
         fireEvent.click(screen.getByRole('button', { name: 'min' }));
         expect(screen.getByText(/E112/)).toBeInTheDocument();
         expect(screen.getByRole('tooltip')).toHaveTextContent(/at least E moving minutes/i);
+        fireEvent.click(screen.getByRole('button', { name: 'ft' }));
+        expect(screen.getByText(/E33/)).toBeInTheDocument();
+        expect(screen.getByText(/33 days ≥ 3,300 ft/)).toBeInTheDocument();
+        expect(screen.getByText(/3 more days of 3,400\+ ft → E34/)).toBeInTheDocument();
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/at least E × 100 ft/i);
         fireEvent.click(screen.getByRole('button', { name: 'What is the Eddington number?' }));
         expect(screen.getByText('2026 Pace vs 2025 YTD')).toBeInTheDocument();
         // Distilled 14-day Trend summary on Overview clicks through to full trend on Saddle & Effort
@@ -223,6 +241,11 @@ describe('StatsDialog Rider Insights view', () => {
         expect(screen.getByText('Day of Week Rhythm')).toBeInTheDocument();
         expect(screen.getByText('Seasonal Curve')).toBeInTheDocument();
         expect(screen.getByText('9 wks')).toBeInTheDocument();
+        expect(screen.getByText('Training Load & Fitness')).toBeInTheDocument();
+        expect(screen.getByText('7d Load')).toBeInTheDocument();
+        expect(screen.getByText('Fitness (42d)')).toBeInTheDocument();
+        expect(screen.getByText('Fatigue (7d)')).toBeInTheDocument();
+        expect(screen.getAllByText('Form').length).toBeGreaterThanOrEqual(1);
         expect(screen.getByText('Power & W/kg')).toBeInTheDocument();
         // Prefers latest Strava FTP (278W / 75kg = 3.71) when ftpSource is 'strava'
         expect(screen.getByText('3.71')).toBeInTheDocument();
