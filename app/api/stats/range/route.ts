@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { errorResponse } from '@/lib/apiErrors';
 import { parseBody } from '@/lib/validation';
-import { fetchActivitiesForRange, fetchGearFrameTypes } from '@/lib/strava';
+import { activityLocalDate, fetchActivitiesForRange, fetchGearFrameTypes } from '@/lib/strava';
 import { isMountainBikeRide } from '@/lib/stats';
 import { resolveRequestStravaCredentials } from '@/lib/serverStravaCredentials';
 import type { ActivityMode } from '@/lib/riddenRoadsRefresh';
@@ -43,7 +43,7 @@ async function handlePOST(request: Request) {
             .map(({ activity: a, isVirtual }) => ({
                 id: String(a.id),
                 name: a.name,
-                date: a.start_date,
+                date: activityLocalDate(a),
                 miles: (a.distance || 0) / METERS_PER_MILE,
                 elevationFeet: (a.total_elevation_gain || 0) * METERS_TO_FEET,
                 hours: (a.moving_time || 0) / SECONDS_PER_HOUR,

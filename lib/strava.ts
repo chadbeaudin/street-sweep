@@ -38,6 +38,7 @@ export interface StravaActivity {
         summary_polyline: string;
     };
     start_date: string;
+    start_date_local?: string;
     distance?: number; // meters
     total_elevation_gain?: number; // meters; Strava returns 0 if unknown
     moving_time?: number; // seconds
@@ -54,6 +55,12 @@ export interface StravaActivity {
     average_heartrate?: number;
     max_heartrate?: number;
     suffer_score?: number;
+}
+
+// Wall-clock date in the rider's local timezone (Strava formats start_date_local as Z-suffixed
+// local ISO), falling back to UTC start_date for older or synthetic records.
+export function activityLocalDate(a: Pick<StravaActivity, 'start_date' | 'start_date_local'>): string {
+    return a.start_date_local || a.start_date || '';
 }
 
 export interface ActivityEffortSample {
@@ -189,13 +196,13 @@ export async function fetchCyclingRiddenRoads(creds?: { clientId?: string; clien
         activityTypes: real.map(r => r.a.sport_type || r.a.type || ''),
         activityGearIds: real.map(r => r.a.gear_id ?? ''),
         activityDistances: real.map(r => r.a.distance ?? 0),
-        activityStartDates: real.map(r => r.a.start_date ?? ''),
+        activityStartDates: real.map(r => activityLocalDate(r.a)),
         activityMovingTimes: real.map(r => r.a.moving_time ?? 0),
         totalCyclingActivities: allCycling.length,
         totalCyclingElevationGainMeters: allCycling.reduce((sum, a) => sum + (a.total_elevation_gain ?? 0), 0),
         virtualDistances: virtual.map(a => a.distance ?? 0),
         virtualElevations: virtual.map(a => a.total_elevation_gain ?? 0),
-        virtualStartDates: virtual.map(a => a.start_date ?? ''),
+        virtualStartDates: virtual.map(a => activityLocalDate(a)),
         virtualMovingTimes: virtual.map(a => a.moving_time ?? 0),
         activityEffort: real.map(r => toEffortSample(r.a)),
         virtualEffort: virtual.map(toEffortSample),
@@ -203,10 +210,10 @@ export async function fetchCyclingRiddenRoads(creds?: { clientId?: string; clien
 }
 
 // The same real-world set fetchCyclingRiddenRoads counts, narrowed to one year,
-// so a year's rides add up to its bar on the stats chart. Years are UTC there too.
+// so a year's rides add up to its bar on the stats chart.
 export async function fetchActivitiesForYear(creds: { clientId?: string; clientSecret?: string; refreshToken?: string; athleteId?: string } | undefined, mode: ActivityMode, year: number): Promise<StravaActivity[]> {
     const all = await getCachedOrFetchActivities(creds, { staleOk: true });
-    const candidates = all.filter(a => a.start_date?.startsWith(`${year}-`) && isModeActivity(a.sport_type || a.type, mode));
+    const candidates = all.filter(a => activityLocalDate(a).startsWith(`${year}-`) && isModeActivity(a.sport_type || a.type, mode));
     const detailRows = await prisma.stravaActivityDetail.findMany({
         where: { activityId: { in: candidates.map(a => a.id) } },
     }).catch(() => [] as { activityId: string; polyline: string }[]);
@@ -231,7 +238,7 @@ export async function fetchActivitiesForRange(
     return all
         .filter(a => {
             if (!isModeActivityBroad(a.sport_type || a.type, mode)) return false;
-            const ymd = a.start_date?.slice(0, 10) ?? '';
+            const ymd = activityLocalDate(a).slice(0, 10);
             return ymd >= startDate && ymd <= endDate;
         })
         .map(a => {
@@ -507,6 +514,7 @@ export async function fetchStravaActivity(accessToken: string, activityId: strin
             name: d.name,
             map: { summary_polyline: d.map.summary_polyline },
             start_date: d.start_date,
+            ...(d.start_date_local ? { start_date_local: d.start_date_local } : {}),
             distance: d.distance,
             total_elevation_gain: d.total_elevation_gain,
             moving_time: d.moving_time,
