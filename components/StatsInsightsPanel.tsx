@@ -4,11 +4,14 @@ import { useState } from 'react';
 import {
     Clock, Route, Mountain, Award, Flame, Compass, TrendingUp, TrendingDown,
     Zap, Calendar, Globe, Map as MapIcon, Landmark, Building2, MapPin,
-    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale,
+    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale, Info,
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
 import { StatsBarChart } from './StatsBarChart';
+import { StatsTimelinePanel } from './StatsTimelinePanel';
+import { RecentTrendCard } from './RecentTrendCard';
+import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, formatHours } from '@/lib/stats';
 import type { RiderInsights } from '@/lib/statsInsights';
@@ -70,7 +73,7 @@ interface StatsInsightsPanelProps {
     onSelectYear: (year: number) => void;
 }
 
-type InsightsTab = 'overview' | 'effort' | 'exploration';
+type InsightsTab = 'overview' | 'effort' | 'timeline' | 'exploration';
 type GeoKey = 'countries' | 'states' | 'counties' | 'cities';
 interface DrillStep { level: GeoKey; label: string; country?: string; state?: string; county?: string }
 
@@ -193,6 +196,8 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
     const { units } = useUnits();
     const [tab, setTab] = useState<InsightsTab>('overview');
     const [drill, setDrill] = useState<DrillStep[]>([]);
+    const [showEddingtonHelp, setShowEddingtonHelp] = useState(false);
+    const [eddingtonBasis, setEddingtonBasis] = useState<'distance' | 'minutes'>('distance');
 
     const isRunning = activityMode === 'running';
     const activityNoun = isRunning ? 'run' : 'ride';
@@ -212,9 +217,27 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
     const irlHours = stats.split?.irl.hours ?? totalHours;
     const virtualHours = stats.split?.virtual.hours ?? 0;
     const irlHourPct = totalHours > 0 ? Math.min(100, (irlHours / totalHours) * 100) : 100;
+    const irlMiles = stats.split?.irl.distanceMiles ?? totalMiles;
+    const virtualMiles = stats.split?.virtual.distanceMiles ?? 0;
+    const irlMilePct = totalMiles > 0 ? Math.min(100, (irlMiles / totalMiles) * 100) : 100;
+    const irlElevFeet = stats.split?.irl.elevationFeet ?? totalElevFeet;
+    const virtualElevFeet = stats.split?.virtual.elevationFeet ?? 0;
+    const irlElevPct = totalElevFeet > 0 ? Math.min(100, (irlElevFeet / totalElevFeet) * 100) : 100;
+    const formatCompact = (n: number) => n >= 1_000_000
+        ? `${(n / 1_000_000).toFixed(2)}M`
+        : n >= 10_000
+            ? `${Math.round(n / 1_000)}k`
+            : Math.round(n).toLocaleString();
     const saddleDays = totalHours / 24;
 
-    const eddington = insights ? (units === 'metric' ? insights.eddington.km : insights.eddington.miles) : null;
+    const hasMinutesEddington = !!insights?.eddington.minutes;
+    const effectiveEddingtonBasis = eddingtonBasis === 'minutes' && hasMinutesEddington ? 'minutes' : 'distance';
+    const eddington = insights
+        ? (effectiveEddingtonBasis === 'minutes'
+            ? insights.eddington.minutes!
+            : (units === 'metric' ? insights.eddington.km : insights.eddington.miles))
+        : null;
+    const eddingtonUnit = effectiveEddingtonBasis === 'minutes' ? 'min' : dUnit;
     const everests = insights?.everests ?? (totalElevFeet / 29029);
     const avgSpeedDisplay = insights
         ? dist(insights.avgSpeedMph)
@@ -226,6 +249,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
     const tabs: { id: InsightsTab; label: string; Icon: typeof Clock }[] = [
         { id: 'overview', label: 'Overview', Icon: Flame },
         { id: 'effort', label: isRunning ? 'Time & Effort' : 'Saddle & Effort', Icon: Clock },
+        { id: 'timeline', label: 'Timeline', Icon: Calendar },
         { id: 'exploration', label: 'Exploration', Icon: Compass },
     ];
 
@@ -321,7 +345,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             )}
                         </div>
 
-                        <div className="bg-gradient-to-br from-sky-50 to-blue-100/60 rounded-2xl p-4 border border-sky-200/70 flex flex-col justify-between">
+                        <div className="bg-gradient-to-br from-sky-50 to-blue-100/60 rounded-2xl p-4 border border-sky-200/70 flex flex-col justify-between min-w-0">
                             <div>
                                 <div className="flex items-center justify-between">
                                     <span className="text-[10px] font-bold text-sky-700 uppercase tracking-wider">Distance</span>
@@ -332,47 +356,128 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                     <span className="text-sm font-semibold text-sky-600 ml-1">{dUnit}</span>
                                 </div>
                                 <div className="text-[11px] text-sky-700/80 mt-1 tabular-nums">
-                                    {(stats.totalActivities ?? 0).toLocaleString()} {activityNounPlural}
+                                    {(stats.totalActivities ?? 0).toLocaleString()} {activityNounPlural} · {Math.round(stats.explorationPct ?? 0)}% new
                                 </div>
                             </div>
-                            <div className="mt-3 pt-2 border-t border-sky-200/60 text-[10px] text-sky-800 font-medium tabular-nums">
-                                {dist(stats.totalUniqueMiles ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} unique {dUnit} · {Math.round(stats.explorationPct ?? 0)}% new
-                            </div>
+                            {stats.split && totalMiles > 0 ? (
+                                <div className="mt-3">
+                                    <div className="flex h-1.5 rounded-full overflow-hidden bg-sky-200/60">
+                                        <div className="bg-sky-600" style={{ width: `${irlMilePct}%` }} />
+                                        <div className="bg-orange-400" style={{ width: `${100 - irlMilePct}%` }} />
+                                    </div>
+                                    <div className="flex justify-between gap-1 text-[10px] text-sky-800/80 mt-1 tabular-nums">
+                                        <span>IRL {Math.round(dist(irlMiles)).toLocaleString()} {dUnit}</span>
+                                        {virtualMiles > 0 && <span>Virt {Math.round(dist(virtualMiles)).toLocaleString()} {dUnit}</span>}
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="mt-3 pt-2 border-t border-sky-200/60 text-[10px] text-sky-800 font-medium tabular-nums">
+                                    {dist(stats.totalUniqueMiles ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} unique {dUnit} · {Math.round(stats.explorationPct ?? 0)}% new
+                                </div>
+                            )}
                         </div>
 
-                        <div className="bg-gradient-to-br from-amber-50 to-orange-100/60 rounded-2xl p-4 border border-amber-200/70 flex flex-col justify-between">
+                        <div className="bg-gradient-to-br from-amber-50 to-orange-100/60 rounded-2xl p-4 border border-amber-200/70 flex flex-col justify-between min-w-0">
                             <div>
                                 <div className="flex items-center justify-between">
                                     <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider">Climbed</span>
                                     <Mountain className="w-4 h-4 text-amber-500" />
                                 </div>
-                                <div className="text-2xl sm:text-3xl font-black text-amber-950 mt-1.5 tabular-nums leading-none">
-                                    {Math.round(elev(totalElevFeet)).toLocaleString()}
-                                    <span className="text-sm font-semibold text-amber-600 ml-1">{eUnit}</span>
-                                </div>
+                                {(() => {
+                                    const elevVal = Math.round(elev(totalElevFeet));
+                                    const compact = elevVal >= 1_000_000;
+                                    const display = compact ? `${(elevVal / 1_000_000).toFixed(2)}M` : elevVal.toLocaleString();
+                                    const sizeCls = !compact && elevVal >= 100_000 ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl';
+                                    return (
+                                        <div
+                                            title={`${elevVal.toLocaleString()} ${eUnit}`}
+                                            className={`${sizeCls} font-black text-amber-950 mt-1.5 tabular-nums leading-none whitespace-nowrap`}
+                                        >
+                                            {display}
+                                            <span className="text-sm font-semibold text-amber-600 ml-1">{eUnit}</span>
+                                        </div>
+                                    );
+                                })()}
                                 <div className="text-[11px] text-amber-800/80 mt-1 tabular-nums">
-                                    {everests.toFixed(1)}× Mt. Everest
+                                    {everests.toFixed(1)}× Everest · {Math.round(climbRateDisplay)} {eUnit}/{dUnit}
                                 </div>
                             </div>
-                            <div className="mt-3 pt-2 border-t border-amber-200/60 text-[10px] text-amber-900 font-medium tabular-nums">
-                                {Math.round(climbRateDisplay)} {eUnit}/{dUnit} avg grade
-                            </div>
+                            {stats.split && totalElevFeet > 0 ? (
+                                <div className="mt-3">
+                                    <div className="flex h-1.5 rounded-full overflow-hidden bg-amber-200/60">
+                                        <div className="bg-amber-600" style={{ width: `${irlElevPct}%` }} />
+                                        <div className="bg-orange-400" style={{ width: `${100 - irlElevPct}%` }} />
+                                    </div>
+                                    <div className="flex justify-between gap-1 text-[10px] text-amber-900/80 mt-1 tabular-nums">
+                                        <span title={`${Math.round(elev(irlElevFeet)).toLocaleString()} ${eUnit}`}>IRL {formatCompact(elev(irlElevFeet))} {eUnit}</span>
+                                        {virtualElevFeet > 0 && <span title={`${Math.round(elev(virtualElevFeet)).toLocaleString()} ${eUnit}`}>Virt {formatCompact(elev(virtualElevFeet))} {eUnit}</span>}
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="mt-3 pt-2 border-t border-amber-200/60 text-[10px] text-amber-900 font-medium tabular-nums">
+                                    {Math.round(climbRateDisplay)} {eUnit}/{dUnit} avg grade
+                                </div>
+                            )}
                         </div>
 
-                        <div className="bg-gradient-to-br from-emerald-50 to-teal-100/60 rounded-2xl p-4 border border-emerald-200/70 flex flex-col justify-between">
+                        <div className="relative bg-gradient-to-br from-emerald-50 to-teal-100/60 rounded-2xl p-4 border border-emerald-200/70 flex flex-col justify-between min-w-0">
                             {eddington ? (
                                 <>
                                     <div>
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">Eddington</span>
-                                            <Award className="w-4 h-4 text-emerald-600" />
+                                        <div className="flex items-center justify-between gap-1">
+                                            <span className="inline-flex items-center gap-1">
+                                                <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">Eddington</span>
+                                                <button
+                                                    type="button"
+                                                    aria-label="What is the Eddington number?"
+                                                    aria-expanded={showEddingtonHelp}
+                                                    onMouseEnter={() => setShowEddingtonHelp(true)}
+                                                    onMouseLeave={() => setShowEddingtonHelp(false)}
+                                                    onFocus={() => setShowEddingtonHelp(true)}
+                                                    onBlur={() => setShowEddingtonHelp(false)}
+                                                    onClick={() => setShowEddingtonHelp(v => !v)}
+                                                    className="text-emerald-600/80 hover:text-emerald-800 transition-colors"
+                                                >
+                                                    <Info className="w-3 h-3" />
+                                                </button>
+                                            </span>
+                                            {hasMinutesEddington ? (
+                                                <div className="inline-flex p-0.5 bg-emerald-200/60 rounded-md text-[9px] font-bold" role="group" aria-label="Eddington basis">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setEddingtonBasis('distance')}
+                                                        className={`px-1.5 py-0.5 rounded transition-colors ${effectiveEddingtonBasis === 'distance' ? 'bg-white text-emerald-800 shadow-sm' : 'text-emerald-700/80 hover:text-emerald-900'}`}
+                                                    >
+                                                        {dUnit}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setEddingtonBasis('minutes')}
+                                                        className={`px-1.5 py-0.5 rounded transition-colors ${effectiveEddingtonBasis === 'minutes' ? 'bg-white text-emerald-800 shadow-sm' : 'text-emerald-700/80 hover:text-emerald-900'}`}
+                                                    >
+                                                        min
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <Award className="w-4 h-4 text-emerald-600 shrink-0" />
+                                            )}
                                         </div>
+                                        {showEddingtonHelp && (
+                                            <div
+                                                role="tooltip"
+                                                className="absolute right-3 top-10 z-30 w-56 rounded-lg bg-gray-900 text-white text-[11px] leading-relaxed px-3 py-2 shadow-xl"
+                                            >
+                                                {effectiveEddingtonBasis === 'minutes'
+                                                    ? `Your time Eddington number (E) is the largest number where you've ${isRunning ? 'run' : 'ridden'} at least E moving minutes in a single day on E different days. Each new level takes more long days to reach.`
+                                                    : `Your Eddington number (E) is the largest number where you've ${isRunning ? 'run' : 'ridden'} at least E ${units === 'metric' ? 'km' : 'miles'} in a single day on E different days. Each new level takes more long days to reach.`}
+                                            </div>
+                                        )}
                                         <div className="text-2xl sm:text-3xl font-black text-emerald-950 mt-1.5 tabular-nums leading-none">
                                             E{eddington.value}
-                                            <span className="text-xs font-semibold text-emerald-700 ml-1">{dUnit}</span>
+                                            <span className="text-xs font-semibold text-emerald-700 ml-1">{eddingtonUnit}</span>
                                         </div>
                                         <div className="text-[11px] text-emerald-800/80 mt-1 tabular-nums">
-                                            {eddington.value} days ≥ {eddington.value} {dUnit}
+                                            {eddington.value} days ≥ {eddington.value} {eddingtonUnit}
                                         </div>
                                     </div>
                                     <div className="mt-3">
@@ -383,7 +488,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                             />
                                         </div>
                                         <div className="text-[10px] text-emerald-800 mt-1 tabular-nums">
-                                            {eddington.daysNeeded} more {eddington.daysNeeded === 1 ? 'day' : 'days'} of {eddington.nextTarget}+ {dUnit} → E{eddington.nextTarget}
+                                            {eddington.daysNeeded} more {eddington.daysNeeded === 1 ? 'day' : 'days'} of {eddington.nextTarget}+ {eddingtonUnit} → E{eddington.nextTarget}
                                         </div>
                                     </div>
                                 </>
@@ -438,6 +543,44 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             </div>
                         </div>
                     )}
+
+                    {/* Distilled 14-day Trend summary — clicks through to the full trend in Saddle & Effort */}
+                    {insights?.recentTrends && (() => {
+                        const d14 = insights.recentTrends.windows.d14;
+                        const statusLabel = d14.status === 'steady' ? 'Steady'
+                            : d14.status === 'ramping' ? 'Ramping Up'
+                            : d14.status === 'tapering' ? 'Tapering'
+                            : d14.status === 'returning' ? 'Returning'
+                            : 'Quiet';
+                        const badgeCls = d14.status === 'steady' ? 'bg-indigo-100 text-indigo-700'
+                            : d14.status === 'ramping' ? 'bg-emerald-100 text-emerald-700'
+                            : d14.status === 'tapering' ? 'bg-amber-100 text-amber-800'
+                            : 'bg-gray-200 text-gray-600';
+                        return (
+                            <button
+                                type="button"
+                                onClick={() => setTab('effort')}
+                                className="w-full text-left bg-gray-50 hover:bg-indigo-50/50 border border-gray-200/70 hover:border-indigo-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap transition-colors group"
+                            >
+                                <div className="flex items-center gap-2.5 flex-wrap text-xs">
+                                    <Activity className="w-4 h-4 text-indigo-600 shrink-0" />
+                                    <span className="font-bold text-gray-800 uppercase tracking-wider text-[11px]">Last 14 Days</span>
+                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeCls}`}>{statusLabel}</span>
+                                    <span className="text-gray-600 tabular-nums">
+                                        <strong className="text-gray-900">{d14.hours > 0 ? formatDuration(d14.hours) : '0m'}</strong>
+                                        {' · '}
+                                        {dist(d14.miles).toLocaleString(undefined, { maximumFractionDigits: d14.miles < 100 ? 1 : 0 })} {dUnit}
+                                        {' · '}
+                                        {d14.activeDays}/14 days
+                                    </span>
+                                </div>
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 group-hover:text-indigo-800 shrink-0">
+                                    View 12-week trend
+                                    <ChevronRight className="w-3.5 h-3.5" />
+                                </span>
+                            </button>
+                        );
+                    })()}
 
                     {/* Yearly Volume & Saddle Time Chart */}
                     {years.length >= 2 && stats.ridesPerYear && (() => {
@@ -544,6 +687,10 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
             {/* ================= TIME & EFFORT TAB ================= */}
             {tab === 'effort' && (
                 <div className="space-y-5">
+                    {insights?.recentTrends && (
+                        <RecentTrendCard trends={insights.recentTrends} activityMode={activityMode} />
+                    )}
+
                     {/* Saddle Time & Consistency Spotlight */}
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                         {[
@@ -645,8 +792,9 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                     )}
                                     {power && (power.avgWeightedWatts > 0 || power.avgWatts > 0) && (
                                         <div className="bg-white border border-gray-100 rounded-xl p-3">
-                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">
-                                                {power.avgWeightedWatts > 0 ? 'Avg Norm Power' : 'Avg Power'}
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
+                                                <span>{power.avgWeightedWatts > 0 ? 'Avg Norm Power' : 'Avg Power'}</span>
+                                                {power.avgWeightedWatts > 0 && <MetricInfoTip label="What is Normalized Power?" text={METRIC_HELP.np} />}
                                             </div>
                                             <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
                                                 {Math.round(power.avgWeightedWatts > 0 ? power.avgWeightedWatts : power.avgWatts)}
@@ -659,7 +807,10 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                     )}
                                     {power && power.totalKj > 0 && (
                                         <div className="bg-white border border-gray-100 rounded-xl p-3">
-                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Total Work</div>
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
+                                                <span>Total Work</span>
+                                                <MetricInfoTip label="What is Total Work (kJ)?" text={METRIC_HELP.kj} />
+                                            </div>
                                             <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
                                                 {Math.round(power.totalKj).toLocaleString()}
                                                 <span className="text-xs font-semibold text-gray-400 ml-1">kJ</span>
@@ -685,7 +836,10 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                     )}
                                     {power && power.avgVariabilityIndex !== null && (
                                         <div className="bg-white border border-gray-100 rounded-xl p-3">
-                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Variability (VI)</div>
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
+                                                <span>Variability (VI)</span>
+                                                <MetricInfoTip label="What is Variability Index?" text={METRIC_HELP.vi} align="left" />
+                                            </div>
                                             <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
                                                 {power.avgVariabilityIndex.toFixed(2)}
                                             </div>
@@ -752,7 +906,10 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                     )}
                                     {!isRunning && hr && hr.avgAerobicEfficiency !== null && (
                                         <div className="bg-white border border-gray-100 rounded-xl p-3">
-                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Aerobic Efficiency</div>
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
+                                                <span>Aerobic Efficiency</span>
+                                                <MetricInfoTip label="What is Aerobic Efficiency?" text={METRIC_HELP.ef} />
+                                            </div>
                                             <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
                                                 {hr.avgAerobicEfficiency.toFixed(2)}<span className="text-xs font-semibold text-gray-400 ml-1">W/bpm</span>
                                             </div>
@@ -912,6 +1069,14 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                         );
                     })()}
                 </div>
+            )}
+
+            {/* ================= TIMELINE TAB ================= */}
+            {tab === 'timeline' && (
+                <StatsTimelinePanel
+                    activityMode={activityMode}
+                    availableYears={years}
+                />
             )}
 
             {/* ================= EXPLORATION TAB ================= */}

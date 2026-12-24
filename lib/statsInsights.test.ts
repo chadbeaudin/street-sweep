@@ -1,4 +1,4 @@
-import { computeEddington, computeRiderInsights } from './statsInsights';
+import { computeEddington, computeRiderInsights, classifyMomentum } from './statsInsights';
 
 const MI = 1609.344;
 
@@ -43,6 +43,8 @@ describe('computeRiderInsights', () => {
 
         // Eddington miles: daily totals are [100, 70, 50, 30, 4] -> 4 days >= 4 -> E=4, need 1 more day >= 5 (already have 4 days >= 5)
         expect(insights.eddington.miles).toEqual({ value: 4, nextTarget: 5, daysNeeded: 1 });
+        // Eddington minutes: daily totals are [360, 270, 180, 120, 90] -> 5 days >= 5 -> E=5, need 1 more day >= 6 (already have 5 days >= 6)
+        expect(insights.eddington.minutes).toEqual({ value: 5, nextTarget: 6, daysNeeded: 1 });
 
         // YTD 2026 (through Jun 15): 4 rides, 124 mi, 9h; prevYTD 2025 (through Jun 15): 1 ride, 30 mi, 2h
         expect(insights.ytd.year).toBe(2026);
@@ -98,8 +100,57 @@ describe('computeRiderInsights', () => {
         expect(insights.heartRate!.ridesWithHr).toBe(4);
         expect(insights.heartRate!.observedMaxHr).toBe(198);
         expect(insights.heartRate!.recentMaxHr).toBe(190);
-        // refMaxHr = 190: 130/190=68.4% (easy), 140/190=73.7% (easy), 155/190=81.6% (tempo), 170/190=89.5% (hard)
-        expect(insights.heartRate!.intensityBuckets.map(b => b.rides)).toEqual([2, 1, 1]);
+        // refMaxHr = 190: 130/190=68.4% (easy), 140/190=73.7% (tempo), 155/190=81.6% (hard), 170/190=89.5% (hard)
+        expect(insights.heartRate!.intensityBuckets.map(b => b.rides)).toEqual([1, 1, 2]);
         expect(insights.heartRate!.avgAerobicEfficiency).toBeCloseTo(((200 / 140) * 1 + (230 / 155) * 2) / 3, 4);
+    });
+
+    it('ignores a single HR strap glitch spike when computing max HR and intensity buckets', () => {
+        const now = new Date('2026-06-15T12:00:00Z');
+        const activities = [
+            // 5 normal rides peaking at 180 bpm + 1 glitch ride peaking at 228 bpm
+            { distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-01T08:00:00Z', movingTimeS: 3600, avgHr: 120, maxHr: 175 },
+            { distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-03T08:00:00Z', movingTimeS: 3600, avgHr: 135, maxHr: 178 },
+            { distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-05T08:00:00Z', movingTimeS: 3600, avgHr: 138, maxHr: 180 },
+            { distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-07T08:00:00Z', movingTimeS: 3600, avgHr: 150, maxHr: 180 },
+            { distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-09T08:00:00Z', movingTimeS: 3600, avgHr: 152, maxHr: 228 },
+        ];
+        const insights = computeRiderInsights(activities, now);
+        // 98th percentile ignores the single 228 bpm spike and anchors at 180 bpm
+        expect(insights.heartRate!.recentMaxHr).toBe(180);
+        // 120/180=67% (easy), 135/180=75% (tempo), 138/180=77% (tempo), 150/180=83% (hard), 152/180=84% (hard)
+        expect(insights.heartRate!.intensityBuckets.map(b => b.rides)).toEqual([1, 2, 2]);
+    });
+
+    it('computes 7d/14d/28d rolling momentum and 12-week rolling averages with NP and EF', () => {
+        expect(classifyMomentum(6, 6)).toBe('steady');
+        expect(classifyMomentum(6.5, 6)).toBe('steady'); // +8.3%
+        expect(classifyMomentum(8, 6)).toBe('ramping');  // +33%
+        expect(classifyMomentum(4, 6)).toBe('tapering'); // -33%
+        expect(classifyMomentum(3, 0)).toBe('returning');
+        expect(classifyMomentum(0, 0)).toBe('quiet');
+
+        const now = new Date('2026-06-15T12:00:00Z');
+        const activities = [
+            // Current 14d (Jun 2..Jun 15): 4h total, NP 210, HR 140 -> EF 1.50
+            { distanceM: 30 * MI, elevationM: 500, startDate: '2026-06-14T09:00:00Z', movingTimeS: 7200, deviceWatts: true, weightedWatts: 210, avgHr: 140 },
+            { distanceM: 30 * MI, elevationM: 500, startDate: '2026-06-05T09:00:00Z', movingTimeS: 7200, deviceWatts: true, weightedWatts: 210, avgHr: 140 },
+            // Prior 14d (May 19..Jun 1): 4h total, NP 200, HR 140 -> EF 1.4286
+            { distanceM: 30 * MI, elevationM: 500, startDate: '2026-05-30T09:00:00Z', movingTimeS: 7200, deviceWatts: true, weightedWatts: 200, avgHr: 140 },
+            { distanceM: 30 * MI, elevationM: 500, startDate: '2026-05-22T09:00:00Z', movingTimeS: 7200, deviceWatts: true, weightedWatts: 200, avgHr: 140 },
+        ];
+
+        const insights = computeRiderInsights(activities, now);
+        expect(insights.recentTrends).toBeDefined();
+        const d14 = insights.recentTrends!.windows.d14;
+        expect(d14.hours).toBeCloseTo(4, 5);
+        expect(d14.prevHours).toBeCloseTo(4, 5);
+        expect(d14.status).toBe('steady');
+        expect(d14.activeDays).toBe(2);
+        expect(d14.prevActiveDays).toBe(2);
+        expect(d14.avgWeightedWatts).toBeCloseTo(210, 5);
+        expect(d14.prevAvgWeightedWatts).toBeCloseTo(200, 5);
+        expect(d14.avgEfficiency).toBeCloseTo(1.5, 4);
+        expect(insights.recentTrends!.weekly12).toHaveLength(12);
     });
 });

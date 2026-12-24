@@ -350,6 +350,15 @@ describe('stats.computeYearDetail', () => {
         expect(ridesInMonth(rides, 5)).toEqual([]);
     });
 
+    it('prefers start_date_local over UTC start_date for month bucketing (#296)', () => {
+        const { rides, months } = computeYearDetail(2025, [
+            ride('1', '2025-04-01T01:30:00Z', 15, { start_date_local: '2025-03-31T18:30:00Z' }),
+        ]);
+        expect(rides[0].date).toBe('2025-03-31T18:30:00Z');
+        expect(months[2].rides).toBe(1);
+        expect(months[3].rides).toBe(0);
+    });
+
     it('summarizes a set of rides', () => {
         const { rides } = computeYearDetail(2025, [ride('1', '2025-03-09T10:00:00Z', 20), ride('2', '2025-03-09T15:00:00Z', 5), ride('3', '2025-03-10T10:00:00Z', 10)]);
         const summary = summarizeRides(rides);

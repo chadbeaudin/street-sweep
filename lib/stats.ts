@@ -154,6 +154,7 @@ interface YearActivity {
     id: string;
     name: string;
     start_date: string;
+    start_date_local?: string;
     distance?: number;
     total_elevation_gain?: number;
     moving_time?: number;
@@ -165,16 +166,17 @@ interface YearActivity {
 export function computeYearDetail(year: number, activities: YearActivity[], gearFrameTypes: Map<string, number> = new Map()): YearDetail {
     const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, rides: 0, mountainMiles: 0, roadGravelMiles: 0, mountainHours: 0, roadGravelHours: 0 }));
     const rides = activities.map(a => {
+        const date = a.start_date_local || a.start_date;
         const ride: YearRide = {
             id: String(a.id),
             name: a.name,
-            date: a.start_date,
+            date,
             miles: (a.distance || 0) / METERS_PER_MILE,
             elevationFeet: (a.total_elevation_gain || 0) * METERS_TO_FEET,
             hours: (a.moving_time || 0) / SECONDS_PER_HOUR,
             mountainBike: isMountainBikeRide(a.sport_type || a.type, a.gear_id ?? '', gearFrameTypes),
         };
-        const month = months[Number(a.start_date.slice(5, 7)) - 1];
+        const month = months[Number(date.slice(5, 7)) - 1];
         month.rides += 1;
         if (ride.mountainBike) { month.mountainMiles += ride.miles; month.mountainHours += ride.hours; } else { month.roadGravelMiles += ride.miles; month.roadGravelHours += ride.hours; }
         return ride;
