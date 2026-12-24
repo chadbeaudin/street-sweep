@@ -23,6 +23,7 @@ export const RATE_LIMITS = {
     riddenRoads: 120,
     stats: 20,
     statsYear: 30,
+    statsRange: 30,
     exportedRoutes: 30,
     rwgps: 30,
     mobileAuth: 20,

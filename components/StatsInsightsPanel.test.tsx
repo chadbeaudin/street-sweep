@@ -10,7 +10,7 @@ import type { RiderInsights } from '@/lib/statsInsights';
 
 jest.mock('recharts', () => {
     const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
-    return { LineChart: Pass, Line: Pass, XAxis: Pass, YAxis: Pass, CartesianGrid: Pass, Tooltip: Pass, ResponsiveContainer: Pass };
+    return { ComposedChart: Pass, Bar: Pass, LineChart: Pass, Line: Pass, XAxis: Pass, YAxis: Pass, CartesianGrid: Pass, Tooltip: Pass, ResponsiveContainer: Pass };
 });
 
 const sampleInsights: RiderInsights = {
@@ -22,6 +22,7 @@ const sampleInsights: RiderInsights = {
     eddington: {
         miles: { value: 52, nextTarget: 53, daysNeeded: 4 },
         km: { value: 84, nextTarget: 85, daysNeeded: 2 },
+        minutes: { value: 112, nextTarget: 113, daysNeeded: 3 },
     },
     durationBuckets: [
         { key: 'short', label: '< 1h', rides: 40, hours: 28 },
@@ -87,12 +88,30 @@ const sampleInsights: RiderInsights = {
             { key: 'hard', label: 'Hard (85%+)', rides: 35, hours: 45 },
         ],
     },
+    recentTrends: {
+        windows: {
+            d7: { days: 7, hours: 5, prevHours: 5, miles: 75, prevMiles: 72, elevationFeet: 3500, prevElevationFeet: 3400, rides: 3, prevRides: 3, activeDays: 3, prevActiveDays: 3, avgWeightedWatts: 212, prevAvgWeightedWatts: 210, avgEfficiency: 1.48, prevAvgEfficiency: 1.46, status: 'steady' },
+            d14: { days: 14, hours: 10, prevHours: 9.8, miles: 147, prevMiles: 142, elevationFeet: 6900, prevElevationFeet: 6600, rides: 6, prevRides: 6, activeDays: 6, prevActiveDays: 6, avgWeightedWatts: 211, prevAvgWeightedWatts: 206, avgEfficiency: 1.47, prevAvgEfficiency: 1.44, status: 'steady' },
+            d28: { days: 28, hours: 19.8, prevHours: 16, miles: 289, prevMiles: 240, elevationFeet: 13500, prevElevationFeet: 11000, rides: 12, prevRides: 10, activeDays: 12, prevActiveDays: 10, avgWeightedWatts: 209, prevAvgWeightedWatts: 202, avgEfficiency: 1.46, prevAvgEfficiency: 1.41, status: 'ramping' },
+        },
+        weekly12: Array.from({ length: 12 }, (_, i) => ({
+            weekStart: `2026-04-${String((i % 28) + 1).padStart(2, '0')}`,
+            hours: 4.5 + (i % 3) * 0.5,
+            miles: 70 + (i % 3) * 8,
+            elevationFeet: 3200,
+            rides: 3,
+            rolling4wkHours: 5.0,
+            rolling4wkMiles: 75,
+            avgWeightedWatts: 205 + i,
+            avgEfficiency: 1.42 + i * 0.005,
+        })),
+    },
 };
 
 const sampleStats = {
     totalActivities: 232,
     totalUniqueMiles: 1240,
-    totalElevationFeet: 360000,
+    totalElevationFeet: 1209886,
     totalDistanceMiles: 6590,
     totalHours: 430,
     explorationPct: 24,
@@ -175,12 +194,32 @@ describe('StatsDialog Rider Insights view', () => {
         expect(screen.queryByRole('button', { name: 'Insights' })).not.toBeInTheDocument();
         expect(screen.getAllByText('Time in the Saddle').length).toBeGreaterThanOrEqual(1);
         expect(screen.getByText(/17\.9 full days/)).toBeInTheDocument();
+        // IRL vs Virtual splits on Time, Distance, and Climbed cards
+        expect(screen.getByText('IRL 5,200 mi')).toBeInTheDocument();
+        expect(screen.getByText('Virt 1,390 mi')).toBeInTheDocument();
+        expect(screen.getByText('IRL 290k ft')).toBeInTheDocument();
+        expect(screen.getByText('Virt 70k ft')).toBeInTheDocument();
+        // Million+ climbing formats compactly (1.21M) without overflowing, keeping exact value in title
+        expect(screen.getByTitle('1,209,886 ft')).toHaveTextContent('1.21Mft');
         expect(screen.getByText(/E52/)).toBeInTheDocument();
+        // Eddington explanation tooltip opens on click/hover and toggles between mi and min
+        fireEvent.click(screen.getByRole('button', { name: 'What is the Eddington number?' }));
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/largest number where you've ridden at least E miles/i);
+        fireEvent.click(screen.getByRole('button', { name: 'min' }));
+        expect(screen.getByText(/E112/)).toBeInTheDocument();
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/at least E moving minutes/i);
+        fireEvent.click(screen.getByRole('button', { name: 'What is the Eddington number?' }));
         expect(screen.getByText('2026 Pace vs 2025 YTD')).toBeInTheDocument();
+        // Distilled 14-day Trend summary on Overview clicks through to full trend on Saddle & Effort
+        expect(screen.getByText('Last 14 Days')).toBeInTheDocument();
+        expect(screen.getByText('Steady')).toBeInTheDocument();
         expect(screen.getByText('Duration Breakdown')).toBeInTheDocument();
 
-        // Switch to Saddle & Effort tab
-        fireEvent.click(screen.getByRole('tab', { name: 'Saddle & Effort' }));
+        // Click distilled 14-day trend banner -> jumps straight to Saddle & Effort with full 12-week trend
+        fireEvent.click(screen.getByRole('button', { name: /Last 14 Days.*View 12-week trend/i }));
+        expect(screen.getByText('Recent Trend & Momentum')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '28d' }));
+        expect(screen.getByText('Ramping Up')).toBeInTheDocument();
         expect(screen.getByText('Day of Week Rhythm')).toBeInTheDocument();
         expect(screen.getByText('Seasonal Curve')).toBeInTheDocument();
         expect(screen.getByText('9 wks')).toBeInTheDocument();
@@ -190,6 +229,25 @@ describe('StatsDialog Rider Insights view', () => {
         expect(screen.getByText('Heart Rate & Fitness')).toBeInTheDocument();
         expect(screen.getByText('Aerobic Efficiency Trend (W/bpm)')).toBeInTheDocument();
         expect(screen.getByText('FTP Progression')).toBeInTheDocument();
+
+        // Info tooltips for NP, EF, VI, and kJ open on click/hover
+        const npButtons = screen.getAllByRole('button', { name: 'What is Normalized Power?' });
+        fireEvent.click(npButtons[0]);
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/Normalized Power \(NP\)/i);
+        fireEvent.click(npButtons[0]);
+
+        const efButtons = screen.getAllByRole('button', { name: 'What is Aerobic Efficiency?' });
+        fireEvent.click(efButtons[0]);
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/Aerobic Efficiency \(EF/i);
+        fireEvent.click(efButtons[0]);
+
+        fireEvent.click(screen.getByRole('button', { name: 'What is Variability Index?' }));
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/Variability Index \(VI/i);
+        fireEvent.click(screen.getByRole('button', { name: 'What is Variability Index?' }));
+
+        fireEvent.click(screen.getByRole('button', { name: 'What is Total Work (kJ)?' }));
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/kilojoules \(kJ\)/i);
+        fireEvent.click(screen.getByRole('button', { name: 'What is Total Work (kJ)?' }));
 
         // Open Biometrics & Weight dialog and verify Garmin explainer + manual weight + FTP source toggle
         fireEvent.click(screen.getByRole('button', { name: /Update weight \/ Garmin/i }));

@@ -461,9 +461,9 @@ describe('fetchStravaActivity (#118)', () => {
     };
 
     it('maps a detailed activity onto the cached list shape and returns its full track', async () => {
-        respond(200, { id: 5, name: 'Lunch', start_date: '2026-10-01T00:00:00Z', distance: 1000, total_elevation_gain: 10, moving_time: 600, type: 'Ride', sport_type: 'Ride', gear_id: 'b1', comment_count: 0, kudos_count: 3, map: { summary_polyline: 'abc', polyline: 'full' } });
+        respond(200, { id: 5, name: 'Lunch', start_date: '2026-10-01T00:00:00Z', start_date_local: '2026-09-30T17:00:00Z', distance: 1000, total_elevation_gain: 10, moving_time: 600, type: 'Ride', sport_type: 'Ride', gear_id: 'b1', comment_count: 0, kudos_count: 3, map: { summary_polyline: 'abc', polyline: 'full' } });
         expect(await fetchStravaActivity('token', '5')).toEqual({
-            activity: { id: '5', name: 'Lunch', map: { summary_polyline: 'abc' }, start_date: '2026-10-01T00:00:00Z', distance: 1000, total_elevation_gain: 10, moving_time: 600, type: 'Ride', sport_type: 'Ride', gear_id: 'b1', comment_count: 0 },
+            activity: { id: '5', name: 'Lunch', map: { summary_polyline: 'abc' }, start_date: '2026-10-01T00:00:00Z', start_date_local: '2026-09-30T17:00:00Z', distance: 1000, total_elevation_gain: 10, moving_time: 600, type: 'Ride', sport_type: 'Ride', gear_id: 'b1', comment_count: 0 },
             fullPolyline: 'full',
         });
     });
@@ -638,6 +638,15 @@ describe('fetchActivitiesForYear', () => {
         mockCache([mockActivity({ id: 7, start_date: '2025-06-01T00:00:00Z', type: 'Run' }), mockActivity({ id: 8, start_date: '2025-06-01T00:00:00Z' })]);
         const activities = await fetchActivitiesForYear(creds, 'running', 2025);
         expect(activities.map(a => a.id)).toEqual(['7']);
+    });
+
+    it('uses start_date_local when a late-day ride crosses midnight UTC (#296)', async () => {
+        mockCache([
+            mockActivity({ id: 10, start_date: '2026-01-01T01:30:00Z', start_date_local: '2025-12-31T17:30:00Z' }),
+            mockActivity({ id: 11, start_date: '2025-01-01T01:30:00Z', start_date_local: '2024-12-31T17:30:00Z' }),
+        ]);
+        const activities = await fetchActivitiesForYear(creds, 'cycling', 2025);
+        expect(activities.map(a => a.id)).toEqual(['10']);
     });
 });
 
