@@ -30,6 +30,13 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      # SHA-256 of the signing cert installed builds already carry; a new APK
+      # must match it to install as an update.
+      EXPECTED_SIGNER_SHA256: 37959bfde14bcafdeab07bc222da94807ca40080708a54c9c2656a11afe1b9db
+      HAS_SIGNING_KEY: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 != '' }}
     defaults:
       run:
         working-directory: android
@@ -44,11 +51,45 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # Without a stable key every run signs with a fresh one and the phone
+      # refuses the APK as an update.
+      - name: Install signing key
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/debug.keystore"
+          echo "GRADLE_SIGNING_ARGS=-PdebugKeystore=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
+
       - name: Unit tests, lint, and debug build
-        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+        run: ./gradlew --no-daemon $GRADLE_SIGNING_ARGS testDebugUnitTest lintDebug assembleDebug
+
+      - name: Check APK signer
+        if: env.HAS_SIGNING_KEY == 'true'
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          certs=$("$apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk 2>&1)
+          echo "$certs"
+          actual=$(echo "$certs" | grep -m1 -i 'certificate SHA-256 digest:' | awk '{print $NF}')
+          test "$actual" = "$EXPECTED_SIGNER_SHA256"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: streetsweep-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      # Recreated on every main build so the tag, notes, and download always
+      # point at the latest commit.
+      - name: Publish APK to the android-latest release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && env.HAS_SIGNING_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk streetsweep.apk
+          gh release delete android-latest --cleanup-tag --yes || true
+          gh release create android-latest streetsweep.apk \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Android app (latest)" \
+            --notes "Built from ${GITHUB_SHA::7}. Open this page on your phone, tap streetsweep.apk, and install it."
