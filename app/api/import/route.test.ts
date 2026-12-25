@@ -29,6 +29,18 @@ describe('POST /api/import', () => {
         expect(body.error).toMatch(/unsupported file type/i);
     });
 
+    it('stops reading an oversized upload that sends no Content-Length (#304)', async () => {
+        let sent = 0;
+        const body = new ReadableStream<Uint8Array>({
+            pull(controller) { sent++; controller.enqueue(new Uint8Array(1024 * 1024)); },
+        });
+        const res = await POST(new Request('http://localhost:3888/api/import', {
+            method: 'POST', body, duplex: 'half', headers: { 'Content-Type': 'multipart/form-data; boundary=x' },
+        } as RequestInit));
+        expect(res.status).toBe(413);
+        expect(sent).toBeLessThan(30);
+    });
+
     it('returns 400 when no file is provided', async () => {
         const res = await POST(new Request('http://localhost:3888/api/import', { method: 'POST', body: new FormData() }));
         expect(res.status).toBe(400);

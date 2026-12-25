@@ -1,8 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { useSession, signIn, signOut } from 'next-auth/react';
+import { useSession, signIn } from 'next-auth/react';
 import { LogIn, LogOut } from 'lucide-react';
+import { signOutAndClear } from '@/lib/accountData';
 import { DeleteAccountDialog } from './DeleteAccountDialog';
 import { StravaCreditToggle } from './StravaCreditToggle';
 
@@ -48,7 +49,7 @@ export function AccountButton() {
                                 </a>
                             )}
                             <button
-                                onClick={() => { setShowMenu(false); signOut(); }}
+                                onClick={() => { setShowMenu(false); signOutAndClear(); }}
                                 className="w-full text-left px-4 py-2.5 min-h-[44px] text-sm text-gray-700 hover:bg-gray-100 flex items-center"
                             >
                                 Sign out
