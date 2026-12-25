@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { LatLon, BBox, CoordTuple, Polyline, PolylineList, Route, parseBody } from './validation';
+import { encodeRoads } from './roadEncoding';
+import { LatLon, BBox, CoordTuple, Polyline, PolylineList, RiddenRoads, Route, parseBody } from './validation';
 
 describe('validation primitives', () => {
     it('LatLon accepts finite lat/lon and rejects NaN/Infinity/missing/out-of-range fields', () => {
@@ -48,6 +49,21 @@ describe('validation primitives', () => {
         const tooMany = Array.from({ length: 50_001 }, () => [[0, 0]]);
         expect(PolylineList.safeParse(ok).success).toBe(true);
         expect(PolylineList.safeParse(tooMany).success).toBe(false);
+    });
+});
+
+describe('RiddenRoads (#307)', () => {
+    const roads = [[[47.65881, -117.42605], [47.65912, -117.42557]]];
+
+    it('reads encoded roads and the plain coordinates older tabs send as the same thing', () => {
+        expect(RiddenRoads.parse(encodeRoads(roads as [number, number][][]))).toEqual(roads);
+        expect(RiddenRoads.parse(roads)).toEqual(roads);
+        expect(RiddenRoads.parse([])).toEqual([]);
+    });
+
+    it('rejects more encoded points than any real history holds, and mixed input', () => {
+        expect(RiddenRoads.safeParse(Array.from({ length: 31 }, () => 'a'.repeat(100_000))).success).toBe(false);
+        expect(RiddenRoads.safeParse(['abc', [[1, 2]]]).success).toBe(false);
     });
 });
 
