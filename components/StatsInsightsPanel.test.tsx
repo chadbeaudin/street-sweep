@@ -16,6 +16,9 @@ jest.mock('recharts', () => {
 const sampleInsights: RiderInsights = {
     avgRideHours: 1.5,
     longestRideHours: 5.25,
+    longestRideHoursActivity: { id: '1001', name: 'Endurance MTB Loop', date: '2025-08-14T08:00:00Z' },
+    longestRideDistanceActivity: { id: '1002', name: 'Spokane Century', date: '2025-07-04T07:00:00Z' },
+    biggestClimbActivity: { id: '1003', name: 'Mt. Spokane Summit', date: '2025-09-20T09:00:00Z' },
     avgSpeedMph: 15.2,
     climbingRateFtPerMi: 58,
     everests: 12.4,
@@ -45,7 +48,9 @@ const sampleInsights: RiderInsights = {
     },
     streaks: {
         currentWeeks: 9,
+        currentRange: { startDate: '2026-04-13', endDate: '2026-06-14' },
         longestWeeks: 24,
+        longestRange: { startDate: '2024-03-04', endDate: '2024-08-18' },
         peakMonth: { month: '2025-07', hours: 64, miles: 920, rides: 26 },
     },
     dayOfWeek: [
@@ -71,7 +76,9 @@ const sampleInsights: RiderInsights = {
         avgWatts: 195,
         avgWeightedWatts: 215,
         peakWeightedWatts: 268,
+        peakWeightedWattsActivity: { id: '1004', name: 'Threshold Crits', date: '2026-03-15T10:00:00Z' },
         maxWatts: 940,
+        maxWattsActivity: { id: '1005', name: 'Town Line Sprint', date: '2026-04-02T17:00:00Z' },
         avgVariabilityIndex: 1.1,
         monthlyEfficiency: [
             { month: '2026-03', ef: 1.42, avgWeightedWatts: 210, avgHr: 148, rides: 14 },
@@ -82,7 +89,9 @@ const sampleInsights: RiderInsights = {
         ridesWithHr: 210,
         avgHr: 144,
         observedMaxHr: 192,
+        observedMaxHrActivity: { id: '1006', name: 'Hill Climb Race', date: '2024-06-22T09:00:00Z' },
         recentMaxHr: 188,
+        recentMaxHrActivity: { id: '1007', name: 'VO2 Intervals', date: '2026-05-10T08:00:00Z' },
         avgAerobicEfficiency: 1.46,
         intensityBuckets: [
             { key: 'easy', label: 'Easy (<75%)', rides: 90, hours: 160 },
@@ -285,5 +294,157 @@ describe('StatsDialog Rider Insights view', () => {
         expect(screen.getByText('Unique Roads Covered')).toBeInTheDocument();
         expect(screen.getByText('Spokane, WA')).toBeInTheDocument();
         expect(screen.getByText('29.1%')).toBeInTheDocument();
+    });
+
+    it('links every single-activity stat to its Strava activity and omits link for Garmin FTP', async () => {
+        global.fetch = jest.fn((url: string) => Promise.resolve({
+            ok: true,
+            json: async () => (
+                url === '/api/stats'
+                    ? sampleStats
+                    : url === '/api/biometrics'
+                        ? sampleBiometrics
+                        : { readings: [{ value: 290, date: '2025-01-10', activityId: '2001' }, { value: 278, date: '2026-04-01', activityId: '2002' }] }
+            ),
+        })) as unknown as typeof fetch;
+
+        render(
+            <UnitsProvider>
+                <StatsDialog
+                    isOpen={true}
+                    onClose={jest.fn()}
+                    riddenRoads={[[[47.65, -117.4], [47.66, -117.39]]]}
+                    activityElevations={[]}
+                    activityTypes={[]}
+                    stravaCredentials={{ sessionLinked: true }}
+                    activityMode="cycling"
+                />
+            </UnitsProvider>
+        );
+
+        await screen.findByText('430');
+        fireEvent.click(screen.getByRole('tab', { name: 'Saddle & Effort' }));
+
+        const linkFor = (text: string | RegExp) => screen.getByRole('link', { name: text });
+
+        // Spotlight records
+        const longestTime = linkFor('5h 15m');
+        expect(longestTime).toHaveAttribute('href', 'https://www.strava.com/activities/1001');
+        expect(longestTime).toHaveAttribute('target', '_blank');
+        expect(longestTime).toHaveAttribute('rel', 'noopener noreferrer');
+        expect(longestTime.getAttribute('title')).toContain('Endurance MTB Loop');
+
+        expect(linkFor('104 mi longest dist')).toHaveAttribute('href', 'https://www.strava.com/activities/1002');
+        expect(linkFor('7,850')).toHaveAttribute('href', 'https://www.strava.com/activities/1003');
+
+        // Power & W/kg records
+        expect(linkFor(/3\.71\s*W\/kg/)).toHaveAttribute('href', 'https://www.strava.com/activities/2002');
+        expect(linkFor(/268\s*W/)).toHaveAttribute('href', 'https://www.strava.com/activities/1004');
+        expect(linkFor('940W max')).toHaveAttribute('href', 'https://www.strava.com/activities/1005');
+
+        // Heart rate records
+        expect(linkFor(/192\s*bpm/)).toHaveAttribute('href', 'https://www.strava.com/activities/1006');
+        expect(linkFor('188 bpm (12 mo)')).toHaveAttribute('href', 'https://www.strava.com/activities/1007');
+
+        // FTP Progression (Current != Peak)
+        expect(linkFor(/Latest.*2026/)).toHaveAttribute('href', 'https://www.strava.com/activities/2002');
+        expect(linkFor(/278\s*W/)).toHaveAttribute('href', 'https://www.strava.com/activities/2002');
+        expect(linkFor(/290\s*W/)).toHaveAttribute('href', 'https://www.strava.com/activities/2001');
+    });
+
+    it('does not link FTP W/kg card when Garmin is the active FTP source', async () => {
+        global.fetch = jest.fn((url: string) => Promise.resolve({
+            ok: true,
+            json: async () => (
+                url === '/api/stats'
+                    ? sampleStats
+                    : url === '/api/biometrics'
+                        ? { ...sampleBiometrics, ftpSource: 'garmin' }
+                        : { readings: [{ value: 278, date: '2026-04-01', activityId: '2002' }] }
+            ),
+        })) as unknown as typeof fetch;
+
+        render(
+            <UnitsProvider>
+                <StatsDialog
+                    isOpen={true}
+                    onClose={jest.fn()}
+                    riddenRoads={[[[47.65, -117.4], [47.66, -117.39]]]}
+                    activityElevations={[]}
+                    activityTypes={[]}
+                    stravaCredentials={{ sessionLinked: true }}
+                    activityMode="cycling"
+                />
+            </UnitsProvider>
+        );
+
+        await screen.findByText('430');
+        fireEvent.click(screen.getByRole('tab', { name: 'Saddle & Effort' }));
+
+        // Garmin FTP 285W / 75kg = 3.80 W/kg, not tied to a Strava activity
+        expect(screen.getByText('3.80')).toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: /3\.80/ })).not.toBeInTheDocument();
+    });
+
+    it('opens the Timeline tab scoped to that month when clicking Peak Month Ever', async () => {
+        const fetchMock = jest.fn((url: string, init?: RequestInit) => {
+            if (url === '/api/stats') return Promise.resolve({ ok: true, json: async () => sampleStats });
+            if (url === '/api/biometrics') return Promise.resolve({ ok: true, json: async () => sampleBiometrics });
+            if (url === '/api/stats/range') {
+                const body = JSON.parse(String(init?.body ?? '{}'));
+                return Promise.resolve({
+                    ok: true,
+                    json: async () => ({
+                        startDate: body.startDate,
+                        endDate: body.endDate,
+                        activities: [
+                            { id: '3001', name: 'July Peak Ride', date: '2025-07-12T08:00:00Z', miles: 55, elevationFeet: 4200, hours: 3.5, mountainBike: false, isVirtual: false },
+                        ],
+                    }),
+                });
+            }
+            return Promise.resolve({ ok: true, json: async () => ({ readings: [] }) });
+        });
+        global.fetch = fetchMock as unknown as typeof fetch;
+
+        render(
+            <UnitsProvider>
+                <StatsDialog
+                    isOpen={true}
+                    onClose={jest.fn()}
+                    riddenRoads={[[[47.65, -117.4], [47.66, -117.39]]]}
+                    activityElevations={[]}
+                    activityTypes={[]}
+                    stravaCredentials={{ sessionLinked: true }}
+                    activityMode="cycling"
+                />
+            </UnitsProvider>
+        );
+
+        await screen.findByText('430');
+        fireEvent.click(screen.getByRole('tab', { name: 'Saddle & Effort' }));
+
+        const peakBtn = screen.getByRole('button', { name: /Jul 2025/i });
+        fireEvent.click(peakBtn);
+
+        expect(screen.getByRole('tab', { name: 'Timeline' })).toHaveAttribute('aria-selected', 'true');
+        const rideLink = await screen.findByRole('link', { name: 'July Peak Ride' });
+        expect(rideLink).toHaveAttribute('href', 'https://www.strava.com/activities/3001');
+        expect(screen.getByLabelText('Start date')).toHaveValue('2025-07-01');
+        expect(screen.getByLabelText('End date')).toHaveValue('2025-07-31');
+
+        // Go back to Saddle & Effort and click Best streak -> jumps to longest streak range
+        fireEvent.click(screen.getByRole('tab', { name: 'Saddle & Effort' }));
+        fireEvent.click(screen.getByRole('button', { name: /Best: 24 wks/i }));
+        expect(screen.getByRole('tab', { name: 'Timeline' })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByLabelText('Start date')).toHaveValue('2024-03-04');
+        expect(screen.getByLabelText('End date')).toHaveValue('2024-08-18');
+
+        // Go back and click Current streak -> jumps to current streak range
+        fireEvent.click(screen.getByRole('tab', { name: 'Saddle & Effort' }));
+        fireEvent.click(screen.getByRole('button', { name: /9 wks/i }));
+        expect(screen.getByRole('tab', { name: 'Timeline' })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByLabelText('Start date')).toHaveValue('2026-04-13');
+        expect(screen.getByLabelText('End date')).toHaveValue('2026-06-14');
     });
 });

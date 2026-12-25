@@ -82,8 +82,8 @@ describe('fetchCyclingRiddenRoads', () => {
 
     it('counts VirtualRide toward totalCyclingActivities/Elevation but not riddenRoads', async () => {
         const activities = [
-            mockActivity({ id: 1, type: 'Ride', total_elevation_gain: 100, moving_time: 3600 }),
-            mockActivity({ id: 2, type: 'VirtualRide', total_elevation_gain: 50, moving_time: 1800, map: { summary_polyline: REAL_POLYLINE } }),
+            mockActivity({ id: 1, name: 'Outdoor Ride', type: 'Ride', total_elevation_gain: 100, moving_time: 3600 }),
+            mockActivity({ id: 2, name: 'Zwift Ride', type: 'VirtualRide', total_elevation_gain: 50, moving_time: 1800, map: { summary_polyline: REAL_POLYLINE } }),
         ];
         (global.fetch as jest.Mock).mockImplementation((url: string) => {
             if (url.includes('oauth/token')) return Promise.resolve({ ok: true, json: async () => ({ access_token: 'token', scope: 'activity:read' }) });
@@ -99,6 +99,10 @@ describe('fetchCyclingRiddenRoads', () => {
         const result = await fetchCyclingRiddenRoads(creds);
         expect(result.activityMovingTimes).toEqual([3600]); // seconds, for hours in stats (#230)
         expect(result.virtualMovingTimes).toEqual([1800]);
+        expect(result.activityIds).toEqual(['1']);
+        expect(result.activityNames).toEqual(['Outdoor Ride']);
+        expect(result.virtualIds).toEqual(['2']);
+        expect(result.virtualNames).toEqual(['Zwift Ride']);
 
         expect(result.riddenRoads.length).toBe(1); // VirtualRide excluded from real-world roads
         expect(result.totalCyclingActivities).toBe(2); // but counted in the broader total

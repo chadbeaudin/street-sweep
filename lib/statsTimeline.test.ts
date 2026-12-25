@@ -3,6 +3,7 @@ import {
     chooseGranularity,
     filterTimelineActivities,
     formatShortRange,
+    monthRange,
     presetRange,
     sortTimelineActivities,
     summarizeTimeline,
@@ -120,5 +121,8 @@ describe('statsTimeline', () => {
         expect(formatShortRange('2026-01-01', '2026-12-31')).toBe('2026');
         expect(formatShortRange('2026-06-01', '2026-06-30')).toBe('Jun 2026');
         expect(formatShortRange('2026-06-08', '2026-06-14')).toBe('Jun 8–14, 2026');
+        expect(monthRange('2020-06')).toEqual({ startDate: '2020-06-01', endDate: '2020-06-30', label: 'Jun 2020' });
+        expect(monthRange('2024-02')).toEqual({ startDate: '2024-02-01', endDate: '2024-02-29', label: 'Feb 2024' });
+        expect(monthRange('invalid')).toBeNull();
     });
 });

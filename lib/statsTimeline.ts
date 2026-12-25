@@ -116,6 +116,17 @@ export function yearRange(year: number): { startDate: string; endDate: string; l
     return { startDate: `${year}-01-01`, endDate: `${year}-12-31`, label: String(year) };
 }
 
+export function monthRange(ym: string): { startDate: string; endDate: string; label: string } | null {
+    const match = /^(\d{4})-(\d{2})$/.exec(ym);
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    if (month < 1 || month > 12) return null;
+    const startDate = `${match[1]}-${match[2]}-01`;
+    const endDate = toDateOnly(lastDayOfMonthUtc(year, month - 1));
+    return { startDate, endDate, label: formatShortRange(startDate, endDate) };
+}
+
 export function chooseGranularity(startDate: string, endDate: string): TimelineGranularity {
     const start = parseDateOnly(startDate);
     const end = parseDateOnly(endDate);
