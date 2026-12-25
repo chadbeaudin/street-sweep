@@ -21,7 +21,7 @@ import {
     type TimelineSort,
 } from '@/lib/statsTimeline';
 
-interface RangeStep {
+export interface RangeStep {
     startDate: string;
     endDate: string;
     label: string;
@@ -30,6 +30,7 @@ interface RangeStep {
 interface StatsTimelinePanelProps {
     activityMode: 'cycling' | 'running';
     initialYear?: number | null;
+    initialRange?: RangeStep | null;
     availableYears?: number[];
 }
 
@@ -40,7 +41,7 @@ const PRESETS: { id: Exclude<TimelinePreset, 'all'>; label: string }[] = [
     { id: 'ytd', label: 'YTD' },
 ];
 
-export function StatsTimelinePanel({ activityMode, initialYear = null, availableYears = [] }: StatsTimelinePanelProps) {
+export function StatsTimelinePanel({ activityMode, initialYear = null, initialRange = null, availableYears = [] }: StatsTimelinePanelProps) {
     const { units } = useUnits();
     const isRunning = activityMode === 'running';
     const activityNoun = isRunning ? 'run' : 'ride';
@@ -49,12 +50,12 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, available
     const eUnit = elevationUnit(units);
 
     const initialStep = useMemo<RangeStep>(
-        () => (initialYear ? yearRange(initialYear) : presetRange('12m')),
-        [initialYear],
+        () => initialRange ?? (initialYear ? yearRange(initialYear) : presetRange('12m')),
+        [initialRange, initialYear],
     );
 
     const [stack, setStack] = useState<RangeStep[]>([initialStep]);
-    const [activePreset, setActivePreset] = useState<string>(initialYear ? String(initialYear) : '12m');
+    const [activePreset, setActivePreset] = useState<string>(initialRange ? 'custom' : initialYear ? String(initialYear) : '12m');
     const [filter, setFilter] = useState<TimelineFilter>('all');
     const [metric, setMetric] = useState<'hours' | 'miles'>('hours');
     const [sort, setSort] = useState<TimelineSort>('date');
@@ -68,14 +69,17 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, available
     const [dragCurrIdx, setDragCurrIdx] = useState<number | null>(null);
     const didDragRef = useRef(false);
 
-    // Sync when parent jumps to a specific year (e.g. clicking a year bar on Overview).
+    // Sync when parent jumps to a specific range or year (e.g. clicking Peak Month Ever or a year bar).
     useEffect(() => {
-        if (initialYear !== null && initialYear !== undefined) {
+        if (initialRange) {
+            setStack([initialRange]);
+            setActivePreset('custom');
+        } else if (initialYear !== null && initialYear !== undefined) {
             const yr = yearRange(initialYear);
             setStack([yr]);
             setActivePreset(String(initialYear));
         }
-    }, [initialYear]);
+    }, [initialRange, initialYear]);
 
     // Reset cache when activity mode switches.
     useEffect(() => {
