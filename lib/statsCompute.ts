@@ -43,7 +43,8 @@ const MAX_CITIES = 5;
 // v19: moving-time (minutes) Eddington number.
 // v21: Training Load daily effort + climbing Eddington (#300).
 // v22: Strava activity references for single-activity records (longest ride, biggest climb, peak power, max HR) (#311).
-export const STATS_VERSION = 22;
+// v23: Weekly streak start/end date ranges for Timeline drill-down (#311).
+export const STATS_VERSION = 23;
 
 interface CityStats {
     name: string;

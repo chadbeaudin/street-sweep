@@ -48,7 +48,9 @@ const sampleInsights: RiderInsights = {
     },
     streaks: {
         currentWeeks: 9,
+        currentRange: { startDate: '2026-04-13', endDate: '2026-06-14' },
         longestWeeks: 24,
+        longestRange: { startDate: '2024-03-04', endDate: '2024-08-18' },
         peakMonth: { month: '2025-07', hours: 64, miles: 920, rides: 26 },
     },
     dayOfWeek: [
@@ -430,5 +432,19 @@ describe('StatsDialog Rider Insights view', () => {
         expect(rideLink).toHaveAttribute('href', 'https://www.strava.com/activities/3001');
         expect(screen.getByLabelText('Start date')).toHaveValue('2025-07-01');
         expect(screen.getByLabelText('End date')).toHaveValue('2025-07-31');
+
+        // Go back to Saddle & Effort and click Best streak -> jumps to longest streak range
+        fireEvent.click(screen.getByRole('tab', { name: 'Saddle & Effort' }));
+        fireEvent.click(screen.getByRole('button', { name: /Best: 24 wks/i }));
+        expect(screen.getByRole('tab', { name: 'Timeline' })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByLabelText('Start date')).toHaveValue('2024-03-04');
+        expect(screen.getByLabelText('End date')).toHaveValue('2024-08-18');
+
+        // Go back and click Current streak -> jumps to current streak range
+        fireEvent.click(screen.getByRole('tab', { name: 'Saddle & Effort' }));
+        fireEvent.click(screen.getByRole('button', { name: /9 wks/i }));
+        expect(screen.getByRole('tab', { name: 'Timeline' })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByLabelText('Start date')).toHaveValue('2026-04-13');
+        expect(screen.getByLabelText('End date')).toHaveValue('2026-06-14');
     });
 });

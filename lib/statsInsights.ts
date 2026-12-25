@@ -58,6 +58,11 @@ export interface PeakMonthStat {
     rides: number;
 }
 
+export interface StreakRange {
+    startDate: string; // YYYY-MM-DD (inclusive)
+    endDate: string;   // YYYY-MM-DD (inclusive)
+}
+
 export interface MonthlyEfficiencyPoint {
     month: string; // YYYY-MM
     ef: number; // weighted watts / avg HR
@@ -172,7 +177,9 @@ export interface RiderInsights {
     ytd: YtdComparison;
     streaks: {
         currentWeeks: number;
+        currentRange?: StreakRange;
         longestWeeks: number;
+        longestRange?: StreakRange;
         peakMonth: PeakMonthStat | null;
     };
     dayOfWeek: DayOfWeekStat[];
@@ -681,24 +688,48 @@ export function computeRiderInsights(
 
     const sortedWeeks = Array.from(activeWeekStarts).sort((a, b) => a - b);
     let longestWeeks = 0;
+    let longestStartMs: number | null = null;
+    let longestEndMs: number | null = null;
     let run = 0;
+    let runStartMs: number | null = null;
     for (let i = 0; i < sortedWeeks.length; i++) {
-        if (i === 0 || sortedWeeks[i] - sortedWeeks[i - 1] === MS_PER_WEEK) {
-            run += 1;
-        } else {
+        if (i === 0 || sortedWeeks[i] - sortedWeeks[i - 1] !== MS_PER_WEEK) {
             run = 1;
+            runStartMs = sortedWeeks[i];
+        } else {
+            run += 1;
         }
-        if (run > longestWeeks) longestWeeks = run;
+        if (run > longestWeeks) {
+            longestWeeks = run;
+            longestStartMs = runStartMs;
+            longestEndMs = sortedWeeks[i];
+        }
     }
+    const longestRange: StreakRange | undefined = longestWeeks > 0 && longestStartMs !== null && longestEndMs !== null
+        ? {
+            startDate: new Date(longestStartMs).toISOString().slice(0, 10),
+            endDate: new Date(longestEndMs + 6 * MS_PER_DAY).toISOString().slice(0, 10),
+        }
+        : undefined;
 
+    const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
     const thisWeek = weekStartMs(now);
     const lastWeek = thisWeek - MS_PER_WEEK;
     let currentWeeks = 0;
-    let cursor = activeWeekStarts.has(thisWeek) ? thisWeek : (activeWeekStarts.has(lastWeek) ? lastWeek : null);
+    const currentEndWeekMs = activeWeekStarts.has(thisWeek) ? thisWeek : (activeWeekStarts.has(lastWeek) ? lastWeek : null);
+    let currentStartWeekMs: number | null = null;
+    let cursor = currentEndWeekMs;
     while (cursor !== null && activeWeekStarts.has(cursor)) {
         currentWeeks += 1;
+        currentStartWeekMs = cursor;
         cursor -= MS_PER_WEEK;
     }
+    const currentRange: StreakRange | undefined = currentWeeks > 0 && currentStartWeekMs !== null && currentEndWeekMs !== null
+        ? {
+            startDate: new Date(currentStartWeekMs).toISOString().slice(0, 10),
+            endDate: new Date(Math.min(currentEndWeekMs + 6 * MS_PER_DAY, todayMs)).toISOString().slice(0, 10),
+        }
+        : undefined;
 
     let peakMonth: PeakMonthStat | null = null;
     for (const [month, vals] of monthTotals) {
@@ -811,7 +842,9 @@ export function computeRiderInsights(
         ytd,
         streaks: {
             currentWeeks,
+            ...(currentRange ? { currentRange } : {}),
             longestWeeks,
+            ...(longestRange ? { longestRange } : {}),
             peakMonth,
         },
         dayOfWeek,
