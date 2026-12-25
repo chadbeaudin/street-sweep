@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { NextResponse } from 'next/server';
+import { errorResponse, ServerBusyError } from './apiErrors';
+import { BodyTooLargeError, DEFAULT_BODY_BYTES, withRequestBody } from './requestBody';
 
 // Security-review finding: no request-body schema validation existed on any
 // API route -- handlers destructured request.json() and trusted TypeScript
@@ -53,19 +55,22 @@ export const Route = z.array(RoutePoint).max(200_000);
 export const RoutingOptions = z.record(z.string(), z.any()).optional();
 
 /**
- * Parses `request.json()` against `schema`, returning either the validated
- * data or a ready-to-return 400 NextResponse. Callers check `'error' in
+ * Parses the JSON body, up to `maxBytes` of it, against `schema`, returning either
+ * the validated data or a ready-to-return error NextResponse. Callers check `'error' in
  * result` and return it directly on failure -- keeps route handlers from
  * repeating the same try/parse/format-error boilerplate.
  */
 export async function parseBody<T extends z.ZodTypeAny>(
     request: Request,
-    schema: T
+    schema: T,
+    maxBytes = DEFAULT_BODY_BYTES,
 ): Promise<{ data: z.infer<T> } | { error: NextResponse }> {
     let json: unknown;
     try {
-        json = await request.json();
-    } catch {
+        json = await withRequestBody(request, maxBytes, body => JSON.parse(body.toString('utf8')));
+    } catch (error) {
+        if (error instanceof BodyTooLargeError) return { error: NextResponse.json({ error: 'That request is too large.' }, { status: 413 }) };
+        if (error instanceof ServerBusyError) return { error: errorResponse(error, 'Request body rejected:', error.message) };
         return { error: NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 }) };
     }
     const result = schema.safeParse(json);

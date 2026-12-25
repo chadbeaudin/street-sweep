@@ -4,7 +4,7 @@ import { DEFAULT_AVOID_STRENGTH, DEFAULT_PREFER_STRENGTH } from '@/lib/markedRoa
 import { joinContiguousSegments } from '@/lib/joinContiguousSegments';
 import dynamic from 'next/dynamic';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { useSession, signIn, signOut } from 'next-auth/react';
+import { useSession, signIn } from 'next-auth/react';
 import { Loader2, Undo2, Redo2, Settings2, ChevronDown, Eraser, Settings, BarChart3, Home as HomeIcon, X, Menu, MoreVertical, Download, Sparkles, ThumbsUp, Bike, Footprints } from 'lucide-react';
 import { AccountButton } from '@/components/AccountButton';
 import { shouldShowStatsButton } from '@/lib/stats';
@@ -32,7 +32,8 @@ const DetourToleranceDialog = dynamic(() => import('@/components/DetourTolerance
 import { useUnits } from '@/components/UnitsContext';
 import { elevationFromFeet, elevationUnit } from '@/lib/units';
 import { homeToPrepend, isCoordinateLabel } from '@/lib/startFromHome';
-import { getCachedRoads, setCachedRoads, clearCachedRoads, getCachedPrecomputedRoads, setCachedPrecomputedRoads, clearCachedPrecomputedRoads } from '@/lib/stravaCache';
+import { getCachedRoads, setCachedRoads, getCachedPrecomputedRoads, setCachedPrecomputedRoads, rideCacheKey } from '@/lib/stravaCache';
+import { ROUTING_OPTIONS_KEY, signOutAndClear } from '@/lib/accountData';
 import { getAffectedSegmentIndices, applyMovedPoint, insertWaypointAtSegment, removeWaypoint, setSegment, Waypoint, loopTwinIndex } from '@/lib/pointMove';
 import { RouteSnapshot, undo, redo, shouldAddComputedEndpoint, dropStaleComputedEndpoint } from '@/lib/routeHistory';
 import { NO_ANCHORS, firstAnchor, lastAnchor, segmentCrossesArea, shiftAnchorsForDelete, shiftAnchorsForInsert, type AreaAnchors } from '@/lib/areaLegs';
@@ -143,13 +144,13 @@ export default function Home() {
     const routingOptionsFirstSaveRef = useRef(true);
     useEffect(() => {
         try {
-            const saved = localStorage.getItem('streetsweep_routing_options');
+            const saved = localStorage.getItem(ROUTING_OPTIONS_KEY);
             if (saved) setRoutingOptions(prev => ({ ...prev, ...JSON.parse(saved) }));
         } catch { /* ignore malformed storage */ }
     }, []);
     useEffect(() => {
         if (routingOptionsFirstSaveRef.current) { routingOptionsFirstSaveRef.current = false; return; }
-        try { localStorage.setItem('streetsweep_routing_options', JSON.stringify(routingOptions)); } catch { /* ignore */ }
+        try { localStorage.setItem(ROUTING_OPTIONS_KEY, JSON.stringify(routingOptions)); } catch { /* ignore */ }
     }, [routingOptions]);
     const setAvoidedRoads = useCallback((avoidedRoads: [number, number][][]) => setRoutingOptions(ro => ({ ...ro, avoidedRoads })), []);
     useMarkedRoadsSync('/api/avoided-roads', sessionStatus, routingOptions.avoidedRoads, setAvoidedRoads);
@@ -481,7 +482,7 @@ export default function Home() {
             if (syncedAthleteIdRef.current === athleteId) return;
             syncedAthleteIdRef.current = athleteId;
             if (typeof user?.stravaConnected === 'boolean') {
-                if (user.stravaConnected) setStravaCredentials({ sessionLinked: true });
+                if (user.stravaConnected) setStravaCredentials({ sessionLinked: true, athleteId });
                 return;
             }
             (async () => {
@@ -490,12 +491,15 @@ export default function Home() {
                     if (!res.ok) return;
                     const { connected } = await res.json();
                     if (!connected) return;
-                    setStravaCredentials({ sessionLinked: true });
+                    setStravaCredentials({ sessionLinked: true, athleteId });
                 } catch { /* ignore -- falls back to whatever stravaCredentials already had */ }
             })();
         } else if (syncedAthleteIdRef.current) {
             syncedAthleteIdRef.current = null;
             setStravaCredentials({});
+            setStravaRoads(null);
+            setStravaElevations([]);
+            setStravaTypes([]);
         }
     }, [session]);
 
@@ -511,7 +515,7 @@ export default function Home() {
             return;
         }
 
-        const credentialsKey = JSON.stringify({ ...stravaCredentials, activityMode });
+        const credentialsKey = rideCacheKey(stravaCredentials.athleteId, activityMode);
 
         setStravaError(null);
         setIsStravaLoading(true);
@@ -574,7 +578,7 @@ export default function Home() {
         setMatchedRiddenTiles(new Set());
         if (!hasStravaCreds(stravaCredentials)) { setPrecomputedRidden(null); setIsRiddenComputing(false); return; }
         if (stravaRefreshKey > 0) { setPrecomputedRidden(null); return; } // forced resync: don't paint stale cache
-        const credentialsKey = JSON.stringify({ ...stravaCredentials, activityMode });
+        const credentialsKey = rideCacheKey(stravaCredentials.athleteId, activityMode);
         let cancelled = false;
         getCachedPrecomputedRoads(credentialsKey).then(cachedTiles => {
             if (cancelled || !cachedTiles) return;
@@ -602,7 +606,7 @@ export default function Home() {
         riddenAbortControllerRef.current = new AbortController();
         const signal = riddenAbortControllerRef.current.signal;
         const fetchBbox = riddenBboxForTiles(missing);
-        const credentialsKey = JSON.stringify({ ...stravaCredentials, activityMode });
+        const credentialsKey = rideCacheKey(stravaCredentials.athleteId, activityMode);
         let cancelled = false;
         let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -2346,7 +2350,7 @@ export default function Home() {
                                         <>
                                             <StravaCreditToggle className="border-b border-gray-100" />
                                             <button
-                                                onClick={() => { signOut(); setShowMobileMenu(false); }}
+                                                onClick={() => { signOutAndClear(); setShowMobileMenu(false); }}
                                                 className="w-full text-left px-4 py-2.5 min-h-[44px] text-sm text-gray-700 hover:bg-gray-100 flex items-center border-b border-gray-100"
                                             >
                                                 {`Sign out (${session.user.name ?? 'account'})`}

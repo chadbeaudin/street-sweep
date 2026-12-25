@@ -15,11 +15,7 @@ import { resetRateLimits } from '@/lib/rateLimit';
 import { POST } from './route';
 
 function req(body: unknown): Request {
-    return {
-        method: 'POST',
-        headers: { get: () => null },
-        json: async () => body,
-    } as unknown as Request;
+    return new Request('http://localhost/api/stats/range', { method: 'POST', body: JSON.stringify(body) });
 }
 
 describe('POST /api/stats/range', () => {

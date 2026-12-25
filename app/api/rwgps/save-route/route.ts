@@ -7,6 +7,7 @@ import { sessionUserId, getRwgpsToken } from '@/lib/rwgpsToken';
 import { buildGpxCourse } from '@/lib/gpx';
 import { uploadRouteToRwgps, deleteRwgpsRoute, RwgpsRouteId, RwgpsRouteName } from '@/lib/rwgps';
 import { Route, parseBody } from '@/lib/validation';
+import { ROUTE_BODY_BYTES } from '@/lib/requestBody';
 
 const Body = z.object({ route: Route.min(2), name: RwgpsRouteName, oldRouteId: RwgpsRouteId });
 
@@ -18,7 +19,7 @@ async function handlePOST(req: Request) {
         const accessToken = await getRwgpsToken(userId);
         if (!accessToken) return NextResponse.json({ error: 'Connect RideWithGPS first' }, { status: 401 });
 
-        const parsed = await parseBody(req, Body);
+        const parsed = await parseBody(req, Body, ROUTE_BODY_BYTES);
         if ('error' in parsed) return parsed.error;
         const { route, name, oldRouteId } = parsed.data;
 

@@ -26,10 +26,7 @@ jest.mock('@/lib/metrics', () => ({
 }));
 
 function makeReq(body: unknown): NextRequest {
-    return {
-        json: async () => body,
-        headers: new Headers(),
-    } as unknown as NextRequest;
+    return new Request('http://localhost/api/step', { method: 'POST', body: JSON.stringify(body) }) as unknown as NextRequest;
 }
 
 function makeMockGraph(overrides: Partial<Record<string, any>> = {}) {
@@ -103,6 +100,20 @@ describe('POST /api/step', () => {
         const body = await res.json();
         expect(body.snappedPoint).toEqual({ lat: 47.6005, lon: -117.4 });
         expect(body.path).toEqual([]);
+    });
+
+    it('loads only the streets around the clicks when the view is too dense to route whole (#304)', async () => {
+        const dense = { elements: [{ type: 'way', id: 1, nodes: new Array(500_001).fill(1), tags: {} }] };
+        const nearby = { elements: [{ type: 'way', id: 2, nodes: [1, 2], tags: {} }] };
+        (fetchOSMData as jest.Mock).mockResolvedValueOnce(dense).mockResolvedValueOnce(nearby);
+        await POST(makeReq({ point: { lat: 47.6, lon: -117.4 }, bbox: { south: 47.45, west: -117.55, north: 47.75, east: -117.25 } }));
+
+        const [wide, tight] = (fetchOSMData as jest.Mock).mock.calls.map(([b]) => b);
+        expect(wide.north - wide.south).toBeGreaterThan(0.3);
+        expect(tight.north - tight.south).toBeLessThan(0.1);
+        const [builtBbox, builtFrom] = (StreetGraph.getCachedGraphAsync as jest.Mock).mock.calls[0];
+        expect(builtBbox).toEqual(tight);
+        expect(builtFrom).toBe(nearby);
     });
 
     it('combines manualRoute traversal penalties with ridden penalties during pathfinding', async () => {

@@ -54,6 +54,36 @@ describe('POST /api/generate', () => {
         expect(data).not.toHaveProperty('stack');
     });
 
+    it('gives its map budget back after a failure, so later requests are not left waiting (#304)', async () => {
+        mockedFetchOSM.mockRejectedValue(new Error('OSM fetch failed'));
+        const large = { north: 39.2, south: 38.8, east: -104.5, west: -104.9 };
+        for (let i = 0; i < 3; i++) await POST(makeRequest({ bbox: large }));
+        expect(mockedFetchOSM).toHaveBeenCalledTimes(3);
+    });
+
+    describe('when the view is too dense to route whole (#304)', () => {
+        const dense = { elements: [{ type: 'way', id: 1, nodes: new Array(500_001).fill(1), tags: {} }] } as any;
+        const nearby = { elements: [{ type: 'way', id: 2, nodes: [1, 2], tags: {} }] } as any;
+        const wideView = { north: 39.2, south: 38.8, east: -104.5, west: -104.9 };
+
+        it('routes points on just the streets along the way', async () => {
+            mockedFetchOSM.mockResolvedValueOnce(dense);
+            (fetchOSMDataForRegions as jest.Mock).mockResolvedValueOnce(nearby);
+            await POST(makeRequest({ bbox: wideView, selectedPoints: [{ lat: 39.01, lon: -104.7 }, { lat: 39.02, lon: -104.7 }] }));
+            expect(mockedGetCachedGraph.mock.calls[0][1]).toBe(nearby);
+        });
+
+        it('turns away a drawn area that is itself that dense', async () => {
+            mockedFetchOSM.mockResolvedValueOnce(dense);
+            (fetchOSMDataForRegions as jest.Mock).mockResolvedValueOnce(dense);
+            await POST(makeRequest({ bbox: validBbox, selectionBoxes: [wideView] }));
+            const [data, init] = mockJson.mock.calls[0];
+            expect(init?.status).toBe(400);
+            expect(data.error).toMatch(/area is too large/i);
+            expect(mockedGetCachedGraph).not.toHaveBeenCalled();
+        });
+    });
+
     it('does not expose the internal error message (#196)', async () => {
         mockedFetchOSM.mockRejectedValueOnce(new Error('Connection refused'));
         await POST(makeRequest({ bbox: validBbox }));

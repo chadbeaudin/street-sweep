@@ -2,6 +2,8 @@ import { withApiMetrics, incrementMetric, recordGeneratedRoute, routeKind } from
 import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
 import { errorResponse } from '@/lib/apiErrors';
+import { RIDES_BODY_BYTES } from '@/lib/requestBody';
+import { acquireMapBudget, isDenseView } from '@/lib/mapBudget';
 import { fetchOSMData, fetchOSMDataForRegions } from '@/lib/overpass';
 import { buildFetchRegions, bboxArea, FetchRegionTooLargeError } from '@/lib/fetchRegions';
 import type { BoundingBox, OverpassResponse } from '@/lib/types';
@@ -45,8 +47,9 @@ const GenerateBody = z.object({
 });
 
 async function handlePOST(request: Request) {
+    let releaseMap: (() => void) | undefined;
     try {
-        const parsed = await parseBody(request, GenerateBody);
+        const parsed = await parseBody(request, GenerateBody, RIDES_BODY_BYTES);
         if ('error' in parsed) return parsed.error;
 
         const {
@@ -234,7 +237,7 @@ async function handlePOST(request: Request) {
         const regionsArea = regions.reduce((sum, r) => sum + bboxArea(r), 0);
         // Only worth splitting when the corridor is meaningfully smaller than the
         // full rectangle; buildFetchRegions already caps the request count itself.
-        const useRegions = regions.length > 1 && regionsArea < fullArea * 0.8;
+        let useRegions = regions.length > 1 && regionsArea < fullArea * 0.8;
 
         const reuseKey = StreetGraph.reuseKey
             ? StreetGraph.reuseKey(riddenFingerprint ?? polylineSetFingerprint(riddenRoads as [number, number][][] | undefined), routingOptions)
@@ -245,6 +248,7 @@ async function handlePOST(request: Request) {
 
         let osmData: OverpassResponse | null = null;
         if (!graph) {
+            releaseMap = await acquireMapBudget(useRegions ? regionsArea : fullArea);
             try {
                 if (useRegions) {
                     console.log(`${ts()} Fetching OSM data as ${regions.length} corridor regions (${regionsArea.toFixed(4)} sq deg vs ${fullArea.toFixed(4)} full rect).`);
@@ -252,13 +256,17 @@ async function handlePOST(request: Request) {
                 } else {
                     console.log(`${ts()} Fetching OSM data for buffered bbox:`, bufferedBbox);
                     osmData = await fetchOSMData(bufferedBbox);
+                    if (isDenseView(osmData) && regions.length > 0 && regionsArea < fullArea) {
+                        useRegions = true;
+                        osmData = await fetchOSMDataForRegions(regions);
+                    }
                 }
             } catch (osmError: any) {
                 return errorResponse(osmError, `${ts()} OSM fetch failed:`, 'Map data unavailable for this area. The routing servers may be temporarily overloaded — please try again in a moment.', 500, { degraded: true });
             }
             console.log(`${ts()} Fetched ${osmData.elements.length} elements.`);
 
-            if (osmData.skippedTooLarge) {
+            if (osmData.skippedTooLarge || isDenseView(osmData)) {
                 console.warn(`${ts()} Selected area too large for a single request:`, bufferedBbox);
                 incrementMetric('cpp.too_large.area');
                 return NextResponse.json({ error: 'Selected area is too large — zoom in or draw a smaller area and try again.' }, { status: 400 });
@@ -329,6 +337,7 @@ async function handlePOST(request: Request) {
                 ? graph.solveCPPAsync(startPoint, endPoint, manualRoute as [number, number][] | undefined, combinedSelections.length > 0 ? combinedSelections : null, exitRoute as [number, number][] | undefined, approachRoute as [number, number][] | undefined, false, riddenPenalty, selectionPolygons.length > 0 ? selectionPolygons : null, boxElasticityMeters)
                 : graph.solveCPP(startPoint, endPoint, manualRoute as [number, number][] | undefined, combinedSelections.length > 0 ? combinedSelections : null, exitRoute as [number, number][] | undefined, approachRoute as [number, number][] | undefined, false, riddenPenalty, selectionPolygons.length > 0 ? selectionPolygons : null, boxElasticityMeters));
         const solveMs = Date.now() - solveStart;
+        releaseMap?.();
         console.log(`${ts()} Generated circuit with ${circuit.length} points.`);
 
         if (circuit.length === 0) {
@@ -413,6 +422,8 @@ async function handlePOST(request: Request) {
         // downstream of the OSM fetch, which already handles its own errors above.
         // A generic crash here isn't an OSM outage and shouldn't be reported as one.
         return errorResponse(error, `${ts()} Generate failed:`, "Couldn't build a route here. Try again in a moment.");
+    } finally {
+        releaseMap?.();
     }
 }
 

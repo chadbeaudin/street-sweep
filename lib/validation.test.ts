@@ -73,4 +73,12 @@ describe('parseBody', () => {
         expect('error' in result).toBe(true);
         if ('error' in result) expect(result.error.status).toBe(400);
     });
+
+    it('returns a 413 for a body over the limit, and allows it where the route raises the limit (#304)', async () => {
+        const body = JSON.stringify({ foo: 'x'.repeat(2 * 1024 * 1024) });
+        const make = () => new Request('http://localhost/x', { method: 'POST', body });
+        const rejected = await parseBody(make(), schema);
+        expect('error' in rejected && rejected.error.status).toBe(413);
+        expect('data' in await parseBody(make(), schema, 3 * 1024 * 1024)).toBe(true);
+    });
 });

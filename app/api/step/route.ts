@@ -7,6 +7,8 @@ import { StreetGraph, filterRiddenRoadsToBbox } from '@/lib/graph';
 import { z } from 'zod';
 import { LatLon, BBox, PolylineList, RoutingOptions, parseBody } from '@/lib/validation';
 import { buildStepPathCoords, legalSnapEnds, sameOnewayEdgePath, stepFetchBbox } from '@/lib/stepPath';
+import { RIDES_BODY_BYTES } from '@/lib/requestBody';
+import { isDenseView, withMapBudget } from '@/lib/mapBudget';
 import { polylineSetFingerprint } from '@/lib/riddenRoads';
 
 const Body = z.object({
@@ -21,7 +23,7 @@ const Body = z.object({
 
 async function handlePOST(req: NextRequest) {
     try {
-        const parsed = await parseBody(req, Body);
+        const parsed = await parseBody(req, Body, RIDES_BODY_BYTES);
         if ('error' in parsed) return parsed.error;
         const { point, lastPoint, bbox, manualRoute, riddenRoads, riddenFingerprint, routingOptions } = parsed.data;
 
@@ -39,8 +41,19 @@ async function handlePOST(req: NextRequest) {
             north: Math.max(point.lat, lastPoint?.lat ?? point.lat) + BUFFER,
             east: Math.max(point.lon, lastPoint?.lon ?? point.lon) + BUFFER,
         };
-        const graph = StreetGraph.findCachedGraphCovering(clicksArea, reuseKey)
-            ?? await StreetGraph.getCachedGraphAsync(bufferedBbox, await fetchOSMData(bufferedBbox), filterRiddenRoadsToBbox(riddenRoads as [number, number][][] | undefined, bufferedBbox), routingOptions, reuseKey);
+        const loadGraph = async () => {
+            // Checked again now there's room: an earlier click may have just built it.
+            const built = StreetGraph.findCachedGraphCovering(clicksArea, reuseKey);
+            if (built) return built;
+            let area = bufferedBbox;
+            let osmData = await fetchOSMData(area);
+            if (isDenseView(osmData)) {
+                area = stepFetchBbox(point, lastPoint, clicksArea);
+                osmData = await fetchOSMData(area);
+            }
+            return StreetGraph.getCachedGraphAsync(area, osmData, filterRiddenRoadsToBbox(riddenRoads as [number, number][][] | undefined, area), routingOptions, reuseKey);
+        };
+        const graph = StreetGraph.findCachedGraphCovering(clicksArea, reuseKey) ?? await withMapBudget(bufferedBbox, loadGraph);
 
         // Get link IDs that should be penalized: already traversed in the current
         // session (avoid backtracking) and already ridden per Strava (prefer new

@@ -24,10 +24,7 @@ jest.mock('@/lib/metrics', () => ({
 }));
 
 function makeReq(body: unknown): Request {
-    return {
-        json: async () => body,
-        headers: new Headers(),
-    } as unknown as Request;
+    return new Request('http://localhost/api/path', { method: 'POST', body: JSON.stringify(body) });
 }
 
 const VALID_BBOX = { south: 47.59, west: -117.41, north: 47.61, east: -117.39 };
