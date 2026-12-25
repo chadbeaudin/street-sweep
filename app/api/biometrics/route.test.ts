@@ -38,11 +38,7 @@ import { encryptGarminTokens } from '@/lib/garminBiometrics';
 import { GET, PATCH, POST } from './route';
 
 function req(method: string, body?: unknown): Request {
-    return {
-        method,
-        headers: { get: () => null },
-        json: async () => body,
-    } as unknown as Request;
+    return new Request('http://localhost/api/biometrics', { method, body: body === undefined ? undefined : JSON.stringify(body) });
 }
 
 describe('/api/biometrics', () => {

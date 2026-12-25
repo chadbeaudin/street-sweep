@@ -1,7 +1,7 @@
 const mockJson = jest.fn((data: unknown, init?: { status?: number }) => ({ status: init?.status, _data: data }));
 jest.mock('next/server', () => ({ NextResponse: { json: mockJson } }));
 
-import { errorResponse, UserFacingError } from './apiErrors';
+import { errorResponse, ServerBusyError, UserFacingError } from './apiErrors';
 
 let logged: jest.SpyInstance;
 beforeEach(() => { logged = jest.spyOn(console, 'error').mockImplementation(() => {}); });
@@ -23,5 +23,10 @@ describe('errorResponse (#196)', () => {
     it('uses the given status and extra fields', () => {
         errorResponse('not even an Error', 'Generate failed:', 'Map data unavailable.', 503, { degraded: true });
         expect(mockJson).toHaveBeenLastCalledWith({ error: 'Map data unavailable.', degraded: true }, { status: 503 });
+    });
+
+    it('answers 503 when the server is at a memory limit (#304)', () => {
+        errorResponse(new ServerBusyError(), 'Step failed:', 'Generic.');
+        expect(mockJson).toHaveBeenLastCalledWith({ error: 'The server is busy. Try again in a moment.' }, { status: 503 });
     });
 });

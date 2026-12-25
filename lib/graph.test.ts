@@ -1501,6 +1501,23 @@ describe('StreetGraph', () => {
             // Same instance back => served from cache, never evicted and rebuilt.
             expect(StreetGraph.getCachedGraph(hotBbox, hotData)).toBe(hot);
         });
+
+        const withWayNodes = (lat: number, count: number): OverpassResponse => {
+            const data = graphFor(lat);
+            return { ...data, elements: [...data.elements, { type: 'way', id: 101, nodes: new Array(count).fill(999), tags: { highway: 'residential' } }] };
+        };
+
+        test('frees the other cached graphs before building a very large one (#304)', async () => {
+            const cold = bboxFor(10);
+            await StreetGraph.getCachedGraphAsync(cold, graphFor(10));
+            await StreetGraph.getCachedGraphAsync(bboxFor(11), graphFor(11));
+            await StreetGraph.getCachedGraphAsync(bboxFor(12), withWayNodes(12, 300_000));
+            expect(graphCacheSize()).toBe(1);
+        });
+
+        test('refuses an area whose graph could exhaust memory, with a message for the user (#304)', async () => {
+            await expect(StreetGraph.getCachedGraphAsync(bboxFor(13), withWayNodes(13, 800_001))).rejects.toThrow(/too many streets to route at once/);
+        });
     });
 
     describe('findCachedGraphCovering (#110)', () => {

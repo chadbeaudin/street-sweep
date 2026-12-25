@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { errorResponse } from '@/lib/apiErrors';
 import { fetchOSMData } from '@/lib/overpass';
 import { StreetGraph } from '@/lib/graph';
+import { withMapBudget } from '@/lib/mapBudget';
 import { z } from 'zod';
 import { LatLon, BBox, parseBody } from '@/lib/validation';
 
@@ -22,7 +23,7 @@ async function handlePOST(req: NextRequest) {
             east: point.lon + 0.002,
         };
         const graph = (StreetGraph.findCachedGraphCovering ? StreetGraph.findCachedGraphCovering(pointArea) : null)
-            ?? await StreetGraph.getCachedGraphAsync(bbox, await fetchOSMData(bbox));
+            ?? await withMapBudget(bbox, async () => StreetGraph.getCachedGraphAsync(bbox, await fetchOSMData(bbox)));
 
         const snappedId = graph.findClosestNode(point.lat, point.lon);
         if (!snappedId) {

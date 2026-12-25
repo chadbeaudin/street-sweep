@@ -226,3 +226,17 @@ describe('phone layer picker (#251)', () => {
         expect(fs.readFileSync('components/Map.tsx', 'utf8')).toContain('<div className="absolute top-3 left-3 max-md:top-[4.5rem] z-[1000]">');
     });
 });
+
+describe('per-account browser data (#303)', () => {
+    it('keys every ride cache read and write by athlete', () => {
+        expect(page.match(/const credentialsKey = /g)).toHaveLength(3);
+        expect(page.match(/const credentialsKey = rideCacheKey\(stravaCredentials\.athleteId, activityMode\);/g)).toHaveLength(3);
+        expect(page.match(/setStravaCredentials\(\{ sessionLinked: true/g)).toHaveLength(2);
+        expect(page.match(/setStravaCredentials\(\{ sessionLinked: true, athleteId \}\)/g)).toHaveLength(2);
+    });
+
+    it('never signs out without clearing the account data', () => {
+        expect(page).not.toMatch(/\bsignOut\(/);
+        expect(page).toContain('signOutAndClear()');
+    });
+});

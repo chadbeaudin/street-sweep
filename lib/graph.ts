@@ -8,6 +8,9 @@ import { haversineM } from './geometry';
 import { polylineSetFingerprint } from './riddenRoads';
 import { legalSnapEnds } from './stepPath';
 import { recordCacheLookup } from './metrics';
+import { SizedCache } from './sizedCache';
+import { UserFacingError } from './apiErrors';
+import { countWayNodes } from './mapBudget';
 import type { AreaLeg } from './areaLegs';
 import {
     getPolygonBounds,
@@ -79,7 +82,6 @@ const ts = () => `[${new Date().toTimeString().slice(0, 8)}]`;
 
 type BBox = { south: number; west: number; north: number; east: number };
 interface GraphCacheEntry { graph: StreetGraph; timestamp: number; bbox: BBox; reuseKey?: string }
-const GRAPH_CACHE = new Map<string, GraphCacheEntry>();
 const CACHE_TTL = 1000 * 60 * 60; // 1 hour
 // Longest a graph build runs before letting other requests in (#216).
 const BUILD_SLICE_MS = 50;
@@ -92,23 +94,18 @@ const BUILD_SLICE_MS = 50;
 // being unreasonable. Keep only the few most recently used, which is all the
 // /api/step, /api/snap and /api/path reuse this cache exists for needs.
 const GRAPH_CACHE_MAX_ENTRIES = 4;
-
-// `timestamp` is the graph's original build time, not its last use: passing it
-// through on a cache hit keeps the TTL measured from when the data was fetched,
-// so refreshing recency for eviction can't keep a stale graph alive forever.
-function setCachedGraph(key: string, entry: GraphCacheEntry) {
-    GRAPH_CACHE.delete(key);
-    GRAPH_CACHE.set(key, entry);
-    while (GRAPH_CACHE.size > GRAPH_CACHE_MAX_ENTRIES) {
-        const oldestKey = GRAPH_CACHE.keys().next().value;
-        if (oldestKey === undefined) break;
-        GRAPH_CACHE.delete(oldestKey);
-    }
-}
+// Graphs take about 620 bytes a link, so this is about 310MB. A typical
+// selection has around 100k links, but a dense zoomed-out one has over a
+// million and stays cached only on its own (#304).
+const GRAPH_CACHE_MAX_LINKS = 500_000;
+const LINKS_PER_WAY_NODE = 1.7;
+// About 750MB of graph; more could exhaust the heap by itself.
+const MAX_GRAPH_WAY_NODES = 800_000;
+const GRAPH_CACHE = new SizedCache<GraphCacheEntry>(GRAPH_CACHE_MAX_ENTRIES, GRAPH_CACHE_MAX_LINKS);
 
 // Exposed for tests — lets a test assert eviction without reaching into module state.
 export function graphCacheSize(): number {
-    return GRAPH_CACHE.size;
+    return GRAPH_CACHE.count;
 }
 
 // Default penalty for previously-ridden roads. Can be overridden per-request.
@@ -165,7 +162,7 @@ export class StreetGraph {
             const b = entry.bbox;
             if (b.south <= need.south && b.west <= need.west && b.north >= need.north && b.east >= need.east) {
                 console.log(`${ts()} Reusing cached StreetGraph ${key} (covers requested area)`);
-                setCachedGraph(key, entry);
+                GRAPH_CACHE.touch(key);
                 return entry.graph;
             }
         }
@@ -187,6 +184,9 @@ export class StreetGraph {
         const key = StreetGraph.graphCacheKey(bbox, data, riddenRoads, options);
         const cached = StreetGraph.cachedGraphFor(key);
         if (cached) return cached;
+        const wayNodes = countWayNodes(data);
+        if (wayNodes > MAX_GRAPH_WAY_NODES) throw new UserFacingError('That area has too many streets to route at once. Zoom in or draw a smaller area and try again.');
+        GRAPH_CACHE.makeRoom(wayNodes * LINKS_PER_WAY_NODE);
         const newGraph = new StreetGraph();
         await newGraph.buildFromOSMAsync(data, riddenRoads, options);
         return StreetGraph.cacheBuiltGraph(key, newGraph, bbox, reuseKey);
@@ -215,7 +215,7 @@ export class StreetGraph {
             console.log(`${ts()} Returning cached StreetGraph for ${key}`);
             // Re-insert so this counts as the most recently used entry and the
             // eviction below drops a genuinely cold graph instead of this one.
-            setCachedGraph(key, cached);
+            GRAPH_CACHE.touch(key);
             recordCacheLookup('graph', 'memory');
             return cached.graph;
         }
@@ -226,7 +226,7 @@ export class StreetGraph {
     private static cacheBuiltGraph(key: string, graph: StreetGraph, bbox: BBox, reuseKey?: string): StreetGraph {
         // Don't cache empty graphs — OSM data may have been transiently unavailable
         if (graph.graph.getNodesCount() > 0) {
-            setCachedGraph(key, { graph, timestamp: Date.now(), bbox, reuseKey });
+            GRAPH_CACHE.set(key, { graph, timestamp: Date.now(), bbox, reuseKey }, graph.graph.getLinksCount());
         }
         return graph;
     }

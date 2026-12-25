@@ -14,6 +14,8 @@ export function useMarkedRoadsSync(endpoint: string, sessionStatus: string, road
 
     useEffect(() => {
         if (sessionStatus !== 'authenticated') {
+            // These belong to the account that just signed out, not to whoever signs in next.
+            if (sessionStatus === 'unauthenticated' && syncedRef.current !== null) setRoads([]);
             syncedRef.current = null;
             return;
         }

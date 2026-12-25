@@ -1,6 +1,8 @@
 import { BoundingBox, OverpassResponse, OSMElement } from './types';
 import { isRoutableHighway } from './highwayFilter';
 import { splitOversizedRegions } from './fetchRegions';
+import { SizedCache } from './sizedCache';
+import { MAX_FETCH_SPAN_DEG } from './mapBudget';
 import { prisma } from './prisma';
 import { readDiskCache, writeDiskCache } from './osmDiskCache';
 import { outcomeForResponse, recordCacheLookup, recordExternalBreaker, recordExternalCall } from './metrics';
@@ -24,33 +26,38 @@ async function delay(ms: number) {
 
 const ts = () => `[${new Date().toTimeString().slice(0, 8)}]`;
 
-const OSM_CACHE = new Map<string, { data: OverpassResponse; timestamp: number }>();
-const OSM_CELL_CACHE = new Map<string, { elements: OSMElement[]; timestamp: number }>();
 const CACHE_TTL = 1000 * 60 * 60 * 24 * 30; // 30 days — OSM streets are effectively static at this timescale
 const IN_FLIGHT_REQUESTS = new Map<string, Promise<OverpassResponse>>();
 const MAX_INDEXED_CELLS_PER_FETCH = 400;
 
-// OSM_CACHE was unbounded: every distinct ~0.02°-tile bbox ever fetched stayed
-// in memory for the process's whole lifetime. A single ridden-roads overlay
-// recompute alone touches ~1750 tiles (lib/riddenRoadsRefresh.ts), and it can
-// now fire more than once a day (see #85's post-sync trigger) -- confirmed
-// via a prod OOM crash whose heap plateaued around 480-490MB. This tier is
-// purely a hot-path accelerator on top of the disk cache (readDiskCache),
-// which is itself durable and local, so evicting the oldest entries here
-// only costs a fast disk read on a miss, never a network re-fetch -- safe to
-// cap aggressively. Simple insertion-order FIFO eviction (not true LRU) is
-// enough here: this tier's job is smoothing repeat reads within one request
-// burst (a pan/zoom session, one recompute pass), not being a long-lived hot
-// set.
+// These tiers only speed up repeat reads on top of the disk cache, so evicting
+// costs a local file read, not a network fetch. They are capped by size because
+// entries run from a few KB to 146MB, and 629 real ones held 680MB (#304).
 const OSM_CACHE_MAX_ENTRIES = 2000;
-function setOsmCache(key: string, data: OverpassResponse) {
-  OSM_CACHE.delete(key); // re-inserting moves it to the end (most-recent) in Map iteration order
-  OSM_CACHE.set(key, { data, timestamp: Date.now() });
-  while (OSM_CACHE.size > OSM_CACHE_MAX_ENTRIES) {
-    const oldestKey = OSM_CACHE.keys().next().value;
-    if (oldestKey === undefined) break;
-    OSM_CACHE.delete(oldestKey);
+const OSM_CACHE_MAX_BYTES = 120e6;
+const OSM_CELL_CACHE_MAX_BYTES = 60e6;
+const OSM_CACHE = new SizedCache<{ data: OverpassResponse; timestamp: number }>(OSM_CACHE_MAX_ENTRIES, OSM_CACHE_MAX_BYTES);
+const OSM_CELL_CACHE = new SizedCache<{ elements: OSMElement[]; timestamp: number }>(OSM_CACHE_MAX_ENTRIES, OSM_CELL_CACHE_MAX_BYTES);
+
+// Approximate heap use of parsed elements, fitted to measurements of real
+// cached areas; it errs high for ordinary ones.
+export function estimateElementBytes(elements: OSMElement[]): number {
+  let bytes = 0;
+  for (const el of elements) {
+    bytes += 300;
+    if (el.tags) for (const _ in el.tags) bytes += 80;
+    if (el.type === 'way') bytes += (el.geometry?.length ?? 0) * 50 + (el.nodes?.length ?? 0) * 8;
   }
+  return bytes;
+}
+
+export function osmCacheBytes(): number {
+  return OSM_CACHE.size + OSM_CELL_CACHE.size;
+}
+
+function setOsmCache(key: string, data: OverpassResponse) {
+  const bytes = estimateElementBytes(data.elements);
+  if (bytes <= OSM_CACHE_MAX_BYTES) OSM_CACHE.set(key, { data, timestamp: Date.now() }, bytes);
 }
 
 // Public Overpass mirrors allow only ~2 query slots per IP; firing more concurrent
@@ -352,13 +359,7 @@ export function clearOSMCache() {
 }
 
 function setOsmCell(key: string, elements: OSMElement[], now: number) {
-  OSM_CELL_CACHE.delete(key);
-  OSM_CELL_CACHE.set(key, { elements, timestamp: now });
-  while (OSM_CELL_CACHE.size > OSM_CACHE_MAX_ENTRIES) {
-    const oldestKey = OSM_CELL_CACHE.keys().next().value;
-    if (oldestKey === undefined) break;
-    OSM_CELL_CACHE.delete(oldestKey);
-  }
+  OSM_CELL_CACHE.set(key, { elements, timestamp: now }, estimateElementBytes(elements));
 }
 
 function cellRangeForBbox(bbox: BoundingBox) {
@@ -462,7 +463,7 @@ export async function fetchOSMData(requestedBbox: BoundingBox, allowPartialSplit
   // Guard against excessively large bounding boxes that crash mirrors
   const latSpan = Math.abs(bbox.north - bbox.south);
   const lonSpan = Math.abs(bbox.east - bbox.west);
-  if (latSpan > 0.5 || lonSpan > 0.5) {
+  if (latSpan > MAX_FETCH_SPAN_DEG || lonSpan > MAX_FETCH_SPAN_DEG) {
     console.warn(`${ts()} Bounding box too large (${latSpan.toFixed(3)}x${lonSpan.toFixed(3)}), skipping request.`);
     return {
       version: 0.6,
