@@ -97,6 +97,8 @@ export interface RiddenActivities {
     activityDistances: number[]; // meters
     activityStartDates: string[]; // ISO
     activityMovingTimes: number[]; // seconds
+    activityIds?: string[];
+    activityNames?: string[];
     // Broader than riddenRoads: also includes VirtualRide (real cycling
     // effort, no real-world GPS location) for lifetime activity/elevation
     // totals — see isCyclingActivity.
@@ -108,6 +110,8 @@ export interface RiddenActivities {
     virtualElevations: number[];
     virtualStartDates: string[]; // ISO
     virtualMovingTimes: number[]; // seconds
+    virtualIds?: string[];
+    virtualNames?: string[];
     activityEffort?: ActivityEffortSample[];
     virtualEffort?: ActivityEffortSample[];
 }
@@ -198,12 +202,16 @@ export async function fetchCyclingRiddenRoads(creds?: { clientId?: string; clien
         activityDistances: real.map(r => r.a.distance ?? 0),
         activityStartDates: real.map(r => activityLocalDate(r.a)),
         activityMovingTimes: real.map(r => r.a.moving_time ?? 0),
+        activityIds: real.map(r => r.a.id),
+        activityNames: real.map(r => r.a.name ?? ''),
         totalCyclingActivities: allCycling.length,
         totalCyclingElevationGainMeters: allCycling.reduce((sum, a) => sum + (a.total_elevation_gain ?? 0), 0),
         virtualDistances: virtual.map(a => a.distance ?? 0),
         virtualElevations: virtual.map(a => a.total_elevation_gain ?? 0),
         virtualStartDates: virtual.map(a => activityLocalDate(a)),
         virtualMovingTimes: virtual.map(a => a.moving_time ?? 0),
+        virtualIds: virtual.map(a => a.id),
+        virtualNames: virtual.map(a => a.name ?? ''),
         activityEffort: real.map(r => toEffortSample(r.a)),
         virtualEffort: virtual.map(toEffortSample),
     };
