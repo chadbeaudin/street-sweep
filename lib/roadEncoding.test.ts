@@ -1,4 +1,4 @@
-import { ROAD_ENCODING, decodeRoads, encodeRoads } from './roadEncoding';
+import { ROAD_ENCODING, decodeRoads, encodeRoads, encodeRoadsInBbox } from './roadEncoding';
 
 const roads: [number, number][][] = [
     [[47.6588123, -117.4260456], [47.6591234, -117.4255678], [47.6602345, -117.4249789]],
@@ -28,5 +28,21 @@ describe('road encoding (#181)', () => {
 
     it('names the format the client asks for', () => {
         expect(ROAD_ENCODING).toBe('polyline5');
+    });
+});
+
+describe('encodeRoadsInBbox (#307)', () => {
+    const ride = decodeRoads(encodeRoads([roads[0]]))[0];
+    const spokane = { south: 47.65, west: -117.43, north: 47.67, east: -117.41 };
+
+    it('sends only rides in view, without losing any detail', () => {
+        const sent = encodeRoadsInBbox([ride, roads[1]], spokane);
+        expect(decodeRoads(sent!)).toEqual([ride]);
+        expect(encodeRoadsInBbox([ride], spokane)).toEqual(sent);
+    });
+
+    it('passes along having no rides', () => {
+        expect(encodeRoadsInBbox(null, spokane)).toBeNull();
+        expect(encodeRoadsInBbox([], spokane)).toEqual([]);
     });
 });

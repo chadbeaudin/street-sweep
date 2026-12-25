@@ -595,6 +595,7 @@ export async function fetchOSMData(requestedBbox: BoundingBox, allowPartialSplit
         osm3s: { timestamp_osm_base: new Date().toISOString(), copyright: '' },
         elements: merged,
       };
+      if (strip.unavailable) return { ...assembled, unavailable: true };
       if (merged.length > 0) setOsmCache(cacheKey, assembled);
       return assembled;
     }
@@ -727,7 +728,8 @@ export async function fetchOSMData(requestedBbox: BoundingBox, allowPartialSplit
         version: 0.6,
         generator: 'StreetSweep fallback',
         osm3s: { timestamp_osm_base: new Date().toISOString(), copyright: '' },
-        elements: []
+        elements: [],
+        unavailable: true
       };
     } finally {
       IN_FLIGHT_REQUESTS.delete(cacheKey);
