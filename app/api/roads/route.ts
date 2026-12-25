@@ -3,6 +3,7 @@ import { withRateLimit } from '@/lib/rateLimit';
 import { NextRequest, NextResponse } from 'next/server';
 import { errorResponse } from '@/lib/apiErrors';
 import { fetchOSMData } from '@/lib/overpass';
+import { withMapBudget } from '@/lib/mapBudget';
 import { OSMWay, OSMNode } from '@/lib/types';
 import { ROAD_ENCODING, encodeRoads } from '@/lib/roadEncoding';
 import { z } from 'zod';
@@ -26,7 +27,7 @@ async function handlePOST(req: NextRequest) {
 
         let osmData;
         try {
-            osmData = await fetchOSMData(bufferedBbox);
+            osmData = await withMapBudget(bufferedBbox, () => fetchOSMData(bufferedBbox));
         } catch (osmError: any) {
             return errorResponse(osmError, 'Roads API OSM fetch error:', "Couldn't load map roads. Try again in a moment.", 500, { degraded: true });
         }

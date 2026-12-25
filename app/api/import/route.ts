@@ -2,6 +2,7 @@ import { withApiMetrics, incrementMetric } from '@/lib/metrics';
 import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
 import { errorResponse } from '@/lib/apiErrors';
+import { BodyTooLargeError, withRequestBody } from '@/lib/requestBody';
 import { calculateElevationProfile } from '@/lib/elevation';
 import { parseGpxTrack, GpxCoord as Coord } from '@/lib/gpx';
 
@@ -16,6 +17,10 @@ const SEMICIRCLES_TO_DEG = 180 / Math.pow(2, 31);
 // prod OOM fixes elsewhere in this codebase).
 const MAX_IMPORT_FILE_BYTES = 20 * 1024 * 1024; // 20MB
 const MAX_MULTIPART_OVERHEAD_BYTES = 1024 * 1024; // 1MB multipart framing headroom
+
+function fileTooLarge() {
+    return NextResponse.json({ error: `File too large (max ${MAX_IMPORT_FILE_BYTES / (1024 * 1024)}MB)` }, { status: 413 });
+}
 
 function extractTagText(body: string, openTag: string, closeTag: string): string | null {
     const start = body.indexOf(openTag);
@@ -83,20 +88,14 @@ function parseTcx(text: string): Coord[] {
 
 async function handlePOST(request: Request) {
     try {
-        const contentLengthHeader = request.headers.get('content-length');
-        if (contentLengthHeader !== null) {
-            const contentLength = Number(contentLengthHeader);
-            if (Number.isFinite(contentLength) && contentLength > MAX_IMPORT_FILE_BYTES + MAX_MULTIPART_OVERHEAD_BYTES) {
-                return NextResponse.json({ error: `File too large (max ${MAX_IMPORT_FILE_BYTES / (1024 * 1024)}MB)` }, { status: 413 });
-            }
-        }
-        const formData = await request.formData();
+        const formData = await withRequestBody(request, MAX_IMPORT_FILE_BYTES + MAX_MULTIPART_OVERHEAD_BYTES, body =>
+            new Response(new Uint8Array(body), { headers: { 'Content-Type': request.headers.get('content-type') ?? '' } }).formData());
         const file = formData.get('file') as File | null;
         if (!file) {
             return NextResponse.json({ error: 'No file provided' }, { status: 400 });
         }
         if (file.size > MAX_IMPORT_FILE_BYTES) {
-            return NextResponse.json({ error: `File too large (max ${MAX_IMPORT_FILE_BYTES / (1024 * 1024)}MB)` }, { status: 413 });
+            return fileTooLarge();
         }
 
         const name = file.name.toLowerCase();
@@ -125,6 +124,7 @@ async function handlePOST(request: Request) {
 
         return NextResponse.json({ coordinates: coords, elevationProfile, totalDistance: totalDistance.toFixed(2) });
     } catch (err: any) {
+        if (err instanceof BodyTooLargeError) return fileTooLarge();
         return errorResponse(err, 'Route import error:', "Couldn't read that route file. Check that it's a valid GPX, TCX or FIT file.");
     }
 }
