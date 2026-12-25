@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { NextResponse } from 'next/server';
+import { decodeRoads } from './roadEncoding';
 import { errorResponse, ServerBusyError } from './apiErrors';
 import { BodyTooLargeError, DEFAULT_BODY_BYTES, withRequestBody } from './requestBody';
 
@@ -37,6 +38,14 @@ export const Polyline = z.array(CoordTuple).max(20_000);
 // segments within a single request's bbox. 2,000 was tuned for resource
 // exhaustion, not real usage, and rejected legitimate requests.
 export const PolylineList = z.array(Polyline).max(50_000);
+// The rider's roads in view, as encoded polylines (#307); plain coordinates still come
+// from tabs left open during a deploy. The length cap bounds what they decode to: a
+// 906-ride history is about 700,000 characters.
+const MAX_ENCODED_CHARS = 3_000_000;
+const EncodedRoads = z.array(z.string()).max(50_000)
+    .refine(roads => roads.reduce((n, r) => n + r.length, 0) <= MAX_ENCODED_CHARS, { message: 'Too many ridden road points' })
+    .transform(decodeRoads);
+export const RiddenRoads = z.union([EncodedRoads, PolylineList]);
 // A generated route's points carry a fourth value, the construction flag
 // (app/api/generate/route.ts), and optional elevation/flag slots can be null
 // if a DEM lookup missed (#201).

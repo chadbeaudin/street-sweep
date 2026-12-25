@@ -5,7 +5,7 @@ import { errorResponse } from '@/lib/apiErrors';
 import { fetchOSMData } from '@/lib/overpass';
 import { StreetGraph, filterRiddenRoadsToBbox } from '@/lib/graph';
 import { z } from 'zod';
-import { LatLon, BBox, PolylineList, RoutingOptions, parseBody } from '@/lib/validation';
+import { LatLon, BBox, PolylineList, RiddenRoads, RoutingOptions, parseBody } from '@/lib/validation';
 import { buildStepPathCoords, legalSnapEnds, sameOnewayEdgePath, stepFetchBbox } from '@/lib/stepPath';
 import { RIDES_BODY_BYTES } from '@/lib/requestBody';
 import { isDenseView, withMapBudget } from '@/lib/mapBudget';
@@ -16,7 +16,7 @@ const Body = z.object({
     lastPoint: LatLon.optional().nullable(),
     bbox: BBox,
     manualRoute: PolylineList.optional().nullable(),
-    riddenRoads: PolylineList.optional().nullable(),
+    riddenRoads: RiddenRoads.optional().nullable(),
     riddenFingerprint: z.string().max(64).optional(),
     routingOptions: RoutingOptions,
 });
