@@ -10,6 +10,9 @@ import { prisma } from './prisma';
 export const ANDROID_PACKAGE = 'com.streetsweep.app';
 export const ANDROID_SCHEME = 'streetsweep';
 
+// MainActivity appends this to the WebView's User-Agent; renaming it breaks sign-in for installed apps.
+const APP_USER_AGENT_RE = /(^|\s)StreetSweepAndroid\/\d/;
+
 const HANDOFF_PREFIX = 'mobile-handoff:';
 const HANDOFF_TTL_MS = 5 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -22,6 +25,10 @@ export function isValidChallenge(challenge: unknown): challenge is string {
 
 export function challengeForVerifier(verifier: string): string {
     return createHash('sha256').update(verifier).digest('base64url');
+}
+
+export function isAndroidAppRequest(request: Request): boolean {
+    return APP_USER_AGENT_RE.test(request.headers.get('user-agent') ?? '');
 }
 
 function hashCode(code: string): string {
