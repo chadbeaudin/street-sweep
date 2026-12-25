@@ -12,7 +12,7 @@ import { haversineM } from '@/lib/geometry';
 import { calculateElevationProfile } from '@/lib/elevation';
 import { fetchElevationData } from '@/lib/elevationFetch';
 import { z } from 'zod';
-import { BBox, Polyline, PolylineList, LatLon, RoutingOptions, parseBody } from '@/lib/validation';
+import { BBox, Polyline, PolylineList, RiddenRoads, LatLon, RoutingOptions, parseBody } from '@/lib/validation';
 import { buildAreaLegs, distinctAnchors, type AreaAnchors } from '@/lib/areaLegs';
 import { polylineSetFingerprint } from '@/lib/riddenRoads';
 
@@ -25,7 +25,7 @@ const PolygonPoint = z.tuple([
 
 const GenerateBody = z.object({
     bbox: BBox,
-    riddenRoads: PolylineList.optional().nullable(),
+    riddenRoads: RiddenRoads.optional().nullable(),
     riddenFingerprint: z.string().max(64).optional(),
     selectedPoints: z.array(LatLon).max(2_000).optional().nullable(),
     startPoint: LatLon.optional().nullable(),
@@ -327,9 +327,9 @@ async function handlePOST(request: Request) {
             && anchors.polygons.length === selectionPolygons.length
             && distinctAnchors(anchors).length > 1;
         const circuit = importedRoute
-            ? graph.optimizeAlongPath(importedRoute as [number, number][], detourToleranceM ?? 100, riddenPenalty)
+            ? await graph.optimizeAlongPathAsync(importedRoute as [number, number][], detourToleranceM ?? 100, riddenPenalty)
             : ordered
-            ? graph.solveOrderedLegs(
+            ? await graph.solveOrderedLegsAsync(
                 buildAreaLegs(selectedPoints ?? [], (manualSegments ?? []) as [number, number][][], selectionBoxes ?? [], selectionPolygons, anchors!, persistentStart && typeof persistentStart.lat === 'number' ? persistentStart : null),
                 riddenPenalty, boxElasticityMeters,
             )

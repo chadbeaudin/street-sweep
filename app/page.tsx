@@ -11,7 +11,7 @@ import { shouldShowStatsButton } from '@/lib/stats';
 import { boundsOf, placeSuggestedRoute, suggestTargetMessage } from '@/lib/suggestRoute';
 import { preloadAfter } from '@/lib/deferredPreload';
 import { useDelayedFlag } from '@/lib/useDelayedFlag';
-import { ROAD_ENCODING, decodeRoads } from '@/lib/roadEncoding';
+import { ROAD_ENCODING, decodeRoads, encodeRoadsInBbox } from '@/lib/roadEncoding';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { RwgpsHeaderButton } from '@/components/RwgpsHeaderButton';
 import { SwitchRow } from '@/components/SwitchRow';
@@ -37,7 +37,7 @@ import { ROUTING_OPTIONS_KEY, signOutAndClear } from '@/lib/accountData';
 import { getAffectedSegmentIndices, applyMovedPoint, insertWaypointAtSegment, removeWaypoint, setSegment, Waypoint, loopTwinIndex } from '@/lib/pointMove';
 import { RouteSnapshot, undo, redo, shouldAddComputedEndpoint, dropStaleComputedEndpoint } from '@/lib/routeHistory';
 import { NO_ANCHORS, firstAnchor, lastAnchor, segmentCrossesArea, shiftAnchorsForDelete, shiftAnchorsForInsert, type AreaAnchors } from '@/lib/areaLegs';
-import { filterRiddenRoadsToBbox, polylineSetFingerprint } from '@/lib/riddenRoads';
+import { polylineSetFingerprint } from '@/lib/riddenRoads';
 
 import type { MapProps } from '@/components/Map';
 
@@ -774,7 +774,7 @@ export default function Home() {
             const firstArea = firstAnchor(areaAnchorsRef.current);
             const payload = {
                 bbox: currentBbox,
-                riddenRoads: filterRiddenRoadsToBbox(stravaRoadsRef.current, riddenFilterBbox),
+                riddenRoads: encodeRoadsInBbox(stravaRoadsRef.current, riddenFilterBbox),
                 riddenFingerprint: riddenFingerprintRef.current,
                 selectedPoints: currentPoints,
                 startPoint: routingOptionsRef.current.startFromHome ? startPointRef.current : null,
@@ -1328,7 +1328,7 @@ export default function Home() {
                         bbox: currentBbox,
                         // Pass context so the step pathfinder avoids already-traversed streets
                         manualRoute: manualRouteRef.current,
-                        riddenRoads: filterRiddenRoadsToBbox(stravaRoadsRef.current, currentBbox),
+                        riddenRoads: encodeRoadsInBbox(stravaRoadsRef.current, currentBbox),
                         riddenFingerprint: riddenFingerprintRef.current,
                         routingOptions: routingOptionsRef.current
                     })
@@ -1439,7 +1439,7 @@ export default function Home() {
                     body: JSON.stringify({
                         point: newLatLng,
                         bbox: currentBbox,
-                        riddenRoads: filterRiddenRoadsToBbox(stravaRoadsRef.current, currentBbox),
+                        riddenRoads: encodeRoadsInBbox(stravaRoadsRef.current, currentBbox),
                         riddenFingerprint: riddenFingerprintRef.current,
                         routingOptions: routingOptionsRef.current
                     })
@@ -1473,7 +1473,7 @@ export default function Home() {
                             bbox: currentBbox,
                             // When moving a point, only penalize segments that aren't being recalculated
                             manualRoute: updatedSegments.filter((_, i) => !affectedIndices.includes(i)),
-                            riddenRoads: filterRiddenRoadsToBbox(stravaRoadsRef.current, currentBbox),
+                            riddenRoads: encodeRoadsInBbox(stravaRoadsRef.current, currentBbox),
                             riddenFingerprint: riddenFingerprintRef.current,
                             routingOptions: routingOptionsRef.current
                         })
@@ -1556,7 +1556,7 @@ export default function Home() {
                         lastPoint: p1,
                         bbox: currentBbox,
                         manualRoute: newRoute.filter((_, i) => i !== segmentToRoute),
-                        riddenRoads: filterRiddenRoadsToBbox(stravaRoadsRef.current, currentBbox),
+                        riddenRoads: encodeRoadsInBbox(stravaRoadsRef.current, currentBbox),
                         riddenFingerprint: riddenFingerprintRef.current,
                         routingOptions: routingOptionsRef.current
                     })
@@ -1612,7 +1612,7 @@ export default function Home() {
                     body: JSON.stringify({
                         point: rawPoint,
                         bbox: currentBbox,
-                        riddenRoads: filterRiddenRoadsToBbox(stravaRoadsRef.current, currentBbox),
+                        riddenRoads: encodeRoadsInBbox(stravaRoadsRef.current, currentBbox),
                         riddenFingerprint: riddenFingerprintRef.current,
                         routingOptions: routingOptionsRef.current,
                     }),
@@ -1643,7 +1643,7 @@ export default function Home() {
                             lastPoint: pBefore,
                             bbox: currentBbox,
                             manualRoute: excludeForPenalty,
-                            riddenRoads: filterRiddenRoadsToBbox(stravaRoadsRef.current, currentBbox),
+                            riddenRoads: encodeRoadsInBbox(stravaRoadsRef.current, currentBbox),
                             riddenFingerprint: riddenFingerprintRef.current,
                             routingOptions: routingOptionsRef.current,
                         }),
@@ -1663,7 +1663,7 @@ export default function Home() {
                             lastPoint: snappedPoint,
                             bbox: currentBbox,
                             manualRoute: excludeForPenalty,
-                            riddenRoads: filterRiddenRoadsToBbox(stravaRoadsRef.current, currentBbox),
+                            riddenRoads: encodeRoadsInBbox(stravaRoadsRef.current, currentBbox),
                             riddenFingerprint: riddenFingerprintRef.current,
                             routingOptions: routingOptionsRef.current,
                         }),

@@ -301,4 +301,23 @@ describe('fetchOSMData cell-level cache reuse (#263)', () => {
         expect(secondBody).toMatch(/\(47\.66\d*,-117\.39\d*,47\.665\d*,-117\.38\d*\)/);
         expect(panned.elements.map(e => e.id)).toEqual(expect.arrayContaining([201, 202]));
     });
+
+    it('does not remember an area whose new strip could not be fetched (#309)', async () => {
+        const way = (id: number, lat: number) => ({ type: 'way', id, nodes: [1, 2], geometry: [{ lat, lon: -117.289 }, { lat: lat + 0.001, lon: -117.288 }], tags: { highway: 'residential' } });
+        const before = { south: 47.750, west: -117.290, north: 47.760, east: -117.280 };
+        const panned = { south: 47.755, west: -117.290, north: 47.765, east: -117.280 };
+        (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ elements: [way(301, 47.756)] }) });
+        await fetchOSMData(before);
+
+        (global.fetch as jest.Mock).mockResolvedValue({ ok: false, status: 504, text: async () => 'down' });
+        const partial = await fetchOSMData(panned);
+        expect(partial.unavailable).toBe(true);
+        expect(partial.elements.map(e => e.id)).toEqual([301]);
+
+        resetCircuitBreakers();
+        (global.fetch as jest.Mock).mockResolvedValue({ ok: true, status: 200, json: async () => ({ elements: [way(302, 47.762)] }) });
+        const recovered = await fetchOSMData(panned);
+        expect(recovered.unavailable).toBeUndefined();
+        expect(recovered.elements.map(e => e.id)).toEqual(expect.arrayContaining([301, 302]));
+    });
 });
