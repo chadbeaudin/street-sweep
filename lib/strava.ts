@@ -84,6 +84,28 @@ export function extractStravaId(obj: RawStravaIdObj | null | undefined): string 
     return '';
 }
 
+// Every field the app reads. Strava sends about 60; dropping the rest almost halves
+// the cached list, which is loaded whole on most requests (#308).
+const STORED_FIELDS: Record<Exclude<keyof StravaActivity, 'id' | 'map'>, true> = {
+    name: true, start_date: true, start_date_local: true, distance: true, total_elevation_gain: true, moving_time: true,
+    type: true, sport_type: true, gear_id: true, comment_count: true, device_watts: true, average_watts: true,
+    weighted_average_watts: true, max_watts: true, kilojoules: true, has_heartrate: true, average_heartrate: true,
+    max_heartrate: true, suffer_score: true,
+};
+
+function toStoredActivity(raw: Omit<StravaActivity, 'id'> & RawStravaIdObj): StravaActivity {
+    const fields = raw as unknown as Record<string, unknown>;
+    const kept = Object.fromEntries(Object.keys(STORED_FIELDS).filter(f => fields[f] !== undefined).map(f => [f, fields[f]]));
+    return { id: extractStravaId(raw), map: { summary_polyline: raw.map.summary_polyline }, ...kept } as StravaActivity;
+}
+
+// Compares only stored fields, in a fixed order: Postgres returns stored JSON with
+// its keys rearranged, so comparing it as-is reported a change on every sync (#308).
+function sameActivities(a: StravaActivity[], b: StravaActivity[]): boolean {
+    const normalized = (list: StravaActivity[]) => list.map(x => JSON.stringify(toStoredActivity(x))).sort();
+    return a.length === b.length && JSON.stringify(normalized(a)) === JSON.stringify(normalized(b));
+}
+
 function normalizeCachedActivities(raw: unknown): StravaActivity[] {
     if (!Array.isArray(raw)) return [];
     return raw.map(a => ({ ...a, id: extractStravaId(a as RawStravaIdObj) }));
@@ -438,7 +460,7 @@ async function fetchAllStravaActivitiesWithToken(accessToken: string, after?: nu
             allActivities.push(
                 ...activities
                     .filter(a => a.map && a.map.summary_polyline)
-                    .map(a => ({ ...a, id: extractStravaId(a) })),
+                    .map(toStoredActivity),
             );
             page++;
         }
@@ -493,7 +515,7 @@ export async function syncActivities(athleteId: string, accessToken: string, cac
     const fetched = await fetchAllStravaActivitiesWithToken(accessToken, after);
     const fetchedIds = new Set(fetched.map(a => a.id));
     const activities = after === undefined ? fetched : [...fetched, ...(cachedActivities ?? []).filter(a => !fetchedIds.has(a.id))];
-    const changed = after === undefined ? JSON.stringify(activities) !== JSON.stringify(cachedActivities) : fetched.length > 0;
+    const changed = after === undefined ? !sameActivities(activities, cachedActivities ?? []) : fetched.length > 0;
     console.log(`[Strava] ${after === undefined ? 'Full' : 'Incremental'} activity sync for athlete ${athleteId}: ${fetched.length} fetched, ${activities.length} total`);
     incrementMetric(`usage.strava_sync.${after === undefined ? 'full' : 'incremental'}`);
     const now = new Date();

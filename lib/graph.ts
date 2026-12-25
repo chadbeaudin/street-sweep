@@ -23,6 +23,8 @@ import {
     trimBridgeOverlap,
 } from './graph/geometry';
 import { MinHeap } from './graph/minHeap';
+import { WeightSearch } from './graph/weightSearch';
+import { runInSlices, runToEnd } from './graph/steps';
 
 export {
     getPolygonBounds,
@@ -83,8 +85,6 @@ const ts = () => `[${new Date().toTimeString().slice(0, 8)}]`;
 type BBox = { south: number; west: number; north: number; east: number };
 interface GraphCacheEntry { graph: StreetGraph; timestamp: number; bbox: BBox; reuseKey?: string }
 const CACHE_TTL = 1000 * 60 * 60; // 1 hour
-// Longest a graph build runs before letting other requests in (#216).
-const BUILD_SLICE_MS = 50;
 
 // A cached StreetGraph is big — a large selection holds ~100k edges plus the
 // node/edge spatial indices built over them — and entries live for an hour.
@@ -236,17 +236,11 @@ export class StreetGraph {
     }
 
     public buildFromOSM(data: OverpassResponse, riddenRoads: [number, number][][] | null = null, options?: RoutingOptions) {
-        for (const _ of this.buildSteps(data, riddenRoads, options)) { /* run to completion */ }
+        runToEnd(this.buildSteps(data, riddenRoads, options));
     }
 
     public async buildFromOSMAsync(data: OverpassResponse, riddenRoads: [number, number][][] | null = null, options?: RoutingOptions) {
-        let sliceStart = Date.now();
-        for (const _ of this.buildSteps(data, riddenRoads, options)) {
-            if (Date.now() - sliceStart >= BUILD_SLICE_MS) {
-                await new Promise(resolve => setImmediate(resolve));
-                sliceStart = Date.now();
-            }
-        }
+        await runInSlices(this.buildSteps(data, riddenRoads, options));
     }
 
     // The build, one OSM element per step, so it can run straight through or in slices.
@@ -859,7 +853,7 @@ export class StreetGraph {
     // plain distance rather than the ridden-weighted matching cost, since this is about
     // how far the rider goes; the route's own matching still runs with its usual
     // weights once the end is fixed.
-    private chooseEndTowardReturn(oddNodes: Set<string>, startNode: string, toward: { lat: number, lon: number }): string | null {
+    private *chooseEndTowardReturn(oddNodes: Set<string>, startNode: string, toward: { lat: number, lon: number }, search: WeightSearch): Generator<void, string | null, void> {
         const towardNode = this.findClosestNode(toward.lat, toward.lon);
         if (!towardNode || towardNode === startNode) return null;
         const odd = new Set(oddNodes);
@@ -868,7 +862,10 @@ export class StreetGraph {
         if (!odd.has(towardNode)) return towardNode;
         const oddArray = Array.from(odd);
         const dist = new Map<string, Map<string, number>>();
-        for (const u of oddArray) dist.set(u, this.findAllTargetWeights(u, odd, 1));
+        for (const u of oddArray) {
+            dist.set(u, search.weightsFrom(u, odd, 1));
+            yield;
+        }
         const pair = this.matchOddNodes(oddArray, dist).matching.find(m => m.u === towardNode || m.v === towardNode);
         if (!pair) return null;
         return pair.u === towardNode ? pair.v : pair.u;
@@ -1248,40 +1245,7 @@ export class StreetGraph {
      * needs afterwards.
      */
     public findAllTargetWeights(fromId: string, targetIds: Set<string>, riddenPenalty: number = DEFAULT_RIDDEN_PENALTY): Map<string, number> {
-        const distances = new Map<string, number>();
-        const queue = new MinHeap<{ id: string; weight: number }>();
-        queue.push({ id: fromId, weight: 0 }, 0);
-        distances.set(fromId, 0);
-
-        const results = new Map<string, number>();
-        const targetsLeft = new Set(targetIds);
-        targetsLeft.delete(fromId);
-
-        while (queue.size() > 0) {
-            const { id: u, weight: distU } = queue.pop()!;
-
-            const known = distances.get(u);
-            if (known !== undefined && known < distU) continue;
-
-            if (targetsLeft.has(u)) {
-                results.set(u, distU);
-                targetsLeft.delete(u);
-                if (targetsLeft.size === 0) break;
-            }
-
-            const node = this.graph.getNode(u);
-            node?.links?.forEach((link: any) => {
-                if (link.fromId !== u) return;
-                const v = link.toId.toString();
-                const weight = link.data.weight * (link.data.isRidden ? riddenPenalty : 1);
-                const alt = distU + weight;
-                if (!distances.has(v) || alt < distances.get(v)!) {
-                    distances.set(v, alt);
-                    queue.push({ id: v, weight: alt }, alt);
-                }
-            });
-        }
-        return results;
+        return new WeightSearch(this.graph).weightsFrom(fromId, targetIds, riddenPenalty);
     }
 
     /**
@@ -1790,12 +1754,28 @@ export class StreetGraph {
         return { distance: this.haversine(pLat, pLon, closestLat, closestLon), lat: closestLat, lon: closestLon };
     }
 
+    // The path to the first of `candidates` that `from` can get to. A search for an
+    // unreachable node covers the whole map, so after one failure a single search
+    // rules out the rest instead of each failing in turn (#306).
+    private *bridgeToFirstReachable(from: string, candidates: string[], penalties: Map<string, number>): Generator<void, { id: string, path: { id: string, idNext: string, weight: number }[] } | null, void> {
+        let reachable: Map<string, number> | null = null;
+        for (const id of candidates) {
+            if (reachable && !reachable.has(id)) continue;
+            const path = this.findClosestTargetCapped(from, new Set([id]), penalties)?.path ?? [];
+            if (path.length > 0) return { id, path };
+            yield;
+            reachable ??= this.findAllTargetWeights(from, new Set(candidates), 1);
+            yield;
+        }
+        return null;
+    }
+
     // One "walk the approach points, sweep the areas, walk on to the exit points"
     // leg. solveCPP's mixed mode is a single leg; solveOrderedLegs chains several so
     // points and areas are ridden in the order they were drawn (#52). Without an
     // approachStart the leg begins at the sweep itself. Returns null when the areas
     // can't be swept at all.
-    private solveMixedLeg(
+    private *solveMixedLeg(
         approachStart: { lat: number, lon: number } | undefined,
         approachRoute: [number, number][] | undefined,
         endPoint: { lat: number, lon: number } | undefined,
@@ -1804,7 +1784,7 @@ export class StreetGraph {
         selectionPolygons: [number, number][][] | null | undefined,
         riddenPenalty: number,
         boxElasticityMeters: number,
-    ): { lat: number, lon: number, hasConstruction?: boolean }[] | null {
+    ): Generator<void, { lat: number, lon: number, hasConstruction?: boolean }[] | null, void> {
         // The point the route actually enters the area from: the last pre-area
         // waypoint if there were intermediate stops, otherwise approachStart
         // itself. Distinct from approachStart, which is the route's very FIRST
@@ -1833,11 +1813,11 @@ export class StreetGraph {
         // could finish the sweep on the far side of the area from home.
         const areaEnd = realExitTarget ?? undefined;
         const returnToward = realExitTarget ? undefined : approachStart;
-        let areaPath = this.solveCPP(areaEntryReference, areaEnd, undefined, selectionBoxes, undefined, undefined, false, riddenPenalty, selectionPolygons, boxElasticityMeters, returnToward);
+        let areaPath = yield* this.solveCPPSteps(areaEntryReference, areaEnd, undefined, selectionBoxes, undefined, undefined, false, riddenPenalty, selectionPolygons, boxElasticityMeters, returnToward);
         if (areaPath.length === 0) {
             // All area streets already ridden — re-solve including ridden roads so the
             // route still physically connects through the area rather than cutting off.
-            areaPath = this.solveCPP(areaEntryReference, areaEnd, undefined, selectionBoxes, undefined, undefined, true, riddenPenalty, selectionPolygons, boxElasticityMeters, returnToward);
+            areaPath = yield* this.solveCPPSteps(areaEntryReference, areaEnd, undefined, selectionBoxes, undefined, undefined, true, riddenPenalty, selectionPolygons, boxElasticityMeters, returnToward);
         }
         if (areaPath.length === 0) return null;
 
@@ -1894,6 +1874,7 @@ export class StreetGraph {
                         if (entryStartCandidates.includes(candidateId)) continue;
                         const p = this.findClosestTargetCapped(candidateId, new Set([areaEntryNodeId]), bridgePenalty)?.path ?? [];
                         if (p.length > 0) { bridgePath = p; usedEntryStartId = candidateId; break; }
+                        yield;
                     }
                 }
             }
@@ -1957,19 +1938,13 @@ export class StreetGraph {
                 if (exitStartCandidates.includes(areaEndNodeId)) {
                     usedExitStartId = areaEndNodeId;
                 } else {
-                    for (const candidateId of exitStartCandidates) {
-                        const p = this.findClosestTargetCapped(areaEndNodeId, new Set([candidateId]), bridgePenalty)?.path ?? [];
-                        if (p.length > 0) { bridgePath = p; usedExitStartId = candidateId; break; }
-                    }
+                    let bridge = yield* this.bridgeToFirstReachable(areaEndNodeId, exitStartCandidates, bridgePenalty);
                     // See the identical broad fallback on the entry bridge above.
-                    if (usedExitStartId === null) {
-                        const broadCandidates = this.findNodeIdsNearPoint(bridgeTarget.lat, bridgeTarget.lon, 10);
-                        for (const candidateId of broadCandidates) {
-                            if (exitStartCandidates.includes(candidateId)) continue;
-                            const p = this.findClosestTargetCapped(areaEndNodeId, new Set([candidateId]), bridgePenalty)?.path ?? [];
-                            if (p.length > 0) { bridgePath = p; usedExitStartId = candidateId; break; }
-                        }
+                    if (!bridge) {
+                        const broadCandidates = [...this.findNodeIdsNearPoint(bridgeTarget.lat, bridgeTarget.lon, 10)].filter(id => !exitStartCandidates.includes(id));
+                        bridge = yield* this.bridgeToFirstReachable(areaEndNodeId, broadCandidates, bridgePenalty);
                     }
+                    if (bridge) { bridgePath = bridge.path; usedExitStartId = bridge.id; }
                 }
                 if (bridgePath.length > 0) {
                     const firstNode = this.graph.getNode(bridgePath[0].id);
@@ -2092,6 +2067,14 @@ export class StreetGraph {
     // at most `detourM` from it (#35). Anchors along the route are routed in turn inside a
     // corridor that wide, with ridden streets penalised so a fresh parallel street wins.
     public optimizeAlongPath(imported: [number, number][], detourM: number, riddenPenalty: number = DEFAULT_RIDDEN_PENALTY): { lat: number, lon: number, hasConstruction?: boolean }[] {
+        return runToEnd(this.optimizeAlongPathSteps(imported, detourM, riddenPenalty));
+    }
+
+    public optimizeAlongPathAsync(imported: [number, number][], detourM: number, riddenPenalty: number = DEFAULT_RIDDEN_PENALTY): Promise<{ lat: number, lon: number, hasConstruction?: boolean }[]> {
+        return runInSlices(this.optimizeAlongPathSteps(imported, detourM, riddenPenalty));
+    }
+
+    private *optimizeAlongPathSteps(imported: [number, number][], detourM: number, riddenPenalty: number): Generator<void, { lat: number, lon: number, hasConstruction?: boolean }[], void> {
         const path: [number, number][] = imported.map(p => [p[1], p[0]]);
         if (path.length < 2) return [];
         const corridor = this.linksNearPath(path, detourM + IMPORT_SNAP_SLACK_M);
@@ -2114,6 +2097,7 @@ export class StreetGraph {
             since = 0;
             const id = this.findClosestNode(path[i][0], path[i][1], corridorNodes);
             if (id && anchors[anchors.length - 1] !== id) anchors.push(id);
+            yield;
         }
 
         const route: { lat: number, lon: number, hasConstruction?: boolean }[] = [];
@@ -2129,6 +2113,7 @@ export class StreetGraph {
             let leg = this.findPath(anchors[i - 1], anchors[i], corridor, penalties);
             if (leg.length === 0) leg = this.findPath(anchors[i - 1], anchors[i], undefined, penalties);
             for (const seg of leg) push(seg.idNext, this.graph.getLink(seg.id, seg.idNext)?.data?.hasConstruction || undefined);
+            yield;
         }
         return route;
     }
@@ -2137,9 +2122,17 @@ export class StreetGraph {
     // at the next leg's first point, so a route like point → area → point → area
     // keeps its drawn order instead of sweeping every area in one pass (#52).
     public solveOrderedLegs(legs: AreaLeg[], riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, boxElasticityMeters = 0): { lat: number, lon: number, hasConstruction?: boolean }[] {
+        return runToEnd(this.solveOrderedLegsSteps(legs, riddenPenalty, boxElasticityMeters));
+    }
+
+    public solveOrderedLegsAsync(legs: AreaLeg[], riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, boxElasticityMeters = 0): Promise<{ lat: number, lon: number, hasConstruction?: boolean }[]> {
+        return runInSlices(this.solveOrderedLegsSteps(legs, riddenPenalty, boxElasticityMeters));
+    }
+
+    private *solveOrderedLegsSteps(legs: AreaLeg[], riddenPenalty: number, boxElasticityMeters: number): Generator<void, { lat: number, lon: number, hasConstruction?: boolean }[], void> {
         const route: { lat: number, lon: number, hasConstruction?: boolean }[] = [];
         for (const leg of legs) {
-            const solved = this.solveMixedLeg(
+            const solved = yield* this.solveMixedLeg(
                 leg.approachStart, leg.approachRoute, leg.endPoint, leg.exitRoute,
                 leg.boxes.length > 0 ? leg.boxes : null, leg.polygons.length > 0 ? leg.polygons : null,
                 riddenPenalty, boxElasticityMeters,
@@ -2159,24 +2152,11 @@ export class StreetGraph {
     }
 
     public solveCPP(startPoint?: { lat: number, lon: number }, endPoint?: { lat: number, lon: number }, manualRoute?: [number, number][], selectionBoxes?: { north: number, south: number, east: number, west: number }[] | null, exitRoute?: [number, number][], approachRoute?: [number, number][], includeRidden = false, riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, selectionPolygons?: [number, number][][] | null, boxElasticityMeters = 0, returnTowardPoint?: { lat: number, lon: number }): { lat: number, lon: number, hasConstruction?: boolean }[] {
-        const gen = this.solveCPPSteps(startPoint, endPoint, manualRoute, selectionBoxes, exitRoute, approachRoute, includeRidden, riddenPenalty, selectionPolygons, boxElasticityMeters, returnTowardPoint);
-        while (true) {
-            const step = gen.next();
-            if (step.done) return step.value;
-        }
+        return runToEnd(this.solveCPPSteps(startPoint, endPoint, manualRoute, selectionBoxes, exitRoute, approachRoute, includeRidden, riddenPenalty, selectionPolygons, boxElasticityMeters, returnTowardPoint));
     }
 
     public async solveCPPAsync(startPoint?: { lat: number, lon: number }, endPoint?: { lat: number, lon: number }, manualRoute?: [number, number][], selectionBoxes?: { north: number, south: number, east: number, west: number }[] | null, exitRoute?: [number, number][], approachRoute?: [number, number][], includeRidden = false, riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, selectionPolygons?: [number, number][][] | null, boxElasticityMeters = 0, returnTowardPoint?: { lat: number, lon: number }): Promise<{ lat: number, lon: number, hasConstruction?: boolean }[]> {
-        const gen = this.solveCPPSteps(startPoint, endPoint, manualRoute, selectionBoxes, exitRoute, approachRoute, includeRidden, riddenPenalty, selectionPolygons, boxElasticityMeters, returnTowardPoint);
-        let sliceStart = Date.now();
-        while (true) {
-            const step = gen.next();
-            if (step.done) return step.value;
-            if (Date.now() - sliceStart >= BUILD_SLICE_MS) {
-                await new Promise<void>(resolve => setImmediate(resolve));
-                sliceStart = Date.now();
-            }
-        }
+        return runInSlices(this.solveCPPSteps(startPoint, endPoint, manualRoute, selectionBoxes, exitRoute, approachRoute, includeRidden, riddenPenalty, selectionPolygons, boxElasticityMeters, returnTowardPoint));
     }
 
     private *solveCPPSteps(startPoint?: { lat: number, lon: number }, endPoint?: { lat: number, lon: number }, manualRoute?: [number, number][], selectionBoxes?: { north: number, south: number, east: number, west: number }[] | null, exitRoute?: [number, number][], approachRoute?: [number, number][], includeRidden = false, riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, selectionPolygons?: [number, number][][] | null, boxElasticityMeters = 0, returnTowardPoint?: { lat: number, lon: number }): Generator<void, { lat: number, lon: number, hasConstruction?: boolean }[], void> {
@@ -2193,7 +2173,7 @@ export class StreetGraph {
             // waypoints (exitRoute). The full manualRoute is not used as-is because its final
             // approach→post-area segment would otherwise route around the area instead of through it.
             const approachStart = startPoint ?? { lat: manualRoute[0][1], lon: manualRoute[0][0] };
-            return this.solveMixedLeg(approachStart, approachRoute, endPoint, exitRoute, selectionBoxes, selectionPolygons, riddenPenalty, boxElasticityMeters)
+            return (yield* this.solveMixedLeg(approachStart, approachRoute, endPoint, exitRoute, selectionBoxes, selectionPolygons, riddenPenalty, boxElasticityMeters))
                 ?? manualRoute.map(p => ({ lon: p[0], lat: p[1] }));
         }
 
@@ -2573,9 +2553,11 @@ export class StreetGraph {
             throw new Error(`This selection is too large or fragmented to route (${remainingOdd.size} disconnected junctions across a ${graphSize}-edge road network). If you drew more than one area, "Clear Workspace" and try a single, smaller selection -- separate areas that are far apart make routing exponentially more expensive.`);
         }
 
+        const search = new WeightSearch(this.graph);
+
         // No fixed end, but the rider heads back toward returnTowardPoint afterwards.
         if (!endNode && startNode && returnTowardPoint) {
-            const end = this.chooseEndTowardReturn(remainingOdd, startNode, returnTowardPoint);
+            const end = yield* this.chooseEndTowardReturn(remainingOdd, startNode, returnTowardPoint, search);
             if (end && end !== startNode) {
                 for (const n of [startNode, end]) if (remainingOdd.has(n)) remainingOdd.delete(n); else remainingOdd.add(n);
             }
@@ -2594,7 +2576,7 @@ export class StreetGraph {
         // preferred over long ones, without out-weighing doubling a nearby
         // required road entirely.
         for (const u of oddArray) {
-            distMatrix.set(u, this.findAllTargetWeights(u, remainingOdd, MATCHING_RIDDEN_PENALTY));
+            distMatrix.set(u, search.weightsFrom(u, remainingOdd, MATCHING_RIDDEN_PENALTY));
             yield;
         }
 

@@ -15,12 +15,27 @@ import { RIDDEN_VERSION, tileBbox, decryptJobCreds, ActivityMode } from './ridde
 const ts = () => `[${new Date().toTimeString().slice(0, 8)}]`;
 const STALE_RUNNING_MS = 5 * 60 * 1000;
 
+// Jobs whose last run finished no tiles, usually because map data was unavailable.
+// Each run reloads the rider's whole history, so they wait longer every time (#309).
+const FIRST_RETRY_MS = 30 * 1000;
+const MAX_RETRY_MS = 5 * 60 * 1000;
+const stalledJobs = new Map<string, { runs: number; retryAt: number }>();
+
+function recordProgress(key: string, madeProgress: boolean, now = Date.now()) {
+    if (madeProgress) { stalledJobs.delete(key); return; }
+    const runs = (stalledJobs.get(key)?.runs ?? 0) + 1;
+    stalledJobs.set(key, { runs, retryAt: now + Math.min(MAX_RETRY_MS, FIRST_RETRY_MS * 2 ** (runs - 1)) });
+}
+
 type Job = NonNullable<Awaited<ReturnType<typeof claimNextJob>>>;
 
 export async function claimNextJob() {
     const staleThreshold = new Date(Date.now() - STALE_RUNNING_MS);
     const candidate = await prisma.riddenRoadsJob.findFirst({
-        where: { OR: [{ status: 'queued' }, { status: 'running', updatedAt: { lt: staleThreshold } }] },
+        where: {
+            OR: [{ status: 'queued' }, { status: 'running', updatedAt: { lt: staleThreshold } }],
+            key: { notIn: [...stalledJobs].filter(([, s]) => s.retryAt > Date.now()).map(([key]) => key) },
+        },
         orderBy: { updatedAt: 'asc' },
     });
     if (!candidate) return null;
@@ -135,6 +150,7 @@ async function processJob(job: Job) {
         await forEachConcurrent(withRides, fetchConcurrency(), async ({ tile, localRidden }) => {
             try {
                 const osm = await fetchOSMData(tileBbox(tile));
+                if (osm.unavailable) throw new Error('map data unavailable');
                 const deduped = dedupeRiddenRoads(localRidden, roadsFromOSM(osm), tileBbox(tile));
                 completedBatch.push({ tile, roads: deduped });
                 if (completedBatch.length >= DB_FLUSH_BATCH) {
@@ -147,6 +163,7 @@ async function processJob(job: Job) {
         });
         await flushCompleted();
         console.log(`${ts()} RiddenRoads worker: ${done}/${pending.length} tiles done for ${key}`);
+        recordProgress(key, done > 0);
     }
 
     // Anything still pending -- failed tiles, or tiles the API route added

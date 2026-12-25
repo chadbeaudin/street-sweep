@@ -41,8 +41,9 @@ const MAX_CITIES = 5;
 // v17: recent rolling trends (7d/14d/28d momentum + 12-week rolling average + NP/EF trends).
 // v18: outlier-resistant 98th-percentile max HR and realistic ride-average HR intensity buckets (<70 / 70-80 / 80%+).
 // v19: moving-time (minutes) Eddington number.
-// v21: Strava activity references for single-activity records (longest ride, biggest climb, peak power, max HR).
-export const STATS_VERSION = 21;
+// v21: Training Load daily effort + climbing Eddington (#300).
+// v22: Strava activity references for single-activity records (longest ride, biggest climb, peak power, max HR) (#311).
+export const STATS_VERSION = 22;
 
 interface CityStats {
     name: string;

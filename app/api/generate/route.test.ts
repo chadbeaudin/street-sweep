@@ -219,7 +219,7 @@ describe('POST /api/generate draw order (#52)', () => {
     const graphMock = () => {
         const graph = {
             solveCPP: jest.fn().mockReturnValue([{ lat: 39.02, lon: -104.7 }]),
-            solveOrderedLegs: jest.fn().mockReturnValue([{ lat: 39.02, lon: -104.7 }]),
+            solveOrderedLegsAsync: jest.fn().mockResolvedValue([{ lat: 39.02, lon: -104.7 }]),
         };
         mockedFetchOSM.mockResolvedValueOnce({ elements: [{ type: 'node', id: 1 }] } as any);
         mockedGetCachedGraph.mockResolvedValueOnce(graph as any);
@@ -234,7 +234,7 @@ describe('POST /api/generate draw order (#52)', () => {
         await POST(makeRequest({ ...body, areaAnchors: { boxes: [1, 2], polygons: [] } }));
 
         expect(graph.solveCPP).not.toHaveBeenCalled();
-        const [legs] = graph.solveOrderedLegs.mock.calls[0];
+        const [legs] = graph.solveOrderedLegsAsync.mock.calls[0];
         expect(legs).toHaveLength(2);
         expect(legs[0]).toMatchObject({ approachStart: selectedPoints[0], boxes: [boxA], endPoint: selectedPoints[1] });
         expect(legs[1]).toMatchObject({ approachStart: selectedPoints[1], boxes: [boxB], endPoint: selectedPoints[2] });
@@ -244,21 +244,21 @@ describe('POST /api/generate draw order (#52)', () => {
         const graph = graphMock();
         await POST(makeRequest({ ...body, areaAnchors: { boxes: [1, 1], polygons: [] } }));
         expect(graph.solveCPP).toHaveBeenCalled();
-        expect(graph.solveOrderedLegs).not.toHaveBeenCalled();
+        expect(graph.solveOrderedLegsAsync).not.toHaveBeenCalled();
     });
 
     it('keeps the single pass for a request without draw order (an older open tab)', async () => {
         const graph = graphMock();
         await POST(makeRequest({ bbox: validBbox, selectedPoints, selectionBoxes: [boxA, boxB], preAreaPointCount: 1 }));
         expect(graph.solveCPP).toHaveBeenCalled();
-        expect(graph.solveOrderedLegs).not.toHaveBeenCalled();
+        expect(graph.solveOrderedLegsAsync).not.toHaveBeenCalled();
     });
 
     it('falls back to the single pass when the anchors do not match the areas sent', async () => {
         const graph = graphMock();
         await POST(makeRequest({ ...body, areaAnchors: { boxes: [1], polygons: [] } }));
         expect(graph.solveCPP).toHaveBeenCalled();
-        expect(graph.solveOrderedLegs).not.toHaveBeenCalled();
+        expect(graph.solveOrderedLegsAsync).not.toHaveBeenCalled();
     });
 
     it('rejects malformed draw order', async () => {
@@ -273,7 +273,7 @@ describe('POST /api/generate imported route (#35)', () => {
     const graphMock = () => {
         const graph = {
             solveCPP: jest.fn().mockReturnValue([{ lat: 39.02, lon: -104.7 }]),
-            optimizeAlongPath: jest.fn().mockReturnValue([{ lat: 39.02, lon: -104.7 }]),
+            optimizeAlongPathAsync: jest.fn().mockResolvedValue([{ lat: 39.02, lon: -104.7 }]),
         };
         mockedFetchOSM.mockResolvedValueOnce({ elements: [{ type: 'node', id: 1 }] } as any);
         mockedGetCachedGraph.mockResolvedValueOnce(graph as any);
@@ -285,14 +285,14 @@ describe('POST /api/generate imported route (#35)', () => {
     it('re-routes the imported track within the detour tolerance instead of solving a point route', async () => {
         const graph = graphMock();
         await POST(makeRequest({ bbox: validBbox, importedRoute: track, detourToleranceM: 250, routingOptions: { riddenPenalty: 8 } }));
-        expect(graph.optimizeAlongPath).toHaveBeenCalledWith(track, 250, 8);
+        expect(graph.optimizeAlongPathAsync).toHaveBeenCalledWith(track, 250, 8);
         expect(graph.solveCPP).not.toHaveBeenCalled();
     });
 
     it('defaults the detour tolerance to 100 m', async () => {
         const graph = graphMock();
         await POST(makeRequest({ bbox: validBbox, importedRoute: track }));
-        expect(graph.optimizeAlongPath).toHaveBeenCalledWith(track, 100, 15);
+        expect(graph.optimizeAlongPathAsync).toHaveBeenCalledWith(track, 100, 15);
     });
 
     it('rejects a detour tolerance beyond the slider', async () => {
