@@ -383,4 +383,52 @@ describe('StatsDialog Rider Insights view', () => {
         expect(screen.getByText('3.80')).toBeInTheDocument();
         expect(screen.queryByRole('link', { name: /3\.80/ })).not.toBeInTheDocument();
     });
+
+    it('opens the Timeline tab scoped to that month when clicking Peak Month Ever', async () => {
+        const fetchMock = jest.fn((url: string, init?: RequestInit) => {
+            if (url === '/api/stats') return Promise.resolve({ ok: true, json: async () => sampleStats });
+            if (url === '/api/biometrics') return Promise.resolve({ ok: true, json: async () => sampleBiometrics });
+            if (url === '/api/stats/range') {
+                const body = JSON.parse(String(init?.body ?? '{}'));
+                return Promise.resolve({
+                    ok: true,
+                    json: async () => ({
+                        startDate: body.startDate,
+                        endDate: body.endDate,
+                        activities: [
+                            { id: '3001', name: 'July Peak Ride', date: '2025-07-12T08:00:00Z', miles: 55, elevationFeet: 4200, hours: 3.5, mountainBike: false, isVirtual: false },
+                        ],
+                    }),
+                });
+            }
+            return Promise.resolve({ ok: true, json: async () => ({ readings: [] }) });
+        });
+        global.fetch = fetchMock as unknown as typeof fetch;
+
+        render(
+            <UnitsProvider>
+                <StatsDialog
+                    isOpen={true}
+                    onClose={jest.fn()}
+                    riddenRoads={[[[47.65, -117.4], [47.66, -117.39]]]}
+                    activityElevations={[]}
+                    activityTypes={[]}
+                    stravaCredentials={{ sessionLinked: true }}
+                    activityMode="cycling"
+                />
+            </UnitsProvider>
+        );
+
+        await screen.findByText('430');
+        fireEvent.click(screen.getByRole('tab', { name: 'Saddle & Effort' }));
+
+        const peakBtn = screen.getByRole('button', { name: /Jul 2025/i });
+        fireEvent.click(peakBtn);
+
+        expect(screen.getByRole('tab', { name: 'Timeline' })).toHaveAttribute('aria-selected', 'true');
+        const rideLink = await screen.findByRole('link', { name: 'July Peak Ride' });
+        expect(rideLink).toHaveAttribute('href', 'https://www.strava.com/activities/3001');
+        expect(screen.getByLabelText('Start date')).toHaveValue('2025-07-01');
+        expect(screen.getByLabelText('End date')).toHaveValue('2025-07-31');
+    });
 });

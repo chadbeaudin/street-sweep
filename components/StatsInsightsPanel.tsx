@@ -9,7 +9,8 @@ import {
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
 import { StatsBarChart } from './StatsBarChart';
-import { StatsTimelinePanel } from './StatsTimelinePanel';
+import { StatsTimelinePanel, type RangeStep } from './StatsTimelinePanel';
+import { monthRange } from '@/lib/statsTimeline';
 import { RecentTrendCard } from './RecentTrendCard';
 import { TrainingLoadCard } from './TrainingLoadCard';
 import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
@@ -234,6 +235,7 @@ function MiniBarChart({
 export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiometrics, onOpenBiometrics, activityMode, onSelectYear }: StatsInsightsPanelProps) {
     const { units } = useUnits();
     const [tab, setTab] = useState<InsightsTab>('overview');
+    const [timelineRange, setTimelineRange] = useState<RangeStep | null>(null);
     const [drill, setDrill] = useState<DrillStep[]>([]);
     const [showEddingtonHelp, setShowEddingtonHelp] = useState(false);
     const [eddingtonBasis, setEddingtonBasis] = useState<'distance' | 'minutes' | 'elevation'>('distance');
@@ -330,7 +332,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                 type="button"
                                 role="tab"
                                 aria-selected={active}
-                                onClick={() => setTab(id)}
+                                onClick={() => { if (id === 'timeline') setTimelineRange(null); setTab(id); }}
                                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                                     active
                                         ? 'bg-white text-indigo-700 shadow-sm'
@@ -825,7 +827,22 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             },
                             {
                                 label: 'Peak Month Ever',
-                                value: insights?.streaks.peakMonth ? formatMonthLabel(insights.streaks.peakMonth.month) : '—',
+                                value: insights?.streaks.peakMonth ? (() => {
+                                    const range = monthRange(insights.streaks.peakMonth.month);
+                                    const label = formatMonthLabel(insights.streaks.peakMonth.month);
+                                    if (!range) return label;
+                                    return (
+                                        <button
+                                            type="button"
+                                            onClick={() => { setTimelineRange(range); setTab('timeline'); }}
+                                            title={`View ${label} in Timeline`}
+                                            className="group/link inline-flex items-baseline gap-1 hover:text-indigo-600 hover:underline decoration-indigo-400/70 underline-offset-2 transition-colors text-left"
+                                        >
+                                            {label}
+                                            <ChevronRight className="w-3.5 h-3.5 self-center opacity-60 group-hover/link:opacity-100 shrink-0" aria-hidden="true" />
+                                        </button>
+                                    );
+                                })() : '—',
                                 sub: insights?.streaks.peakMonth ? `${formatHours(insights.streaks.peakMonth.hours)} · ${Math.round(dist(insights.streaks.peakMonth.miles)).toLocaleString()} ${dUnit}` : 'Refreshing…',
                                 Icon: Award,
                                 tint: 'text-emerald-500',
@@ -1261,6 +1278,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
             {tab === 'timeline' && (
                 <StatsTimelinePanel
                     activityMode={activityMode}
+                    initialRange={timelineRange}
                     availableYears={years}
                 />
             )}
