@@ -218,3 +218,44 @@ describe('ridden-road tile failures (#117)', () => {
         expect(counted).toHaveBeenCalledWith('worker.ridden_roads.tile_failed');
     });
 });
+
+describe('when map data is unavailable (#309)', () => {
+    const skipped = () => mockFindFirst.mock.calls[mockFindFirst.mock.calls.length - 1][0].where.key.notIn;
+    let now: number;
+    beforeEach(() => {
+        now = 1_800_000_000_000;
+        jest.spyOn(Date, 'now').mockImplementation(() => now);
+        mockFindFirst.mockResolvedValue({ ...baseJob, key: 'stalled' });
+        mockFindUnique.mockResolvedValue({ ...baseJob, key: 'stalled' });
+        mockFetchOSMData.mockResolvedValue({ elements: [], unavailable: true });
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('keeps the tile queued instead of saving it as never ridden, and waits longer each time', async () => {
+        await tickRiddenRoadsWorker();
+        expect(mockTileUpsert).not.toHaveBeenCalled();
+        expect(mockTileCreateMany).not.toHaveBeenCalled();
+
+        await claimNextJob();
+        expect(skipped()).toEqual(['stalled']);
+        now += 31_000;
+        await tickRiddenRoadsWorker();
+        expect(skipped()).toEqual([]);
+
+        now += 31_000; // the second wait is a minute
+        await claimNextJob();
+        expect(skipped()).toEqual(['stalled']);
+        now += 30_000;
+        await claimNextJob();
+        expect(skipped()).toEqual([]);
+    });
+
+    it('goes back to normal once a tile succeeds', async () => {
+        now += 3_600_000;
+        mockFetchOSMData.mockResolvedValue({ elements: [] });
+        await tickRiddenRoadsWorker();
+        expect(mockTileUpsert).toHaveBeenCalledTimes(1);
+        await claimNextJob();
+        expect(skipped()).toEqual([]);
+    });
+});
