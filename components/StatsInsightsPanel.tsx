@@ -443,7 +443,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             {eddington ? (
                                 <>
                                     <div>
-                                        <div className="flex items-center justify-between gap-1">
+                                        <div className="flex items-center justify-between gap-1 flex-wrap gap-y-1">
                                             <span className="inline-flex items-center gap-1">
                                                 <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">Eddington</span>
                                                 <button
