@@ -5,12 +5,13 @@ import { errorResponse } from '@/lib/apiErrors';
 import { z } from 'zod';
 import { buildFitCourse } from '@/lib/fit';
 import { Route, parseBody } from '@/lib/validation';
+import { ROUTE_BODY_BYTES } from '@/lib/requestBody';
 
 const Body = z.object({ route: Route.min(2), name: z.string().max(200).optional().nullable() });
 
 async function handlePOST(req: NextRequest) {
     try {
-        const parsed = await parseBody(req, Body);
+        const parsed = await parseBody(req, Body, ROUTE_BODY_BYTES);
         if ('error' in parsed) return parsed.error;
         const { route, name } = parsed.data;
 

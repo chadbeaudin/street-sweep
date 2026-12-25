@@ -13,7 +13,7 @@ jest.mock('./osmDiskCache', () => ({
     writeDiskCache: jest.fn().mockResolvedValue(undefined),
 }));
 
-import { fetchOSMData, resetCircuitBreakers, clearOSMCache } from './overpass';
+import { fetchOSMData, resetCircuitBreakers, clearOSMCache, estimateElementBytes, osmCacheBytes } from './overpass';
 import { readDiskCache } from './osmDiskCache';
 import * as metrics from './metrics';
 
@@ -121,6 +121,32 @@ describe('fetchOSMData in-memory cache eviction', () => {
         // The most recently fetched tile is still in cache -- no new network call.
         await fetchOSMData(bboxAt(OSM_CACHE_MAX_ENTRIES));
         expect(fetchCount).toBe(OSM_CACHE_MAX_ENTRIES + 2);
+    });
+
+    it('stays under its byte limits however large each area is (#304)', async () => {
+        clearOSMCache();
+        const geometry = Array.from({ length: 500_000 }, () => ({ lat: 40.001, lon: -105.001 }));
+        let id = 0;
+        global.fetch = jest.fn(async () => ({
+            ok: true,
+            json: async () => ({ elements: [{ type: 'way', id: ++id, nodes: [1, 2], geometry, tags: { highway: 'residential' } }] }),
+        })) as any;
+        const areaAt = (i: number) => ({ south: 40 + i * 0.01, west: -105, north: 40.0025 + i * 0.01, east: -104.9975 });
+
+        for (let i = 0; i < 20; i++) await fetchOSMData(areaAt(i)); // 25MB each, 500MB in all
+        expect(osmCacheBytes()).toBeGreaterThan(100e6);
+        expect(osmCacheBytes()).toBeLessThanOrEqual(300e6);
+        await fetchOSMData(areaAt(19));
+        expect(global.fetch).toHaveBeenCalledTimes(20);
+        clearOSMCache();
+        expect(osmCacheBytes()).toBe(0);
+    });
+
+    it('estimates size from geometry, node ids and tags', () => {
+        expect(estimateElementBytes([
+            { type: 'node', id: 1, lat: 40, lon: -105 },
+            { type: 'way', id: 2, nodes: [1, 3], geometry: [{ lat: 40, lon: -105 }, { lat: 41, lon: -105 }], tags: { highway: 'path' } },
+        ])).toBe(300 + 300 + 2 * 50 + 2 * 8 + 80);
     });
 });
 
