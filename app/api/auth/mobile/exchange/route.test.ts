@@ -5,10 +5,18 @@ jest.mock('@/lib/mobileAuth', () => ({
 }));
 jest.mock('@/lib/prisma', () => ({ prisma: {} }));
 
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { GET } from './route';
 import { resetRateLimits } from '@/lib/rateLimit';
 
-const get = (query: string) => GET(new Request(`https://app.test/api/auth/mobile/exchange?${query}`));
+const BROWSER_UA = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+const APP_UA = `${BROWSER_UA} StreetSweepAndroid/1.0`;
+
+const get = (query: string, userAgent: string | null = APP_UA) => GET(new Request(
+    `https://app.test/api/auth/mobile/exchange?${query}`,
+    { headers: userAgent ? { 'User-Agent': userAgent } : {} },
+));
 
 const ORIGINAL_ENV = process.env;
 beforeEach(() => {
@@ -38,5 +46,22 @@ describe('GET /api/auth/mobile/exchange', () => {
         expect(mockRedeem).toHaveBeenCalledWith('c', '');
         expect(res.headers.get('location')).toBe('https://app.test/?mobileAuthError=1');
         expect(res.headers.get('set-cookie')).toBeNull();
+    });
+
+    it.each([
+        ['an ordinary browser', BROWSER_UA],
+        ['no User-Agent', null],
+        ['a lookalike User-Agent', `${BROWSER_UA} NotStreetSweepAndroid/1.0`],
+    ])('refuses %s without a cookie or using up the code', async (_, userAgent) => {
+        mockRedeem.mockResolvedValue({ sessionToken: 'tok', expires: new Date(Date.now() + 86_400_000) });
+        const res = await get('code=c&verifier=v', userAgent);
+        expect(mockRedeem).not.toHaveBeenCalled();
+        expect(res.headers.get('location')).toBe('https://app.test/?mobileAuthError=1');
+        expect(res.headers.get('set-cookie')).toBeNull();
+    });
+
+    it('recognizes the User-Agent marker the Android app sends', () => {
+        const activity = readFileSync(join(process.cwd(), 'android/app/src/main/java/com/streetsweep/app/MainActivity.kt'), 'utf8');
+        expect(activity).toContain('userAgentString = "$userAgentString StreetSweepAndroid/${BuildConfig.VERSION_NAME}"');
     });
 });
