@@ -240,3 +240,11 @@ describe('per-account browser data (#303)', () => {
         expect(page).toContain('signOutAndClear()');
     });
 });
+
+describe('routing request size (#307)', () => {
+    it('never sends ridden roads as plain coordinates', () => {
+        expect(page.match(/riddenRoads: encodeRoadsInBbox\(/g)).toHaveLength(8);
+        expect(page).not.toMatch(/riddenRoads: (?!encodeRoadsInBbox)\w+Ref/);
+        expect(page).not.toContain('filterRiddenRoadsToBbox');
+    });
+});

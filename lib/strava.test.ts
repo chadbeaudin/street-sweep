@@ -459,6 +459,48 @@ describe('forceSyncStravaActivities (#118)', () => {
     });
 });
 
+describe('activity cache contents (#308)', () => {
+    // As Postgres jsonb hands an object back: shorter keys first, then alphabetical.
+    const asStored = (value: any): any => (value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.keys(value).sort((a, b) => a.length - b.length || (a < b ? -1 : 1)).map(k => [k, asStored(value[k])]))
+        : value);
+    const fromStrava = (extra: object = {}) => ({
+        resource_state: 2, name: 'Lunch', distance: 1000, moving_time: 600, type: 'Ride', sport_type: 'Ride', id: 5, id_str: '5',
+        start_date: '2026-10-01T00:00:00Z', kudos_count: 3, gear_id: null, comment_count: 0, location_city: 'Spokane',
+        map: { id: 'a5', summary_polyline: 'abc', resource_state: 2 }, ...extra,
+    });
+    const syncWith = (activity: object, cached: any[] | null) => {
+        global.fetch = jest.fn((url: string) => Promise.resolve({ ok: true, json: async () => (url.includes('page=1&') ? [activity] : []) })) as any;
+        (prisma.stravaActivityCache.upsert as jest.Mock).mockResolvedValue({});
+        return syncActivities('42', 'token', cached, { full: true });
+    };
+
+    it('stores only the fields the app reads', async () => {
+        const { activities } = await syncWith(fromStrava(), null);
+        expect(activities).toEqual([{
+            id: '5', map: { summary_polyline: 'abc' }, name: 'Lunch', distance: 1000, moving_time: 600, type: 'Ride', sport_type: 'Ride',
+            start_date: '2026-10-01T00:00:00Z', gear_id: null, comment_count: 0,
+        }]);
+    });
+
+    it('sees no change when Postgres reordered the keys', async () => {
+        const { activities } = await syncWith(fromStrava(), null);
+        expect((await syncWith(fromStrava(), [asStored(activities[0])])).changed).toBe(false);
+    });
+
+    it('sees no change against a list cached before fields were trimmed, or when only kudos changed', async () => {
+        expect((await syncWith(fromStrava({ kudos_count: 9 }), [asStored(fromStrava())])).changed).toBe(false);
+    });
+
+    it('still sees an edited, added or removed activity', async () => {
+        const cached = asStored(fromStrava());
+        expect((await syncWith(fromStrava({ name: 'Renamed' }), [cached])).changed).toBe(true);
+        expect((await syncWith(fromStrava({ id: 6, id_str: '6' }), [cached])).changed).toBe(true);
+        expect((await syncWith(fromStrava(), [cached, { ...cached, id: 7, id_str: '7' }])).changed).toBe(true);
+        expect((await syncWith(fromStrava(), null)).changed).toBe(true);
+    });
+});
+
 describe('fetchStravaActivity (#118)', () => {
     const respond = (status: number, body: unknown = {}) => {
         global.fetch = jest.fn().mockResolvedValue({ ok: status < 300, status, json: async () => body }) as any;

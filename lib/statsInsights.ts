@@ -140,6 +140,18 @@ export interface RecentTrends {
     weekly12: WeeklyTrendPoint[];
 }
 
+export interface DailyEffortEntry {
+    date: string; // YYYY-MM-DD (local activity date)
+    hours: number;
+    powerWork: number; // sum(hours * wp^2); divide by ftp^2 * 100 for power load
+    powerHours: number;
+    hrWeightedSum: number; // non-power rides with HR: sum(hours * avgHr)
+    hrHours: number;
+    allHrWeightedSum: number; // all rides with HR: sum(hours * avgHr)
+    allHrHours: number;
+    fallbackHours: number; // rides with neither power nor HR
+}
+
 export interface RiderInsights {
     avgRideHours: number;
     longestRideHours: number;
@@ -153,6 +165,8 @@ export interface RiderInsights {
         miles: EddingtonStat;
         km: EddingtonStat;
         minutes?: EddingtonStat;
+        elevationFeet100?: EddingtonStat;
+        elevationMeters100?: EddingtonStat;
     };
     durationBuckets: DurationBucket[];
     ytd: YtdComparison;
@@ -166,6 +180,7 @@ export interface RiderInsights {
     power?: PowerInsights;
     heartRate?: HeartRateInsights;
     recentTrends?: RecentTrends;
+    dailyEffort?: DailyEffortEntry[];
 }
 
 export interface InsightActivityInput {
@@ -404,6 +419,8 @@ export function computeRiderInsights(
     const dailyMiles = new Map<string, number>();
     const dailyKm = new Map<string, number>();
     const dailyMinutes = new Map<string, number>();
+    const dailyElevFeet100 = new Map<string, number>();
+    const dailyElevMeters100 = new Map<string, number>();
     const activeWeekStarts = new Set<number>();
     const activeYears = new Set<number>();
     const monthTotals = new Map<string, { hours: number; miles: number; rides: number }>();
@@ -446,6 +463,8 @@ export function computeRiderInsights(
     const recentMaxHrs: { val: number; ref?: ActivityRef }[] = [];
     const monthlyEf = new Map<string, { wSum: number; hrSum: number; weight: number; rides: number }>();
     const trendSamples: TrendSample[] = [];
+    const dailyEffortMap = new Map<string, DailyEffortEntry>();
+    const effortCutoffMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 180 * 24 * 60 * 60 * 1000;
 
     const ytd: YtdComparison = {
         year: currentYear,
@@ -572,6 +591,8 @@ export function computeRiderInsights(
         dailyMiles.set(dayKey, (dailyMiles.get(dayKey) ?? 0) + miles);
         dailyKm.set(dayKey, (dailyKm.get(dayKey) ?? 0) + km);
         dailyMinutes.set(dayKey, (dailyMinutes.get(dayKey) ?? 0) + secs / 60);
+        dailyElevFeet100.set(dayKey, (dailyElevFeet100.get(dayKey) ?? 0) + elevFt / 100);
+        dailyElevMeters100.set(dayKey, (dailyElevMeters100.get(dayKey) ?? 0) + (act.elevationM || 0) / 100);
 
         const parsed = new Date(iso);
         if (Number.isNaN(parsed.getTime())) continue;
@@ -587,8 +608,9 @@ export function computeRiderInsights(
             ? ((act.weightedWatts && act.weightedWatts > 0) ? act.weightedWatts : (act.avgWatts && act.avgWatts > 0 ? act.avgWatts : 0))
             : 0;
         const trendEf = trendNp > 0 && avgHr > 0 ? trendNp / avgHr : 0;
+        const dayMs = Date.UTC(year, monthIdx, dayOfMonth);
         trendSamples.push({
-            dayMs: Date.UTC(year, monthIdx, dayOfMonth),
+            dayMs,
             dayKey,
             weekStart: ws,
             hours,
@@ -597,6 +619,35 @@ export function computeRiderInsights(
             npWatts: trendNp,
             ef: trendEf,
         });
+
+        if (hours > 0 && dayMs >= effortCutoffMs) {
+            const entry = dailyEffortMap.get(dayKey) ?? {
+                date: dayKey,
+                hours: 0,
+                powerWork: 0,
+                powerHours: 0,
+                hrWeightedSum: 0,
+                hrHours: 0,
+                allHrWeightedSum: 0,
+                allHrHours: 0,
+                fallbackHours: 0,
+            };
+            entry.hours += hours;
+            if (avgHr > 0) {
+                entry.allHrWeightedSum += hours * avgHr;
+                entry.allHrHours += hours;
+            }
+            if (trendNp > 0) {
+                entry.powerWork += hours * trendNp * trendNp;
+                entry.powerHours += hours;
+            } else if (avgHr > 0) {
+                entry.hrWeightedSum += hours * avgHr;
+                entry.hrHours += hours;
+            } else {
+                entry.fallbackHours += hours;
+            }
+            dailyEffortMap.set(dayKey, entry);
+        }
 
         const dowIdx = (parsed.getUTCDay() + 6) % 7;
         dayOfWeek[dowIdx].rides += 1;
@@ -738,6 +789,7 @@ export function computeRiderInsights(
     } : undefined;
 
     const recentTrends = computeRecentTrends(trendSamples, now);
+    const dailyEffort = Array.from(dailyEffortMap.values()).sort((a, b) => a.date.localeCompare(b.date));
 
     return {
         avgRideHours: timedRides > 0 ? totalHours / timedRides : 0,
@@ -752,6 +804,8 @@ export function computeRiderInsights(
             miles: computeEddington(Array.from(dailyMiles.values())),
             km: computeEddington(Array.from(dailyKm.values())),
             minutes: computeEddington(Array.from(dailyMinutes.values())),
+            elevationFeet100: computeEddington(Array.from(dailyElevFeet100.values())),
+            elevationMeters100: computeEddington(Array.from(dailyElevMeters100.values())),
         },
         durationBuckets,
         ytd,
@@ -765,5 +819,6 @@ export function computeRiderInsights(
         ...(power ? { power } : {}),
         ...(heartRate ? { heartRate } : {}),
         recentTrends,
+        ...(dailyEffort.length > 0 ? { dailyEffort } : {}),
     };
 }
