@@ -33,6 +33,12 @@ export interface CachedActivities {
     types: string[];
 }
 
+// Identifies whose rides, and which kind, a cache entry holds, so an entry left
+// by one rider is never shown to another who signs in on the same browser.
+export function rideCacheKey(athleteId: string, activityMode: 'cycling' | 'running'): string {
+    return JSON.stringify({ athleteId, activityMode });
+}
+
 function openDB(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
         const request = indexedDB.open(DB_NAME, 1);

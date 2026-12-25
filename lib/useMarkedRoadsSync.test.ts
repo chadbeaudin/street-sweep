@@ -66,4 +66,15 @@ describe('useMarkedRoadsSync', () => {
         rerender({ roads: [] }); // "clear all"
         expect(puts()).toEqual([added, []]);
     });
+
+    it("drops the account's roads when its session ends, without saving the empty list", async () => {
+        mockServer(saved);
+        const setRoads = jest.fn();
+        const { rerender } = renderHook(({ status }) => useMarkedRoadsSync('/api/avoided-roads', status, saved, setRoads), { initialProps: { status: 'authenticated' } });
+        await waitFor(() => expect(setRoads).toHaveBeenCalledWith(saved));
+
+        rerender({ status: 'unauthenticated' });
+        expect(setRoads).toHaveBeenLastCalledWith([]);
+        expect(puts()).toEqual([]);
+    });
 });

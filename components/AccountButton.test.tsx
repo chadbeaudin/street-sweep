@@ -10,8 +10,9 @@ const mockSignIn = jest.fn();
 jest.mock('next-auth/react', () => ({
     useSession: () => mockUseSession(),
     signIn: (...args: unknown[]) => mockSignIn(...args),
-    signOut: jest.fn(),
 }));
+const mockSignOutAndClear = jest.fn();
+jest.mock('@/lib/accountData', () => ({ signOutAndClear: () => mockSignOutAndClear() }));
 jest.mock('./DeleteAccountDialog', () => ({ DeleteAccountDialog: () => null }));
 jest.mock('./StravaCreditToggle', () => ({ StravaCreditToggle: () => <div>Credit toggle</div> }));
 
@@ -45,6 +46,14 @@ describe('AccountButton (#126)', () => {
         fireEvent.click(screen.getByText('Rider'));
         expect(screen.getByText('Sign out')).toBeInTheDocument();
         expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument();
+    });
+
+    it('clears the account data from this browser when signing out', () => {
+        mockUseSession.mockReturnValue({ data: { user: { name: 'Rider' } }, status: 'authenticated' });
+        render(<AccountButton />);
+        fireEvent.click(screen.getByText('Rider'));
+        fireEvent.click(screen.getByText('Sign out'));
+        expect(mockSignOutAndClear).toHaveBeenCalledTimes(1);
     });
 
     it('puts the Strava credit toggle at the bottom, under Delete account', () => {
