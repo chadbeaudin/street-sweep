@@ -87,11 +87,15 @@ describe('recomputeStats IRL vs virtual split', () => {
             activityGearIds: ['', ''],
             activityDistances: [20 * MI, 30 * MI],
             activityStartDates: ['2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'],
+            activityIds: ['101', '102'],
+            activityNames: ['Easy Spin', 'Long Outdoor Ride'],
             totalCyclingActivities: 3,
             totalCyclingElevationGainMeters: 900,
             virtualDistances: [40 * MI],
             virtualElevations: [500],
             virtualStartDates: ['2026-01-02T18:00:00Z'],
+            virtualIds: ['201'],
+            virtualNames: ['Zwift Mega Climb'],
             activityMovingTimes: [2 * 3600, 3 * 3600],
             virtualMovingTimes: [3600],
         });
@@ -104,6 +108,9 @@ describe('recomputeStats IRL vs virtual split', () => {
         expect(stats.totalDistanceMiles).toBeCloseTo(90, 5);
         expect(stats.longestRideMiles).toBeCloseTo(40, 5);
         expect(stats.biggestClimbFeet).toBeCloseTo(500 * 3.28084, 3);
+        expect(stats.insights.longestRideHoursActivity).toEqual({ id: '102', name: 'Long Outdoor Ride', date: '2026-01-02T00:00:00Z' });
+        expect(stats.insights.longestRideDistanceActivity).toEqual({ id: '201', name: 'Zwift Mega Climb', date: '2026-01-02T18:00:00Z' });
+        expect(stats.insights.biggestClimbActivity).toEqual({ id: '201', name: 'Zwift Mega Climb', date: '2026-01-02T18:00:00Z' });
         expect(stats.activeDays).toBe(2); // the virtual ride shares a day with an IRL ride
         expect(stats.ridesPerYear).toEqual([{ year: 2026, rides: 2, miles: expect.closeTo(50, 5), hours: expect.closeTo(5, 5) }]);
         expect(stats.virtualPerYear).toEqual([{ year: 2026, rides: 1, miles: expect.closeTo(40, 5), hours: expect.closeTo(1, 5) }]);
