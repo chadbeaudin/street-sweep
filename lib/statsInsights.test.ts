@@ -22,34 +22,37 @@ describe('computeRiderInsights', () => {
         const now = new Date('2026-06-15T12:00:00Z');
         const activities = [
             // Same calendar day (2026-06-14, Sunday): two 2-mile spins sum to 4 miles for Eddington
-            { distanceM: 2 * MI, elevationM: 100, startDate: '2026-06-14T08:00:00Z', movingTimeS: 1800 }, // 0.5h (<1h)
-            { distanceM: 2 * MI, elevationM: 100, startDate: '2026-06-14T16:00:00Z', movingTimeS: 3600 }, // 1.0h (1-2h)
+            { id: '1', name: 'Morning Spin', distanceM: 2 * MI, elevationM: 100, startDate: '2026-06-14T08:00:00Z', movingTimeS: 1800 }, // 0.5h (<1h)
+            { id: '2', name: 'Afternoon Spin', distanceM: 2 * MI, elevationM: 100, startDate: '2026-06-14T16:00:00Z', movingTimeS: 3600 }, // 1.0h (1-2h)
             // Prior week (2026-06-06, Saturday): 50 miles, 3h (2-4h)
-            { distanceM: 50 * MI, elevationM: 1000, startDate: '2026-06-06T09:00:00Z', movingTimeS: 10800 },
-            // Two weeks prior (2026-05-30, Saturday): 70 miles, 4.5h (4h+)
-            { distanceM: 70 * MI, elevationM: 2000, startDate: '2026-05-30T09:00:00Z', movingTimeS: 16200 },
+            { id: '3', name: 'Hill Repeat', distanceM: 50 * MI, elevationM: 3500, startDate: '2026-06-06T09:00:00Z', movingTimeS: 10800 },
+            // Two weeks prior (2026-05-30, Saturday): 110 miles, 4.5h (4h+)
+            { id: '4', name: 'Flat Century', distanceM: 110 * MI, elevationM: 500, startDate: '2026-05-30T09:00:00Z', movingTimeS: 16200 },
             // Previous year before June 15 (included in prevYTD)
-            { distanceM: 30 * MI, elevationM: 500, startDate: '2025-05-10T10:00:00Z', movingTimeS: 7200 },
+            { id: '5', name: 'Spring Loop', distanceM: 30 * MI, elevationM: 500, startDate: '2025-05-10T10:00:00Z', movingTimeS: 7200 },
             // Previous year after June 15 (excluded from prevYTD)
-            { distanceM: 100 * MI, elevationM: 3000, startDate: '2025-09-01T10:00:00Z', movingTimeS: 21600 },
+            { id: '6', name: 'All-Day Epic', distanceM: 100 * MI, elevationM: 2000, startDate: '2025-09-01T10:00:00Z', movingTimeS: 21600 },
         ];
 
         const insights = computeRiderInsights(activities, now);
 
         expect(insights.longestRideHours).toBeCloseTo(6, 5);
+        expect(insights.longestRideHoursActivity).toEqual({ id: '6', name: 'All-Day Epic', date: '2025-09-01T10:00:00Z' });
+        expect(insights.longestRideDistanceActivity).toEqual({ id: '4', name: 'Flat Century', date: '2026-05-30T09:00:00Z' });
+        expect(insights.biggestClimbActivity).toEqual({ id: '3', name: 'Hill Repeat', date: '2026-06-06T09:00:00Z' });
         expect(insights.avgRideHours).toBeCloseTo((0.5 + 1 + 3 + 4.5 + 2 + 6) / 6, 5);
         expect(insights.everests).toBeCloseTo((6700 * 3.28084) / 29029, 3);
         expect(insights.durationBuckets.map(b => b.rides)).toEqual([1, 1, 2, 2]);
 
-        // Eddington miles: daily totals are [100, 70, 50, 30, 4] -> 4 days >= 4 -> E=4, need 1 more day >= 5 (already have 4 days >= 5)
+        // Eddington miles: daily totals are [110, 100, 50, 30, 4] -> 4 days >= 4 -> E=4, need 1 more day >= 5 (already have 4 days >= 5)
         expect(insights.eddington.miles).toEqual({ value: 4, nextTarget: 5, daysNeeded: 1 });
         // Eddington minutes: daily totals are [360, 270, 180, 120, 90] -> 5 days >= 5 -> E=5, need 1 more day >= 6 (already have 5 days >= 6)
         expect(insights.eddington.minutes).toEqual({ value: 5, nextTarget: 6, daysNeeded: 1 });
 
-        // YTD 2026 (through Jun 15): 4 rides, 124 mi, 9h; prevYTD 2025 (through Jun 15): 1 ride, 30 mi, 2h
+        // YTD 2026 (through Jun 15): 4 rides, 164 mi, 9h; prevYTD 2025 (through Jun 15): 1 ride, 30 mi, 2h
         expect(insights.ytd.year).toBe(2026);
         expect(insights.ytd.rides).toBe(4);
-        expect(insights.ytd.miles).toBeCloseTo(124, 5);
+        expect(insights.ytd.miles).toBeCloseTo(164, 5);
         expect(insights.ytd.hours).toBeCloseTo(9, 5);
         expect(insights.ytd.prevRides).toBe(1);
         expect(insights.ytd.prevMiles).toBeCloseTo(30, 5);
@@ -70,13 +73,13 @@ describe('computeRiderInsights', () => {
         const now = new Date('2026-06-15T12:00:00Z');
         const activities = [
             // Estimated power (deviceWatts: false) -> excluded from power metrics, HR still counted
-            { distanceM: 20 * MI, elevationM: 300, startDate: '2026-06-10T08:00:00Z', movingTimeS: 3600, deviceWatts: false, avgWatts: 250, weightedWatts: 260, kilojoules: 900, avgHr: 130, maxHr: 165 },
-            // Real power meter ride 1 (1h, NP 200, avg 180, HR 140, max 175)
-            { distanceM: 20 * MI, elevationM: 300, startDate: '2026-05-15T08:00:00Z', movingTimeS: 3600, deviceWatts: true, avgWatts: 180, weightedWatts: 200, maxWatts: 680, kilojoules: 648, avgHr: 140, maxHr: 175 },
-            // Real power meter ride 2 (2h, NP 230, avg 210, HR 155, max 190)
-            { distanceM: 40 * MI, elevationM: 800, startDate: '2026-06-01T08:00:00Z', movingTimeS: 7200, deviceWatts: true, avgWatts: 210, weightedWatts: 230, maxWatts: 820, kilojoules: 1512, avgHr: 155, maxHr: 190 },
+            { id: '10', name: 'Estimated Power', distanceM: 20 * MI, elevationM: 300, startDate: '2026-06-10T08:00:00Z', movingTimeS: 3600, deviceWatts: false, avgWatts: 250, weightedWatts: 260, maxWatts: 1200, kilojoules: 900, avgHr: 130, maxHr: 165 },
+            // Real power meter ride 1 (1h, NP 200, avg 180, sprint 920W, HR 140, max 175)
+            { id: '11', name: 'Sprint Night', distanceM: 20 * MI, elevationM: 300, startDate: '2026-05-15T08:00:00Z', movingTimeS: 3600, deviceWatts: true, avgWatts: 180, weightedWatts: 200, maxWatts: 920, kilojoules: 648, avgHr: 140, maxHr: 175 },
+            // Real power meter ride 2 (2h, NP 230, avg 210, sprint 820W, HR 155, max 190)
+            { id: '12', name: 'Threshold Effort', distanceM: 40 * MI, elevationM: 800, startDate: '2026-06-01T08:00:00Z', movingTimeS: 7200, deviceWatts: true, avgWatts: 210, weightedWatts: 230, maxWatts: 820, kilojoules: 1512, avgHr: 155, maxHr: 190 },
             // Older ride (> 1 year ago) with higher all-time max HR (198)
-            { distanceM: 15 * MI, elevationM: 200, startDate: '2024-07-01T08:00:00Z', movingTimeS: 3600, avgHr: 170, maxHr: 198 },
+            { id: '13', name: 'All-Out Race', distanceM: 15 * MI, elevationM: 200, startDate: '2024-07-01T08:00:00Z', movingTimeS: 3600, avgHr: 170, maxHr: 198 },
         ];
 
         const insights = computeRiderInsights(activities, now);
@@ -90,7 +93,9 @@ describe('computeRiderInsights', () => {
         // Time-weighted NP: (200*1 + 230*2) / 3 = 220
         expect(insights.power!.avgWeightedWatts).toBeCloseTo(220, 5);
         expect(insights.power!.peakWeightedWatts).toBe(230);
-        expect(insights.power!.maxWatts).toBe(820);
+        expect(insights.power!.peakWeightedWattsActivity).toEqual({ id: '12', name: 'Threshold Effort', date: '2026-06-01T08:00:00Z' });
+        expect(insights.power!.maxWatts).toBe(920);
+        expect(insights.power!.maxWattsActivity).toEqual({ id: '11', name: 'Sprint Night', date: '2026-05-15T08:00:00Z' });
         expect(insights.power!.avgVariabilityIndex).toBeGreaterThan(1.09);
         expect(insights.power!.monthlyEfficiency.map(m => m.month)).toEqual(['2026-05', '2026-06']);
         expect(insights.power!.monthlyEfficiency[0].ef).toBeCloseTo(200 / 140, 4);
@@ -99,7 +104,9 @@ describe('computeRiderInsights', () => {
         expect(insights.heartRate).toBeDefined();
         expect(insights.heartRate!.ridesWithHr).toBe(4);
         expect(insights.heartRate!.observedMaxHr).toBe(198);
+        expect(insights.heartRate!.observedMaxHrActivity).toEqual({ id: '13', name: 'All-Out Race', date: '2024-07-01T08:00:00Z' });
         expect(insights.heartRate!.recentMaxHr).toBe(190);
+        expect(insights.heartRate!.recentMaxHrActivity).toEqual({ id: '12', name: 'Threshold Effort', date: '2026-06-01T08:00:00Z' });
         // refMaxHr = 190: 130/190=68.4% (easy), 140/190=73.7% (tempo), 155/190=81.6% (hard), 170/190=89.5% (hard)
         expect(insights.heartRate!.intensityBuckets.map(b => b.rides)).toEqual([1, 1, 2]);
         expect(insights.heartRate!.avgAerobicEfficiency).toBeCloseTo(((200 / 140) * 1 + (230 / 155) * 2) / 3, 4);
@@ -109,15 +116,17 @@ describe('computeRiderInsights', () => {
         const now = new Date('2026-06-15T12:00:00Z');
         const activities = [
             // 5 normal rides peaking at 180 bpm + 1 glitch ride peaking at 228 bpm
-            { distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-01T08:00:00Z', movingTimeS: 3600, avgHr: 120, maxHr: 175 },
-            { distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-03T08:00:00Z', movingTimeS: 3600, avgHr: 135, maxHr: 178 },
-            { distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-05T08:00:00Z', movingTimeS: 3600, avgHr: 138, maxHr: 180 },
-            { distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-07T08:00:00Z', movingTimeS: 3600, avgHr: 150, maxHr: 180 },
-            { distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-09T08:00:00Z', movingTimeS: 3600, avgHr: 152, maxHr: 228 },
+            { id: '21', name: 'Easy', distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-01T08:00:00Z', movingTimeS: 3600, avgHr: 120, maxHr: 175 },
+            { id: '22', name: 'Tempo', distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-03T08:00:00Z', movingTimeS: 3600, avgHr: 135, maxHr: 178 },
+            { id: '23', name: 'Intervals A', distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-05T08:00:00Z', movingTimeS: 3600, avgHr: 138, maxHr: 180 },
+            { id: '24', name: 'Intervals B', distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-07T08:00:00Z', movingTimeS: 3600, avgHr: 150, maxHr: 180 },
+            { id: '25', name: 'Glitch Strap', distanceM: 20 * MI, elevationM: 200, startDate: '2026-06-09T08:00:00Z', movingTimeS: 3600, avgHr: 152, maxHr: 228 },
         ];
         const insights = computeRiderInsights(activities, now);
         // 98th percentile ignores the single 228 bpm spike and anchors at 180 bpm
         expect(insights.heartRate!.recentMaxHr).toBe(180);
+        expect(insights.heartRate!.recentMaxHrActivity?.id).toBe('24');
+        expect(insights.heartRate!.observedMaxHrActivity?.id).toBe('24');
         // 120/180=67% (easy), 135/180=75% (tempo), 138/180=77% (tempo), 150/180=83% (hard), 152/180=84% (hard)
         expect(insights.heartRate!.intensityBuckets.map(b => b.rides)).toEqual([1, 2, 2]);
     });

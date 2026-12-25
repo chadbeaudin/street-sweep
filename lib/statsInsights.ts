@@ -5,6 +5,12 @@ const SECONDS_PER_HOUR = 3600;
 const EVEREST_FEET = 29029;
 const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
 
+export interface ActivityRef {
+    id: string;
+    name?: string;
+    date?: string;
+}
+
 export interface EddingtonStat {
     value: number;
     nextTarget: number;
@@ -67,7 +73,9 @@ export interface PowerInsights {
     avgWatts: number;
     avgWeightedWatts: number;
     peakWeightedWatts: number;
+    peakWeightedWattsActivity?: ActivityRef;
     maxWatts: number;
+    maxWattsActivity?: ActivityRef;
     avgVariabilityIndex: number | null;
     monthlyEfficiency: MonthlyEfficiencyPoint[];
 }
@@ -83,7 +91,9 @@ export interface HeartRateInsights {
     ridesWithHr: number;
     avgHr: number;
     observedMaxHr: number;
+    observedMaxHrActivity?: ActivityRef;
     recentMaxHr: number;
+    recentMaxHrActivity?: ActivityRef;
     avgAerobicEfficiency: number | null;
     intensityBuckets: HrIntensityBucket[];
 }
@@ -133,6 +143,9 @@ export interface RecentTrends {
 export interface RiderInsights {
     avgRideHours: number;
     longestRideHours: number;
+    longestRideHoursActivity?: ActivityRef;
+    longestRideDistanceActivity?: ActivityRef;
+    biggestClimbActivity?: ActivityRef;
     avgSpeedMph: number;
     climbingRateFtPerMi: number;
     everests: number;
@@ -156,6 +169,8 @@ export interface RiderInsights {
 }
 
 export interface InsightActivityInput {
+    id?: string;
+    name?: string;
     distanceM: number;
     elevationM: number;
     startDate: string;
@@ -371,6 +386,20 @@ export function computeRiderInsights(
     let totalElevationFeet = 0;
     let timedRides = 0;
     let longestRideHours = 0;
+    let longestRideHoursActivity: ActivityRef | undefined;
+    let longestRideMiles = 0;
+    let longestRideDistanceActivity: ActivityRef | undefined;
+    let biggestClimbFeet = 0;
+    let biggestClimbActivity: ActivityRef | undefined;
+
+    const toActivityRef = (act: InsightActivityInput): ActivityRef | undefined => {
+        if (!act.id) return undefined;
+        return {
+            id: act.id,
+            ...(act.name ? { name: act.name } : {}),
+            ...(act.startDate ? { date: act.startDate } : {}),
+        };
+    };
 
     const dailyMiles = new Map<string, number>();
     const dailyKm = new Map<string, number>();
@@ -401,20 +430,20 @@ export function computeRiderInsights(
     let npWeightSum = 0;
     let npWeighted = 0;
     let peakWeightedWatts = 0;
+    let peakWeightedWattsActivity: ActivityRef | undefined;
     let maxWatts = 0;
+    let maxWattsActivity: ActivityRef | undefined;
     let viWeightSum = 0;
     let viWeighted = 0;
 
     let ridesWithHr = 0;
     let hrWeightSum = 0;
     let hrWeighted = 0;
-    let observedMaxHr = 0;
-    let recentMaxHr = 0;
     let efWeightSum = 0;
     let efWeighted = 0;
     const hrSamples: { avgHr: number; hours: number }[] = [];
-    const allMaxHrs: number[] = [];
-    const recentMaxHrs: number[] = [];
+    const allMaxHrs: { val: number; ref?: ActivityRef }[] = [];
+    const recentMaxHrs: { val: number; ref?: ActivityRef }[] = [];
     const monthlyEf = new Map<string, { wSum: number; hrSum: number; weight: number; rides: number }>();
     const trendSamples: TrendSample[] = [];
 
@@ -443,9 +472,21 @@ export function computeRiderInsights(
         totalElevationFeet += elevFt;
         totalHours += hours;
 
+        if (miles > longestRideMiles) {
+            longestRideMiles = miles;
+            longestRideDistanceActivity = toActivityRef(act);
+        }
+        if (elevFt > biggestClimbFeet) {
+            biggestClimbFeet = elevFt;
+            biggestClimbActivity = toActivityRef(act);
+        }
+
         if (hours > 0) {
             timedRides += 1;
-            if (hours > longestRideHours) longestRideHours = hours;
+            if (hours > longestRideHours) {
+                longestRideHours = hours;
+                longestRideHoursActivity = toActivityRef(act);
+            }
             const bucket = hours < 1 ? durationBuckets[0]
                 : hours < 2 ? durationBuckets[1]
                 : hours < 4 ? durationBuckets[2]
@@ -468,11 +509,10 @@ export function computeRiderInsights(
                 hrSamples.push({ avgHr, hours });
             }
             if (maxHr > 0) {
-                allMaxHrs.push(maxHr);
-                if (parsedMs !== null && parsedMs >= oneYearAgoMs) recentMaxHrs.push(maxHr);
+                const ref = toActivityRef(act);
+                allMaxHrs.push({ val: maxHr, ref });
+                if (parsedMs !== null && parsedMs >= oneYearAgoMs) recentMaxHrs.push({ val: maxHr, ref });
             }
-            if (maxHr > observedMaxHr) observedMaxHr = maxHr;
-            if (maxHr > recentMaxHr && parsedMs !== null && parsedMs >= oneYearAgoMs) recentMaxHr = maxHr;
         }
 
         if (act.deviceWatts) {
@@ -493,9 +533,15 @@ export function computeRiderInsights(
                 if (np > 0) {
                     npWeighted += np * timeWeight;
                     npWeightSum += timeWeight;
-                    if (np > peakWeightedWatts) peakWeightedWatts = np;
+                    if (np > peakWeightedWatts) {
+                        peakWeightedWatts = np;
+                        peakWeightedWattsActivity = toActivityRef(act);
+                    }
                 }
-                if (mw > maxWatts) maxWatts = mw;
+                if (mw > maxWatts) {
+                    maxWatts = mw;
+                    maxWattsActivity = toActivityRef(act);
+                }
                 if (np > 0 && aw > 0) {
                     const vi = np / aw;
                     if (vi >= 0.9 && vi <= 2.5) {
@@ -641,21 +687,28 @@ export function computeRiderInsights(
         avgWatts: avgWattsWeightSum > 0 ? avgWattsWeighted / avgWattsWeightSum : 0,
         avgWeightedWatts: npWeightSum > 0 ? npWeighted / npWeightSum : 0,
         peakWeightedWatts,
+        ...(peakWeightedWattsActivity ? { peakWeightedWattsActivity } : {}),
         maxWatts,
+        ...(maxWattsActivity ? { maxWattsActivity } : {}),
         avgVariabilityIndex: viWeightSum > 0 ? viWeighted / viWeightSum : null,
         monthlyEfficiency,
     } : undefined;
 
     // Use the 98th percentile when enough HR rides exist so a single dry-strap spike (e.g. 225 bpm)
     // doesn't distort max HR or push every ride into Easy.
-    const robustMax = (vals: number[], fallback: number): number => {
-        if (vals.length < 5) return fallback;
-        const sorted = [...vals].sort((a, b) => a - b);
+    const robustMax = (vals: { val: number; ref?: ActivityRef }[]): { val: number; ref?: ActivityRef } => {
+        if (vals.length === 0) return { val: 0 };
+        if (vals.length < 5) {
+            return vals.reduce((best, cur) => (cur.val > best.val ? cur : best));
+        }
+        const sorted = [...vals].sort((a, b) => a.val - b.val);
         const idx = Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * 0.98));
         return sorted[idx];
     };
-    const cleanObservedMaxHr = robustMax(allMaxHrs, observedMaxHr);
-    const cleanRecentMaxHr = robustMax(recentMaxHrs, recentMaxHr);
+    const observedMaxHrPick = robustMax(allMaxHrs);
+    const recentMaxHrPick = robustMax(recentMaxHrs);
+    const cleanObservedMaxHr = observedMaxHrPick.val;
+    const cleanRecentMaxHr = recentMaxHrPick.val;
     const refMaxHr = cleanRecentMaxHr || cleanObservedMaxHr;
     const intensityBuckets: HrIntensityBucket[] = [
         { key: 'easy', label: 'Easy (<70%)', rides: 0, hours: 0 },
@@ -677,7 +730,9 @@ export function computeRiderInsights(
         ridesWithHr,
         avgHr: hrWeightSum > 0 ? hrWeighted / hrWeightSum : 0,
         observedMaxHr: cleanObservedMaxHr,
+        ...(observedMaxHrPick.ref ? { observedMaxHrActivity: observedMaxHrPick.ref } : {}),
         recentMaxHr: cleanRecentMaxHr,
+        ...(recentMaxHrPick.ref ? { recentMaxHrActivity: recentMaxHrPick.ref } : {}),
         avgAerobicEfficiency: efWeightSum > 0 ? efWeighted / efWeightSum : null,
         intensityBuckets,
     } : undefined;
@@ -687,6 +742,9 @@ export function computeRiderInsights(
     return {
         avgRideHours: timedRides > 0 ? totalHours / timedRides : 0,
         longestRideHours,
+        ...(longestRideHoursActivity ? { longestRideHoursActivity } : {}),
+        ...(longestRideDistanceActivity ? { longestRideDistanceActivity } : {}),
+        ...(biggestClimbActivity ? { biggestClimbActivity } : {}),
         avgSpeedMph: totalHours > 0 ? totalMiles / totalHours : 0,
         climbingRateFtPerMi: totalMiles > 0 ? totalElevationFeet / totalMiles : 0,
         everests: totalElevationFeet / EVEREST_FEET,

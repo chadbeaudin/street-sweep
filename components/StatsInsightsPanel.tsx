@@ -4,7 +4,7 @@ import { useState } from 'react';
 import {
     Clock, Route, Mountain, Award, Flame, Compass, TrendingUp, TrendingDown,
     Zap, Calendar, Globe, Map as MapIcon, Landmark, Building2, MapPin,
-    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale, Info,
+    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale, Info, ExternalLink,
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
@@ -14,7 +14,7 @@ import { RecentTrendCard } from './RecentTrendCard';
 import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, formatHours } from '@/lib/stats';
-import type { RiderInsights } from '@/lib/statsInsights';
+import type { ActivityRef, RiderInsights } from '@/lib/statsInsights';
 import { computeWattsPerKg, kgToLbs, resolveEffectiveFtp, type ClientBiometrics } from '@/lib/garminBiometrics';
 
 interface CityStats {
@@ -110,6 +110,44 @@ function formatDaysAgo(dateIso: string): string {
     if (days <= 0) return 'today';
     if (days === 1) return '1 day ago';
     return `${days} days ago`;
+}
+
+function formatActivityTooltip(ref: ActivityRef): string {
+    const parts: string[] = [];
+    if (ref.name) parts.push(ref.name);
+    if (ref.date) {
+        const d = new Date(ref.date);
+        if (!Number.isNaN(d.getTime())) {
+            parts.push(d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }));
+        }
+    }
+    return parts.length > 0 ? `${parts.join(' · ')} — View on Strava` : 'View on Strava';
+}
+
+function ActivityLink({
+    activity,
+    className = '',
+    iconClassName = 'w-3 h-3 opacity-60 group-hover/link:opacity-100 shrink-0',
+    children,
+}: {
+    activity?: ActivityRef | null;
+    className?: string;
+    iconClassName?: string;
+    children: React.ReactNode;
+}) {
+    if (!activity?.id) return <>{children}</>;
+    return (
+        <a
+            href={`https://www.strava.com/activities/${activity.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={formatActivityTooltip(activity)}
+            className={`group/link inline-flex items-baseline gap-1 hover:text-indigo-600 hover:underline decoration-indigo-400/70 underline-offset-2 transition-colors ${className}`}
+        >
+            {children}
+            <ExternalLink className={`self-center ${iconClassName}`} aria-hidden="true" />
+        </a>
+    );
 }
 
 function DeltaBadge({ current, previous }: { current: number; previous: number }) {
@@ -694,12 +732,63 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                     {/* Saddle Time & Consistency Spotlight */}
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                         {[
-                            { label: `Avg ${activityNoun} duration`, value: insights && insights.avgRideHours > 0 ? formatDuration(insights.avgRideHours) : (stats.totalActivities ? formatDuration(totalHours / stats.totalActivities) : '—'), sub: `${Math.round(totalHours).toLocaleString()} h total`, Icon: Timer, tint: 'text-indigo-500' },
-                            { label: `Longest ${activityNoun} (time)`, value: insights && insights.longestRideHours > 0 ? formatDuration(insights.longestRideHours) : '—', sub: `${Math.round(dist(stats.longestRideMiles ?? 0))} ${dUnit} longest dist`, Icon: Clock, tint: 'text-violet-500' },
-                            { label: 'Avg Moving Speed', value: avgSpeedDisplay > 0 ? `${avgSpeedDisplay.toFixed(1)}` : '—', sub: speedUnit, Icon: Gauge, tint: 'text-sky-500' },
-                            { label: 'Weekly Streak', value: insights ? `${insights.streaks.currentWeeks} wk${insights.streaks.currentWeeks === 1 ? '' : 's'}` : '—', sub: insights ? `Best: ${insights.streaks.longestWeeks} wks` : `${(stats.activeDays ?? 0).toLocaleString()} active days`, Icon: Flame, tint: 'text-orange-500' },
-                            { label: 'Peak Month Ever', value: insights?.streaks.peakMonth ? formatMonthLabel(insights.streaks.peakMonth.month) : '—', sub: insights?.streaks.peakMonth ? `${formatHours(insights.streaks.peakMonth.hours)} · ${Math.round(dist(insights.streaks.peakMonth.miles)).toLocaleString()} ${dUnit}` : 'Refreshing…', Icon: Award, tint: 'text-emerald-500' },
-                            { label: 'Biggest Climb', value: `${Math.round(elev(stats.biggestClimbFeet ?? 0)).toLocaleString()}`, sub: `${eUnit} single ${activityNoun}`, Icon: Mountain, tint: 'text-amber-500' },
+                            {
+                                label: `Avg ${activityNoun} duration`,
+                                value: insights && insights.avgRideHours > 0 ? formatDuration(insights.avgRideHours) : (stats.totalActivities ? formatDuration(totalHours / stats.totalActivities) : '—'),
+                                sub: `${Math.round(totalHours).toLocaleString()} h total`,
+                                Icon: Timer,
+                                tint: 'text-indigo-500',
+                            },
+                            {
+                                label: `Longest ${activityNoun} (time)`,
+                                value: insights && insights.longestRideHours > 0 ? (
+                                    <ActivityLink activity={insights.longestRideHoursActivity}>
+                                        {formatDuration(insights.longestRideHours)}
+                                    </ActivityLink>
+                                ) : '—',
+                                sub: (
+                                    <ActivityLink
+                                        activity={stats.longestRideMiles ? insights?.longestRideDistanceActivity : undefined}
+                                        iconClassName="w-2.5 h-2.5 opacity-60 group-hover/link:opacity-100 shrink-0"
+                                    >
+                                        {`${Math.round(dist(stats.longestRideMiles ?? 0))} ${dUnit} longest dist`}
+                                    </ActivityLink>
+                                ),
+                                Icon: Clock,
+                                tint: 'text-violet-500',
+                            },
+                            {
+                                label: 'Avg Moving Speed',
+                                value: avgSpeedDisplay > 0 ? `${avgSpeedDisplay.toFixed(1)}` : '—',
+                                sub: speedUnit,
+                                Icon: Gauge,
+                                tint: 'text-sky-500',
+                            },
+                            {
+                                label: 'Weekly Streak',
+                                value: insights ? `${insights.streaks.currentWeeks} wk${insights.streaks.currentWeeks === 1 ? '' : 's'}` : '—',
+                                sub: insights ? `Best: ${insights.streaks.longestWeeks} wks` : `${(stats.activeDays ?? 0).toLocaleString()} active days`,
+                                Icon: Flame,
+                                tint: 'text-orange-500',
+                            },
+                            {
+                                label: 'Peak Month Ever',
+                                value: insights?.streaks.peakMonth ? formatMonthLabel(insights.streaks.peakMonth.month) : '—',
+                                sub: insights?.streaks.peakMonth ? `${formatHours(insights.streaks.peakMonth.hours)} · ${Math.round(dist(insights.streaks.peakMonth.miles)).toLocaleString()} ${dUnit}` : 'Refreshing…',
+                                Icon: Award,
+                                tint: 'text-emerald-500',
+                            },
+                            {
+                                label: 'Biggest Climb',
+                                value: (
+                                    <ActivityLink activity={stats.biggestClimbFeet ? insights?.biggestClimbActivity : undefined}>
+                                        {`${Math.round(elev(stats.biggestClimbFeet ?? 0)).toLocaleString()}`}
+                                    </ActivityLink>
+                                ),
+                                sub: `${eUnit} single ${activityNoun}`,
+                                Icon: Mountain,
+                                tint: 'text-amber-500',
+                            },
                         ].map(card => (
                             <div key={card.label} className="bg-gray-50 border border-gray-100 rounded-xl p-3.5">
                                 <div className="flex items-center justify-between gap-1">
@@ -746,9 +835,13 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                     {!isRunning && (insights?.power || biometrics?.garminFtpWatts || (ftpReadings && ftpReadings.length > 0)) && (() => {
                         const power = insights?.power;
                         const weightKg = biometrics?.weightKg ?? null;
-                        const latestStravaFtp = ftpReadings && ftpReadings.length > 0 ? ftpReadings[ftpReadings.length - 1].value : null;
+                        const latestStravaReading = ftpReadings && ftpReadings.length > 0 ? ftpReadings[ftpReadings.length - 1] : null;
+                        const latestStravaFtp = latestStravaReading ? latestStravaReading.value : null;
                         const resolvedFtp = resolveEffectiveFtp(biometrics?.ftpSource, biometrics?.garminFtpWatts, latestStravaFtp);
                         const effectiveFtp = resolvedFtp.watts;
+                        const effectiveFtpActivity: ActivityRef | undefined = resolvedFtp.source === 'strava' && latestStravaReading?.activityId
+                            ? { id: String(latestStravaReading.activityId), date: latestStravaReading.date }
+                            : undefined;
                         const ftpWkg = computeWattsPerKg(effectiveFtp, weightKg);
                         const npWkg = computeWattsPerKg(power?.avgWeightedWatts || power?.avgWatts, weightKg);
                         const peakNpWkg = computeWattsPerKg(power?.peakWeightedWatts, weightKg);
@@ -781,8 +874,10 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                                 {ftpWkg !== null ? 'FTP W/kg' : 'Current FTP'}
                                             </div>
                                             <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
-                                                {ftpWkg !== null ? `${ftpWkg.toFixed(2)}` : `${effectiveFtp}W`}
-                                                {ftpWkg !== null && <span className="text-xs font-semibold text-gray-400 ml-1">W/kg</span>}
+                                                <ActivityLink activity={effectiveFtpActivity}>
+                                                    {ftpWkg !== null ? `${ftpWkg.toFixed(2)}` : `${effectiveFtp}W`}
+                                                    {ftpWkg !== null && <span className="text-xs font-semibold text-gray-400 ml-1">W/kg</span>}
+                                                </ActivityLink>
                                             </div>
                                             <div className="text-[10px] text-gray-400 tabular-nums">
                                                 {ftpWkg !== null ? `${effectiveFtp} W` : 'Set weight for W/kg'}
@@ -824,13 +919,28 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                         <div className="bg-white border border-gray-100 rounded-xl p-3">
                                             <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Peak Output</div>
                                             <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
-                                                {Math.round(power.peakWeightedWatts > 0 ? power.peakWeightedWatts : power.maxWatts)}
-                                                <span className="text-xs font-semibold text-gray-400 ml-0.5">W</span>
+                                                <ActivityLink activity={power.peakWeightedWatts > 0 ? power.peakWeightedWattsActivity : power.maxWattsActivity}>
+                                                    {Math.round(power.peakWeightedWatts > 0 ? power.peakWeightedWatts : power.maxWatts)}
+                                                    <span className="text-xs font-semibold text-gray-400 ml-0.5">W</span>
+                                                </ActivityLink>
                                             </div>
                                             <div className="text-[10px] text-gray-400 tabular-nums">
-                                                {power.peakWeightedWatts > 0
-                                                    ? `Best NP${peakNpWkg !== null ? ` (${peakNpWkg.toFixed(2)} W/kg)` : ''}${power.maxWatts > 0 ? ` · ${Math.round(power.maxWatts)}W max` : ''}`
-                                                    : 'All-time sprint peak'}
+                                                {power.peakWeightedWatts > 0 ? (
+                                                    <>
+                                                        {`Best NP${peakNpWkg !== null ? ` (${peakNpWkg.toFixed(2)} W/kg)` : ''}`}
+                                                        {power.maxWatts > 0 && (
+                                                            <>
+                                                                {' · '}
+                                                                <ActivityLink
+                                                                    activity={power.maxWattsActivity}
+                                                                    iconClassName="w-2.5 h-2.5 opacity-60 group-hover/link:opacity-100 shrink-0"
+                                                                >
+                                                                    {`${Math.round(power.maxWatts)}W max`}
+                                                                </ActivityLink>
+                                                            </>
+                                                        )}
+                                                    </>
+                                                ) : 'All-time sprint peak'}
                                             </div>
                                         </div>
                                     )}
@@ -897,10 +1007,20 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                         <div className="bg-white border border-gray-100 rounded-xl p-3">
                                             <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Observed Max HR</div>
                                             <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
-                                                {Math.round(hr.observedMaxHr)}<span className="text-xs font-semibold text-gray-400 ml-1">bpm</span>
+                                                <ActivityLink activity={hr.observedMaxHrActivity}>
+                                                    {Math.round(hr.observedMaxHr)}
+                                                    <span className="text-xs font-semibold text-gray-400 ml-1">bpm</span>
+                                                </ActivityLink>
                                             </div>
                                             <div className="text-[10px] text-gray-400 tabular-nums">
-                                                {hr.recentMaxHr > 0 ? `${Math.round(hr.recentMaxHr)} bpm (12 mo)` : 'All-time peak'}
+                                                {hr.recentMaxHr > 0 ? (
+                                                    <ActivityLink
+                                                        activity={hr.recentMaxHrActivity}
+                                                        iconClassName="w-2.5 h-2.5 opacity-60 group-hover/link:opacity-100 shrink-0"
+                                                    >
+                                                        {`${Math.round(hr.recentMaxHr)} bpm (12 mo)`}
+                                                    </ActivityLink>
+                                                ) : 'All-time peak'}
                                             </div>
                                         </div>
                                     )}
@@ -1003,8 +1123,11 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                     {!isRunning && ftpReadings && ftpReadings.length > 0 && (() => {
                         const latest = ftpReadings[ftpReadings.length - 1];
                         const first = ftpReadings[0];
-                        const peak = Math.max(...ftpReadings.map(r => r.value));
+                        const peakReading = ftpReadings.reduce((best, r) => (r.value >= best.value ? r : best), ftpReadings[0]);
+                        const peak = peakReading.value;
                         const delta = latest.value - first.value;
+                        const latestActivity: ActivityRef | undefined = latest.activityId ? { id: String(latest.activityId), date: latest.date } : undefined;
+                        const peakActivity: ActivityRef | undefined = peakReading.activityId ? { id: String(peakReading.activityId), date: peakReading.date } : undefined;
                         const chartData = ftpReadings.map(r => ({
                             ...r,
                             label: new Date(r.date).toLocaleDateString(undefined, { month: 'short', year: '2-digit' }),
@@ -1019,7 +1142,12 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                         <div>
                                             <div className="text-xs font-bold text-gray-800 uppercase tracking-wider">FTP Progression</div>
                                             <div className="text-[11px] text-gray-500">
-                                                Latest {new Date(latest.date).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })} · {formatDaysAgo(latest.date)}
+                                                <ActivityLink
+                                                    activity={latestActivity}
+                                                    iconClassName="w-2.5 h-2.5 opacity-60 group-hover/link:opacity-100 shrink-0"
+                                                >
+                                                    {`Latest ${new Date(latest.date).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })} · ${formatDaysAgo(latest.date)}`}
+                                                </ActivityLink>
                                             </div>
                                         </div>
                                     </div>
@@ -1027,7 +1155,9 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                         <div className="text-right">
                                             <div className="text-[10px] text-gray-400 uppercase font-semibold">Current</div>
                                             <div className="text-lg font-black text-gray-900">
-                                                {latest.value}<span className="text-xs font-medium text-gray-400 ml-0.5">W</span>
+                                                <ActivityLink activity={latestActivity}>
+                                                    {latest.value}<span className="text-xs font-medium text-gray-400 ml-0.5">W</span>
+                                                </ActivityLink>
                                                 {computeWattsPerKg(latest.value, biometrics?.weightKg) !== null && (
                                                     <span className="text-xs font-semibold text-indigo-600 ml-1.5">
                                                         {computeWattsPerKg(latest.value, biometrics?.weightKg)!.toFixed(2)} W/kg
@@ -1037,7 +1167,11 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                         </div>
                                         <div className="text-right">
                                             <div className="text-[10px] text-gray-400 uppercase font-semibold">Peak</div>
-                                            <div className="text-lg font-bold text-indigo-700">{peak}<span className="text-xs font-medium text-indigo-400 ml-0.5">W</span></div>
+                                            <div className="text-lg font-bold text-indigo-700">
+                                                <ActivityLink activity={peakActivity}>
+                                                    {peak}<span className="text-xs font-medium text-indigo-400 ml-0.5">W</span>
+                                                </ActivityLink>
+                                            </div>
                                         </div>
                                         {ftpReadings.length > 1 && (
                                             <div className="text-right">
