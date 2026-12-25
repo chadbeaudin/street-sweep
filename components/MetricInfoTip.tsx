@@ -15,6 +15,10 @@ export const METRIC_HELP = {
     ef: 'Aerobic Efficiency (EF = NP ÷ Avg HR, in W/bpm): watts produced per heartbeat. A rising trend over weeks or months shows improving aerobic fitness.',
     vi: 'Variability Index (VI = NP ÷ Avg Power): measures how steady vs. surgey a ride is (~1.03 for steady trainer/TT efforts, 1.15+ for hilly or MTB rides).',
     kj: 'Total Work in kilojoules (kJ): mechanical energy measured at the pedals. Because human cycling efficiency is ~24%, 1 kJ is roughly 1 kcal burned.',
+    trainingLoad: 'Training Load: combines duration and intensity relative to your FTP (or heart-rate reserve when no power meter is present). One hour at FTP equals 100 load.',
+    fitness: 'Fitness (42-day rolling load): exponentially weighted average of daily Training Load over ~6 weeks. Tracks your long-term aerobic conditioning.',
+    fatigue: 'Fatigue (7-day rolling load): exponentially weighted average of daily Training Load over the past week. Reflects short-term strain.',
+    form: 'Form (Fitness − Fatigue): positive means fresh and recovered (+5 to +15 is race-ready); −10 to −30 is the productive training zone; below −30 signals heavy fatigue.',
 } as const;
 
 export function MetricInfoTip({

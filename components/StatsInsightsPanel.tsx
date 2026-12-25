@@ -11,6 +11,7 @@ import { useUnits } from './UnitsContext';
 import { StatsBarChart } from './StatsBarChart';
 import { StatsTimelinePanel } from './StatsTimelinePanel';
 import { RecentTrendCard } from './RecentTrendCard';
+import { TrainingLoadCard } from './TrainingLoadCard';
 import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, formatHours } from '@/lib/stats';
@@ -197,7 +198,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
     const [tab, setTab] = useState<InsightsTab>('overview');
     const [drill, setDrill] = useState<DrillStep[]>([]);
     const [showEddingtonHelp, setShowEddingtonHelp] = useState(false);
-    const [eddingtonBasis, setEddingtonBasis] = useState<'distance' | 'minutes'>('distance');
+    const [eddingtonBasis, setEddingtonBasis] = useState<'distance' | 'minutes' | 'elevation'>('distance');
 
     const isRunning = activityMode === 'running';
     const activityNoun = isRunning ? 'run' : 'ride';
@@ -231,13 +232,31 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
     const saddleDays = totalHours / 24;
 
     const hasMinutesEddington = !!insights?.eddington.minutes;
-    const effectiveEddingtonBasis = eddingtonBasis === 'minutes' && hasMinutesEddington ? 'minutes' : 'distance';
+    const elevationEddington = insights
+        ? (units === 'metric' ? insights.eddington.elevationMeters100 : insights.eddington.elevationFeet100)
+        : undefined;
+    const hasElevationEddington = !!elevationEddington;
+    const effectiveEddingtonBasis: 'distance' | 'minutes' | 'elevation' =
+        eddingtonBasis === 'minutes' && hasMinutesEddington
+            ? 'minutes'
+            : eddingtonBasis === 'elevation' && hasElevationEddington
+                ? 'elevation'
+                : 'distance';
     const eddington = insights
         ? (effectiveEddingtonBasis === 'minutes'
             ? insights.eddington.minutes!
-            : (units === 'metric' ? insights.eddington.km : insights.eddington.miles))
+            : effectiveEddingtonBasis === 'elevation'
+                ? elevationEddington!
+                : (units === 'metric' ? insights.eddington.km : insights.eddington.miles))
         : null;
-    const eddingtonUnit = effectiveEddingtonBasis === 'minutes' ? 'min' : dUnit;
+    const eddingtonUnit = effectiveEddingtonBasis === 'minutes'
+        ? 'min'
+        : effectiveEddingtonBasis === 'elevation'
+            ? `×100 ${eUnit}`
+            : dUnit;
+    const eddingtonThreshold = (n: number, plus = false) => effectiveEddingtonBasis === 'elevation'
+        ? `${(n * 100).toLocaleString()}${plus ? '+' : ''} ${eUnit}`
+        : `${n}${plus ? '+' : ''} ${eddingtonUnit}`;
     const everests = insights?.everests ?? (totalElevFeet / 29029);
     const avgSpeedDisplay = insights
         ? dist(insights.avgSpeedMph)
@@ -424,7 +443,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             {eddington ? (
                                 <>
                                     <div>
-                                        <div className="flex items-center justify-between gap-1">
+                                        <div className="flex items-center justify-between gap-1 flex-wrap gap-y-1">
                                             <span className="inline-flex items-center gap-1">
                                                 <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">Eddington</span>
                                                 <button
@@ -441,7 +460,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                                     <Info className="w-3 h-3" />
                                                 </button>
                                             </span>
-                                            {hasMinutesEddington ? (
+                                            {(hasMinutesEddington || hasElevationEddington) ? (
                                                 <div className="inline-flex p-0.5 bg-emerald-200/60 rounded-md text-[9px] font-bold" role="group" aria-label="Eddington basis">
                                                     <button
                                                         type="button"
@@ -450,13 +469,24 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                                     >
                                                         {dUnit}
                                                     </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setEddingtonBasis('minutes')}
-                                                        className={`px-1.5 py-0.5 rounded transition-colors ${effectiveEddingtonBasis === 'minutes' ? 'bg-white text-emerald-800 shadow-sm' : 'text-emerald-700/80 hover:text-emerald-900'}`}
-                                                    >
-                                                        min
-                                                    </button>
+                                                    {hasMinutesEddington && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setEddingtonBasis('minutes')}
+                                                            className={`px-1.5 py-0.5 rounded transition-colors ${effectiveEddingtonBasis === 'minutes' ? 'bg-white text-emerald-800 shadow-sm' : 'text-emerald-700/80 hover:text-emerald-900'}`}
+                                                        >
+                                                            min
+                                                        </button>
+                                                    )}
+                                                    {hasElevationEddington && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setEddingtonBasis('elevation')}
+                                                            className={`px-1.5 py-0.5 rounded transition-colors ${effectiveEddingtonBasis === 'elevation' ? 'bg-white text-emerald-800 shadow-sm' : 'text-emerald-700/80 hover:text-emerald-900'}`}
+                                                        >
+                                                            {eUnit}
+                                                        </button>
+                                                    )}
                                                 </div>
                                             ) : (
                                                 <Award className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -469,7 +499,9 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                             >
                                                 {effectiveEddingtonBasis === 'minutes'
                                                     ? `Your time Eddington number (E) is the largest number where you've ${isRunning ? 'run' : 'ridden'} at least E moving minutes in a single day on E different days. Each new level takes more long days to reach.`
-                                                    : `Your Eddington number (E) is the largest number where you've ${isRunning ? 'run' : 'ridden'} at least E ${units === 'metric' ? 'km' : 'miles'} in a single day on E different days. Each new level takes more long days to reach.`}
+                                                    : effectiveEddingtonBasis === 'elevation'
+                                                        ? `Your climbing Eddington number (E) is the largest number where you've gained at least E × 100 ${eUnit} of elevation in a single day on E different days. Each new level takes more big climbing days.`
+                                                        : `Your Eddington number (E) is the largest number where you've ${isRunning ? 'run' : 'ridden'} at least E ${units === 'metric' ? 'km' : 'miles'} in a single day on E different days. Each new level takes more long days to reach.`}
                                             </div>
                                         )}
                                         <div className="text-2xl sm:text-3xl font-black text-emerald-950 mt-1.5 tabular-nums leading-none">
@@ -477,7 +509,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                             <span className="text-xs font-semibold text-emerald-700 ml-1">{eddingtonUnit}</span>
                                         </div>
                                         <div className="text-[11px] text-emerald-800/80 mt-1 tabular-nums">
-                                            {eddington.value} days ≥ {eddington.value} {eddingtonUnit}
+                                            {eddington.value} days ≥ {eddingtonThreshold(eddington.value)}
                                         </div>
                                     </div>
                                     <div className="mt-3">
@@ -488,7 +520,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                             />
                                         </div>
                                         <div className="text-[10px] text-emerald-800 mt-1 tabular-nums">
-                                            {eddington.daysNeeded} more {eddington.daysNeeded === 1 ? 'day' : 'days'} of {eddington.nextTarget}+ {eddingtonUnit} → E{eddington.nextTarget}
+                                            {eddington.daysNeeded} more {eddington.daysNeeded === 1 ? 'day' : 'days'} of {eddingtonThreshold(eddington.nextTarget, true)} → E{eddington.nextTarget}
                                         </div>
                                     </div>
                                 </>
@@ -690,6 +722,26 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                     {insights?.recentTrends && (
                         <RecentTrendCard trends={insights.recentTrends} activityMode={activityMode} />
                     )}
+
+                    {/* Training Load & Fitness / Fatigue / Form */}
+                    {insights?.dailyEffort && insights.dailyEffort.length > 0 && (() => {
+                        const latestStravaFtp = !isRunning && ftpReadings && ftpReadings.length > 0
+                            ? ftpReadings[ftpReadings.length - 1].value
+                            : null;
+                        const resolvedFtp = !isRunning
+                            ? resolveEffectiveFtp(biometrics?.ftpSource, biometrics?.garminFtpWatts, latestStravaFtp)
+                            : { watts: null, source: null };
+                        const maxHr = insights.heartRate?.recentMaxHr || insights.heartRate?.observedMaxHr || null;
+                        return (
+                            <TrainingLoadCard
+                                dailyEffort={insights.dailyEffort}
+                                ftpWatts={resolvedFtp.watts}
+                                ftpSource={resolvedFtp.source}
+                                maxHr={maxHr}
+                                restingHr={biometrics?.restingHr ?? null}
+                            />
+                        );
+                    })()}
 
                     {/* Saddle Time & Consistency Spotlight */}
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
