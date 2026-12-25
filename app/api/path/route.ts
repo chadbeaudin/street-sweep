@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { errorResponse } from '@/lib/apiErrors';
 import { fetchOSMData } from '@/lib/overpass';
 import { StreetGraph } from '@/lib/graph';
+import { withMapBudget } from '@/lib/mapBudget';
 import { z } from 'zod';
 import { LatLon, BBox, parseBody } from '@/lib/validation';
 
@@ -15,8 +16,7 @@ async function handlePOST(request: Request) {
         if ('error' in parsed) return parsed.error;
         const { start, end, bbox } = parsed.data;
 
-        const osmData = await fetchOSMData(bbox);
-        const graph = await StreetGraph.getCachedGraphAsync(bbox, osmData);
+        const graph = await withMapBudget(bbox, async () => StreetGraph.getCachedGraphAsync(bbox, await fetchOSMData(bbox)));
 
         const startNode = graph.findClosestNode(start.lat, start.lon);
         const endNode = graph.findClosestNode(end.lat, end.lon);

@@ -2,11 +2,15 @@ import { NextResponse } from 'next/server';
 import { configuredBaseUrl } from '@/lib/baseUrl';
 import { withApiMetrics } from '@/lib/metrics';
 import { withRateLimit } from '@/lib/rateLimit';
-import { redeemHandoffCode, sessionCookieName } from '@/lib/mobileAuth';
+import { isAndroidAppRequest, redeemHandoffCode, sessionCookieName } from '@/lib/mobileAuth';
 
 async function handleGET(request: Request) {
     const params = new URL(request.url).searchParams;
     const baseUrl = configuredBaseUrl();
+    // A link opened in an ordinary browser must never sign it in to whichever account minted the code.
+    if (!isAndroidAppRequest(request)) {
+        return NextResponse.redirect(`${baseUrl}/?mobileAuthError=1`);
+    }
     const session = await redeemHandoffCode(params.get('code') ?? '', params.get('verifier') ?? '');
     if (!session) {
         return NextResponse.redirect(`${baseUrl}/?mobileAuthError=1`);

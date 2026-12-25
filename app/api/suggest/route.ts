@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { errorResponse } from '@/lib/apiErrors';
 import { fetchRideTracks } from '@/lib/strava';
+import { withMapBudget } from '@/lib/mapBudget';
 import { fetchOSMData } from '@/lib/overpass';
 import { fetchElevationData } from '@/lib/elevationFetch';
 import { StreetGraph, filterRiddenRoadsToBbox } from '@/lib/graph';
@@ -47,8 +48,8 @@ async function handlePOST(request: Request) {
         const halfLon = Math.min(MAX_HALF_SPAN_DEG, halfLat / Math.cos(start.lat * Math.PI / 180));
         const bbox = { south: start.lat - halfLat, north: start.lat + halfLat, west: start.lon - halfLon, east: start.lon + halfLon };
         const ridden = filterRiddenRoadsToBbox(rides.map(r => r.poly), bbox) ?? [];
-        const graph = await StreetGraph.getCachedGraphAsync(bbox, await fetchOSMData(bbox), ridden, routingOptions,
-            StreetGraph.reuseKey(polylineSetFingerprint(ridden), routingOptions));
+        const graph = await withMapBudget(bbox, async () => StreetGraph.getCachedGraphAsync(bbox, await fetchOSMData(bbox), ridden, routingOptions,
+            StreetGraph.reuseKey(polylineSetFingerprint(ridden), routingOptions)));
         const riddenPenalties = graph.buildRiddenPenaltyMap(routingOptions?.pointRoutePenalty || 4);
 
         const loop = await planLoop(graph, start, target, riddenPenalties, elevationsFor);

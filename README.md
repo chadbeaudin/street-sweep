@@ -62,7 +62,7 @@ cd android
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-The debug APK lands in `android/app/build/outputs/apk/debug/`. To test against a local server, build with `-PstreetsweepBaseUrl=http://localhost:3888` and run `adb reverse tcp:3888 tcp:3888`. Release builds are signed when `android/keystore.properties` exists (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`).
+The debug APK lands in `android/app/build/outputs/apk/debug/`. Every main build that touches the app also publishes it to the [`android-latest` release](https://github.com/chadbeaudin/street-sweep/releases/tag/android-latest), signed with the key in the `ANDROID_DEBUG_KEYSTORE_BASE64` secret so new builds install as updates. To test against a local server, build with `-PstreetsweepBaseUrl=http://localhost:3888` and run `adb reverse tcp:3888 tcp:3888`. Release builds are signed when `android/keystore.properties` exists (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`).
 
 ## Elevation Data
 
