@@ -62,9 +62,11 @@ describe('computeRiderInsights', () => {
         expect(insights.ytd.prevMiles).toBeCloseTo(30, 5);
         expect(insights.ytd.prevHours).toBeCloseTo(2, 5);
 
-        // Streaks: 2026-05-30 (wk22), 2026-06-06 (wk23), 2026-06-14 (wk24, prev week from Mon Jun 15 wk25) -> 3 consecutive weeks!
+        // Streaks: 2026-05-30 (wk22: May 25..31), 2026-06-06 (wk23), 2026-06-14 (wk24: Jun 8..14, prev week from Mon Jun 15 wk25) -> 3 consecutive weeks!
         expect(insights.streaks.currentWeeks).toBe(3);
+        expect(insights.streaks.currentRange).toEqual({ startDate: '2026-05-25', endDate: '2026-06-14' });
         expect(insights.streaks.longestWeeks).toBe(3);
+        expect(insights.streaks.longestRange).toEqual({ startDate: '2026-05-25', endDate: '2026-06-14' });
         expect(insights.streaks.peakMonth?.month).toBe('2025-09');
 
         // Day of week: Saturday (index 5) has 3 rides, Sunday (index 6) has 2 rides, Monday (index 0) has 1 ride (2025-09-01)

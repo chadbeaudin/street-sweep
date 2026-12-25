@@ -10,7 +10,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { useUnits } from './UnitsContext';
 import { StatsBarChart } from './StatsBarChart';
 import { StatsTimelinePanel, type RangeStep } from './StatsTimelinePanel';
-import { monthRange } from '@/lib/statsTimeline';
+import { formatShortRange, monthRange } from '@/lib/statsTimeline';
 import { RecentTrendCard } from './RecentTrendCard';
 import { TrainingLoadCard } from './TrainingLoadCard';
 import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
@@ -820,8 +820,40 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             },
                             {
                                 label: 'Weekly Streak',
-                                value: insights ? `${insights.streaks.currentWeeks} wk${insights.streaks.currentWeeks === 1 ? '' : 's'}` : '—',
-                                sub: insights ? `Best: ${insights.streaks.longestWeeks} wks` : `${(stats.activeDays ?? 0).toLocaleString()} active days`,
+                                value: insights ? (() => {
+                                    const text = `${insights.streaks.currentWeeks} wk${insights.streaks.currentWeeks === 1 ? '' : 's'}`;
+                                    const range = insights.streaks.currentRange;
+                                    if (!range) return text;
+                                    const label = formatShortRange(range.startDate, range.endDate);
+                                    return (
+                                        <button
+                                            type="button"
+                                            onClick={() => { setTimelineRange({ ...range, label }); setTab('timeline'); }}
+                                            title={`View current streak (${label}) in Timeline`}
+                                            className="group/link inline-flex items-baseline gap-1 hover:text-indigo-600 hover:underline decoration-indigo-400/70 underline-offset-2 transition-colors text-left"
+                                        >
+                                            {text}
+                                            <ChevronRight className="w-3.5 h-3.5 self-center opacity-60 group-hover/link:opacity-100 shrink-0" aria-hidden="true" />
+                                        </button>
+                                    );
+                                })() : '—',
+                                sub: insights ? (() => {
+                                    const text = `Best: ${insights.streaks.longestWeeks} wks`;
+                                    const range = insights.streaks.longestRange;
+                                    if (!range) return text;
+                                    const label = formatShortRange(range.startDate, range.endDate);
+                                    return (
+                                        <button
+                                            type="button"
+                                            onClick={() => { setTimelineRange({ ...range, label }); setTab('timeline'); }}
+                                            title={`View best streak (${label}) in Timeline`}
+                                            className="group/link inline-flex items-baseline gap-1 hover:text-indigo-600 hover:underline decoration-indigo-400/70 underline-offset-2 transition-colors text-left"
+                                        >
+                                            {text}
+                                            <ChevronRight className="w-2.5 h-2.5 self-center opacity-60 group-hover/link:opacity-100 shrink-0" aria-hidden="true" />
+                                        </button>
+                                    );
+                                })() : `${(stats.activeDays ?? 0).toLocaleString()} active days`,
                                 Icon: Flame,
                                 tint: 'text-orange-500',
                             },
