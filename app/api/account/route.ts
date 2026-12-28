@@ -10,7 +10,8 @@ import { parseBody } from '@/lib/validation';
 
 const AccountPatchBody = z.object({
     creditRoutesOnStrava: z.boolean(),
-});
+    showOnLeaderboard: z.boolean(),
+}).partial();
 
 async function sessionUserId(): Promise<string | undefined> {
     const session = await getServerSession(authOptions);
@@ -36,10 +37,9 @@ async function handlePATCH(req: Request) {
 
     const parsed = await parseBody(req, AccountPatchBody);
     if ('error' in parsed) return parsed.error;
-    const { creditRoutesOnStrava } = parsed.data;
 
-    await prisma.user.update({ where: { id: userId }, data: { creditRoutesOnStrava } });
-    return NextResponse.json({ creditRoutesOnStrava });
+    await prisma.user.update({ where: { id: userId }, data: parsed.data });
+    return NextResponse.json(parsed.data);
 }
 
 async function handleDELETE() {

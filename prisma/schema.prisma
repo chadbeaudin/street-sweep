@@ -148,6 +148,7 @@ model User {
   image         String?
   athleteId     String?   @unique
   creditRoutesOnStrava Boolean @default(true)
+  showOnLeaderboard Boolean @default(false) // opt-in: other riders see this user's name and numbers (#334)
   isAdmin       Boolean   @default(false) // grants /admin (#117); set directly in the DB
   createdAt     DateTime  @default(now())
   lastSeenAt    DateTime? // throttled touch from the session callback, for active-user counts (#117)
