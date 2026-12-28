@@ -54,6 +54,11 @@ export async function seed() {
              ON CONFLICT ("athleteId") DO UPDATE SET activities = EXCLUDED.activities, "syncedAt" = now()`,
             [E2E_ATHLETE_ID, JSON.stringify(activities)],
         );
+        await db.query(
+            `INSERT INTO stats_cache ("athleteId", stats) VALUES ($1, $2)
+             ON CONFLICT ("athleteId") DO UPDATE SET stats = EXCLUDED.stats`,
+            [E2E_ATHLETE_ID, JSON.stringify({ insights: { eddington: { miles: { value: 42 }, km: { value: 60 } } } })],
+        );
         for (const a of activities) {
             await db.query(
                 `INSERT INTO strava_activity_detail ("activityId", "athleteId", polyline) VALUES ($1, $2, '')

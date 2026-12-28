@@ -21,6 +21,7 @@ export const RATE_LIMITS = {
     riddenRoads: 120,
     markedRoads: 60,
     stats: 20,
+    leaderboard: 30,
     statsYear: 30,
     statsRange: 30,
     exportedRoutes: 30,
