@@ -421,16 +421,19 @@ export async function fetchAllStravaActivities(creds?: { clientId?: string; clie
     return fetchAllStravaActivitiesWithToken(accessToken);
 }
 
+const ACTIVITIES_PER_PAGE = 200;
+// Strava ends the list with an empty page; this only stops a loop if it never does.
+const MAX_ACTIVITY_PAGES = 100;
+
 // `after` (epoch seconds) limits the pull to activities started after it.
 async function fetchAllStravaActivitiesWithToken(accessToken: string, after?: number): Promise<StravaActivity[]> {
     let page = 1;
-    const perPage = 200;
     const allActivities: StravaActivity[] = [];
     let hasMore = true;
 
     while (hasMore) {
         const afterParam = after !== undefined ? `&after=${after}` : '';
-        const response = await stravaFetch(`https://www.strava.com/api/v3/athlete/activities?page=${page}&per_page=${perPage}${afterParam}`, {
+        const response = await stravaFetch(`https://www.strava.com/api/v3/athlete/activities?page=${page}&per_page=${ACTIVITIES_PER_PAGE}${afterParam}`, {
             headers: {
                 'Authorization': `Bearer ${accessToken}`
             }
@@ -465,8 +468,10 @@ async function fetchAllStravaActivitiesWithToken(accessToken: string, after?: nu
             page++;
         }
 
-        // Safety limit to avoid infinite loops
-        if (page > 10) hasMore = false;
+        if (hasMore && page > MAX_ACTIVITY_PAGES) {
+            console.warn(`[Strava] Stopped after ${MAX_ACTIVITY_PAGES} pages of activities; older ones are missing`);
+            hasMore = false;
+        }
     }
 
     return allActivities;

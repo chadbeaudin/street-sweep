@@ -791,6 +791,27 @@ describe('64-bit Strava IDs via id_str (#244)', () => {
     });
 });
 
+describe('activity history length (#323)', () => {
+    const pageOf = (url: string) => Number(new URL(url).searchParams.get('page'));
+    const activityPage = (page: number) => Array.from({ length: 200 }, (_, i) => ({ id: page * 1000 + i, name: 'Ride', map: { summary_polyline: 'abc' }, start_date: '2027-06-02T00:00:00Z', type: 'Ride' }));
+    const strava = (lastPage: number) => jest.fn(async (url: string) => ({
+        ok: true, status: 200, headers: new Headers(),
+        json: async () => url.includes('/oauth/token') ? { access_token: 'tok' } : pageOf(url) <= lastPage ? activityPage(pageOf(url)) : [],
+    })) as unknown as typeof fetch;
+
+    it('fetches every activity of a rider with more than 2,000', async () => {
+        global.fetch = strava(13);
+        expect(await fetchAllStravaActivities(creds)).toHaveLength(2600);
+    });
+
+    it('stops, and says so, if Strava never sends an empty page', async () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        global.fetch = strava(Infinity);
+        expect(await fetchAllStravaActivities(creds)).toHaveLength(20_000);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('older ones are missing'));
+    });
+});
+
 describe('syncActivities metrics (#117)', () => {
     it('counts a first pull as a full sync and later pulls as incremental', async () => {
         const counted = jest.spyOn(metrics, 'incrementMetric');
