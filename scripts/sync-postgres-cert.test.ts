@@ -20,18 +20,19 @@ describe('sync-postgres-cert.sh (#155)', () => {
         key: fs.readFileSync(path.join(dir, 'privkey.pem')),
     });
 
-    // Stands in for docker: logs the call and, unless told otherwise, reloads like a SIGHUP would.
-    const writeDocker = (reloads: boolean) => {
-        const bin = path.join(root, 'bin');
-        fs.mkdirSync(bin, { recursive: true });
-        fs.writeFileSync(path.join(bin, 'docker'), `#!/bin/sh\necho "$@" >> "${dockerLog}"\n${reloads ? `touch "${root}/reloaded"\n` : ''}`, { mode: 0o755 });
-    };
+    // Stands in for docker, which logs the call and, unless told otherwise, reloads like a SIGHUP
+    // would, and for the pause after it. Shell functions rather than new executables, because
+    // macOS can hold up a program's first run for seconds (#333).
+    const stubCommands = (reloads: boolean) => fs.writeFileSync(path.join(root, 'stubs.sh'), [
+        `docker() { echo "$@" >> "${dockerLog}"; ${reloads ? `touch "${root}/reloaded"; ` : ''}}`,
+        `sleep() { echo "$@" >> "${root}/slept"; }`,
+    ].join('\n'));
 
     const run = () => new Promise<{ code: number; output: string }>(resolve => {
         execFile('bash', [SCRIPT], {
             env: {
                 ...process.env,
-                PATH: `${path.join(root, 'bin')}:${process.env.PATH}`,
+                BASH_ENV: path.join(root, 'stubs.sh'),
                 NPM_CERT_DIR: npmDir,
                 PG_CERT_DIR: pgDir,
                 PG_CONTAINER: 'pg',
@@ -54,7 +55,7 @@ describe('sync-postgres-cert.sh (#155)', () => {
         generateCert(pgDir, DOMAIN, 1);
         fs.chmodSync(path.join(pgDir, 'privkey.pem'), 0o600);
         served = read(pgDir);
-        writeDocker(true);
+        stubCommands(true);
         server = await startFakePostgres(() => {
             if (fs.existsSync(path.join(root, 'reloaded'))) served = read(pgDir);
             return served;
@@ -81,6 +82,7 @@ describe('sync-postgres-cert.sh (#155)', () => {
         expect(code).toBe(0);
         expect(output).toContain('now serves');
         expect(dockerCalls()).toBe('kill --signal=HUP pg');
+        expect(fs.readFileSync(path.join(root, 'slept'), 'utf8').trim()).toBe('2');
         expect(read(pgDir)).toEqual(read(npmDir));
         expect(fs.statSync(path.join(pgDir, 'privkey.pem')).mode & 0o777).toBe(0o600);
     });
@@ -96,7 +98,7 @@ describe('sync-postgres-cert.sh (#155)', () => {
     });
 
     it('fails when Postgres keeps serving the old cert after the reload', async () => {
-        writeDocker(false);
+        stubCommands(false);
         const { code, output } = await run();
         expect(code).toBe(1);
         expect(output).toContain('not serving the renewed certificate');
