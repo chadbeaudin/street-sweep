@@ -2,13 +2,13 @@
 # every commit, which would bust the npm ci layer cache every build. Install
 # from copies with the version zeroed so that layer only rebuilds when
 # dependencies actually change.
-FROM node:20-slim AS manifest
+FROM node:24-slim AS manifest
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN node -e "const fs = require('fs'); for (const f of ['package.json', 'package-lock.json']) { const j = JSON.parse(fs.readFileSync(f, 'utf8')); j.version = '0.0.0'; if (j.packages && j.packages['']) j.packages[''].version = '0.0.0'; fs.writeFileSync(f, JSON.stringify(j, null, 2) + '\\n'); }"
 
 # Install dependencies only when needed
-FROM node:20-slim AS deps
+FROM node:24-slim AS deps
 RUN apt-get update && apt-get install -y libc6-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=manifest /app/package.json /app/package-lock.json ./
@@ -17,7 +17,7 @@ COPY prisma ./prisma
 RUN npm ci
 
 # Rebuild the source code only when needed
-FROM node:20-slim AS builder
+FROM node:24-slim AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/lib/generated ./lib/generated
@@ -25,8 +25,16 @@ COPY . .
 RUN npm run build
 
 # Production image, copy all the files and run next
-FROM node:20-slim AS runner
+FROM node:24-slim AS runner
 WORKDIR /app
+
+# Debian fixes newer than the base image. CI passes the date so this layer is rebuilt daily
+# instead of coming from the build cache. Only node runs here, and the package managers
+# bundled with it bring vulnerable packages of their own (#338).
+ARG OS_PATCH_DATE
+RUN echo "OS packages as of ${OS_PATCH_DATE:-build}" \
+    && apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
+    && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 
 ARG VERSION
 ENV APP_VERSION=$VERSION
