@@ -1,5 +1,6 @@
 import { signOut } from 'next-auth/react';
 import { clearCachedRoads, clearCachedPrecomputedRoads } from './stravaCache';
+import { forgetUser } from './useOfflineAwareSession';
 
 export const ROUTING_OPTIONS_KEY = 'streetsweep_routing_options';
 export const START_POINT_KEY = 'streetsweep_start';
@@ -11,6 +12,7 @@ export async function clearAccountData(): Promise<void> {
         localStorage.removeItem('strava_settings');
         localStorage.removeItem('garmin_email');
         localStorage.removeItem(START_POINT_KEY);
+        forgetUser();
         const saved = localStorage.getItem(ROUTING_OPTIONS_KEY);
         if (saved) localStorage.setItem(ROUTING_OPTIONS_KEY, JSON.stringify({ ...JSON.parse(saved), avoidedRoads: [], preferredRoads: [] }));
     } catch { /* storage unavailable or malformed */ }

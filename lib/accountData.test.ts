@@ -49,6 +49,15 @@ describe('ride caches', () => {
     it('keep cycling and running apart', async () => {
         expect(await getCachedRoads(rideCacheKey('111', 'running'))).toBeNull();
     });
+
+    it('keep old rides, marked for a refresh, and old matched roads, so they show offline (#352)', async () => {
+        expect((await getCachedRoads(riderA))?.fresh).toBe(true);
+        const later = Date.now() + 30 * 24 * 60 * 60 * 1000;
+        jest.spyOn(Date, 'now').mockReturnValue(later);
+        expect(await getCachedRoads(riderA)).toMatchObject({ roads: [road], fresh: false });
+        expect(await getCachedPrecomputedRoads(riderA)).toEqual({ '1,1': [road] });
+        jest.restoreAllMocks();
+    });
 });
 
 describe('signOutAndClear', () => {
@@ -62,9 +71,11 @@ describe('signOutAndClear', () => {
     it("drops the account's marked roads and Garmin email but keeps this browser's own settings", async () => {
         localStorage.setItem(ROUTING_OPTIONS_KEY, JSON.stringify({ avoidGravel: true, avoidedRoads: [road], preferredRoads: [road] }));
         localStorage.setItem('garmin_email', 'rider@example.com');
+        localStorage.setItem('streetsweep_last_user', JSON.stringify({ athleteId: '111' }));
         localStorage.setItem('activity_mode', 'running');
         await signOutAndClear();
         expect(JSON.parse(localStorage.getItem(ROUTING_OPTIONS_KEY)!)).toEqual({ avoidGravel: true, avoidedRoads: [], preferredRoads: [] });
+        expect(localStorage.getItem('streetsweep_last_user')).toBeNull();
         expect(localStorage.getItem('garmin_email')).toBeNull();
         expect(localStorage.getItem('activity_mode')).toBe('running');
     });

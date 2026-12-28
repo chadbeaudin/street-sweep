@@ -11,8 +11,9 @@ const TTL_MS = 24 * 60 * 60 * 1000;
 // (this endpoint had no client-side caching at all before). Its own key
 // avoids colliding with the raw-activity cache above, which has a different
 // shape and its own version/TTL lifecycle.
+// No expiry: the page paints these at once and replaces each tile as the server
+// sends a fresh one, and when the server can't be reached they're the map (#352).
 const PRECOMPUTED_CACHE_KEY = 'precomputed_ridden_roads';
-const PRECOMPUTED_TTL_MS = 12 * 60 * 60 * 1000;
 // Bump when the shape/semantics of cached rides change so stale entries are
 // discarded. v2: rides are cycling-only (walks/hikes/runs excluded upstream).
 // v3: virtual/indoor and stationary trainer rides also excluded.
@@ -31,6 +32,8 @@ export interface CachedActivities {
     roads: [number, number][][];
     elevations: number[];
     types: string[];
+    // False once older than TTL_MS: still worth showing, but refresh it, and keep it if that fails (#352).
+    fresh: boolean;
 }
 
 // Identifies whose rides, and which kind, a cache entry holds, so an entry left
@@ -62,12 +65,11 @@ export async function getCachedRoads(credentialsKey: string): Promise<CachedActi
             req.onerror = () => reject(req.error);
         });
         if (!entry || entry.credentialsKey !== credentialsKey) return null;
-        if (Date.now() - entry.cachedAt > TTL_MS) return null;
         // Entries written before the elevation field or type field was added are unusable.
         if (!entry.elevations || !entry.types) return null;
         // Entries from an older cache schema (e.g. pre-cycling-only) are discarded.
         if (entry.version !== CACHE_VERSION) return null;
-        return { roads: entry.data, elevations: entry.elevations, types: entry.types };
+        return { roads: entry.data, elevations: entry.elevations, types: entry.types, fresh: Date.now() - entry.cachedAt <= TTL_MS };
     } catch {
         return null;
     }
@@ -120,7 +122,6 @@ export async function getCachedPrecomputedRoads(credentialsKey: string): Promise
             req.onerror = () => reject(req.error);
         });
         if (!entry || entry.credentialsKey !== credentialsKey) return null;
-        if (Date.now() - entry.cachedAt > PRECOMPUTED_TTL_MS) return null;
         return entry.tiles ?? null; // entries written before per-tile keying have no `tiles`
     } catch {
         return null;
