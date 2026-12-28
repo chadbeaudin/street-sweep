@@ -40,6 +40,21 @@ class MobileAuthTest {
         )
     }
 
+    @Test fun `exchanges a new code once and ignores the same callback delivered again`() {
+        assertEquals(CallbackAction.EXCHANGE, MobileAuth.callbackAction("a", "verifier", null))
+        assertEquals(CallbackAction.ALREADY_HANDLED, MobileAuth.callbackAction("a", null, "a"))
+    }
+
+    @Test fun `an old callback does not use up the verifier of a sign-in in progress`() {
+        assertEquals(CallbackAction.ALREADY_HANDLED, MobileAuth.callbackAction("a", "next-verifier", "a"))
+        assertEquals(CallbackAction.EXCHANGE, MobileAuth.callbackAction("b", "next-verifier", "a"))
+    }
+
+    @Test fun `a code with no sign-in in progress is expired`() {
+        assertEquals(CallbackAction.EXPIRED, MobileAuth.callbackAction("b", null, "a"))
+        assertEquals(CallbackAction.EXPIRED, MobileAuth.callbackAction("b", null, null))
+    }
+
     @Test fun `parses the code from the app callback only`() {
         assertEquals("abc-_1", MobileAuth.codeFromCallback("streetsweep://auth/callback?code=abc-_1"))
         assertEquals("a b", MobileAuth.codeFromCallback("streetsweep://auth/callback?x=1&code=a%20b"))
