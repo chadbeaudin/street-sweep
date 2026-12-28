@@ -12,9 +12,14 @@ import java.io.File
 
 class ExportSaver(private val context: Context) {
 
+    private val dir = File(context.cacheDir, "exports")
+
+    fun clearOld() = ExportFiles.deleteOld(dir, System.currentTimeMillis())
+
     // Returns true when a copy also landed in the public Downloads folder.
     fun save(name: String, mime: String, bytes: ByteArray): Pair<Uri, Boolean> {
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        clearOld()
+        dir.mkdirs()
         val file = File(dir, name).apply { writeBytes(bytes) }
         val shareUri = FileProvider.getUriForFile(context, "${context.packageName}.exports", file)
         return shareUri to saveToDownloads(name, mime, bytes)
