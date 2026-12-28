@@ -252,8 +252,8 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
                                 <YAxis tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} width={34} />
                                 <Tooltip
                                     contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #E5E7EB' }}
-                                    formatter={(value?: number, name?: string) => {
-                                        const v = value ?? 0;
+                                    formatter={(value, name) => {
+                                        const v = Number(value ?? 0);
                                         if (effectiveChartMode === 'hours') return [`${v.toFixed(1)} h`, name === 'rollingHours' ? '4-wk avg' : 'Week'];
                                         if (effectiveChartMode === 'miles') return [`${v.toFixed(1)} ${dUnit}`, name === 'rollingMiles' ? '4-wk avg' : 'Week'];
                                         if (effectiveChartMode === 'np') return [`${Math.round(v)} W`, 'Avg NP'];
