@@ -6,7 +6,7 @@ const calls: string[] = [];
 const mockSignOut = jest.fn();
 jest.mock('next-auth/react', () => ({ signOut: (...args: unknown[]) => mockSignOut(...args) }));
 
-import { ROUTING_OPTIONS_KEY, signOutAndClear } from './accountData';
+import { ROUTING_OPTIONS_KEY, START_POINT_KEY, signOutAndClear } from './accountData';
 import { getCachedRoads, setCachedRoads, getCachedPrecomputedRoads, setCachedPrecomputedRoads, rideCacheKey } from './stravaCache';
 
 // Just enough of IndexedDB for lib/stravaCache.ts: one object store of whole values.
@@ -67,6 +67,12 @@ describe('signOutAndClear', () => {
         expect(JSON.parse(localStorage.getItem(ROUTING_OPTIONS_KEY)!)).toEqual({ avoidGravel: true, avoidedRoads: [], preferredRoads: [] });
         expect(localStorage.getItem('garmin_email')).toBeNull();
         expect(localStorage.getItem('activity_mode')).toBe('running');
+    });
+
+    it('clears the saved start point (#315)', async () => {
+        localStorage.setItem(START_POINT_KEY, JSON.stringify({ lat: 47.6, lon: -117.4, label: 'Riverfront Park' }));
+        await signOutAndClear();
+        expect(localStorage.getItem(START_POINT_KEY)).toBeNull();
     });
 
     it('still signs out when stored settings are malformed', async () => {

@@ -33,7 +33,7 @@ import { useUnits } from '@/components/UnitsContext';
 import { elevationFromFeet, elevationUnit } from '@/lib/units';
 import { homeToPrepend, isCoordinateLabel } from '@/lib/startFromHome';
 import { getCachedRoads, setCachedRoads, getCachedPrecomputedRoads, setCachedPrecomputedRoads, rideCacheKey } from '@/lib/stravaCache';
-import { ROUTING_OPTIONS_KEY, signOutAndClear } from '@/lib/accountData';
+import { ROUTING_OPTIONS_KEY, START_POINT_KEY, signOutAndClear } from '@/lib/accountData';
 import { getAffectedSegmentIndices, applyMovedPoint, insertWaypointAtSegment, removeWaypoint, setSegment, Waypoint, loopTwinIndex } from '@/lib/pointMove';
 import { RouteSnapshot, undo, redo, shouldAddComputedEndpoint, dropStaleComputedEndpoint } from '@/lib/routeHistory';
 import { NO_ANCHORS, firstAnchor, lastAnchor, segmentCrossesArea, shiftAnchorsForDelete, shiftAnchorsForInsert, type AreaAnchors } from '@/lib/areaLegs';
@@ -333,7 +333,7 @@ export default function Home() {
     // paint (and fetch ridden-roads data for) the saved point's area regardless.
     useEffect(() => {
         try {
-            const saved = localStorage.getItem('streetsweep_start');
+            const saved = localStorage.getItem(START_POINT_KEY);
             if (saved) {
                 const p = JSON.parse(saved);
                 if (typeof p?.lat === 'number' && typeof p?.lon === 'number') {
@@ -359,7 +359,7 @@ export default function Home() {
                 if (cancelled || !label) return;
                 const named = { ...startPoint, label };
                 setStartPoint(named);
-                try { localStorage.setItem('streetsweep_start', JSON.stringify(named)); } catch { /* ignore */ }
+                try { localStorage.setItem(START_POINT_KEY, JSON.stringify(named)); } catch { /* ignore */ }
             })
             .catch(() => { /* keep the coordinates as the label */ });
         return () => { cancelled = true; };
@@ -367,7 +367,7 @@ export default function Home() {
 
     const chooseStart = useCallback((p: { lat: number; lon: number; label: string }) => {
         setStartPoint(p);
-        localStorage.setItem('streetsweep_start', JSON.stringify(p));
+        localStorage.setItem(START_POINT_KEY, JSON.stringify(p));
         setBbox({ south: p.lat - 0.008, north: p.lat + 0.008, west: p.lon - 0.008, east: p.lon + 0.008 });
         setAddressInput('');
         setAddressResults([]);
@@ -414,7 +414,7 @@ export default function Home() {
 
     const clearStartPoint = useCallback(() => {
         setStartPoint(null);
-        localStorage.removeItem('streetsweep_start');
+        localStorage.removeItem(START_POINT_KEY);
     }, []);
 
     useEffect(() => {

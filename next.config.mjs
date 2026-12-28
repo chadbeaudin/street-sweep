@@ -10,6 +10,8 @@ const nextConfig = {
     // keeps it from overwriting the one a developer's server is using (#187).
     distDir: process.env.NEXT_DIST_DIR || '.next',
     output: 'standalone',
+    // lib/schemaCheck.ts reads the schema at runtime to spot a database that is behind it (#316).
+    outputFileTracingIncludes: { '/api/health': ['./prisma/schema.prisma'] },
     env: {
         NEXT_PUBLIC_APP_VERSION: version,
     },
