@@ -27,7 +27,6 @@ const HowToDialog = dynamic(() => import('@/components/HowToDialog').then(m => m
 const ExportTipsDialog = dynamic(() => import('@/components/ExportTipsDialog').then(m => m.ExportTipsDialog), { ssr: false });
 const RwgpsLibraryDialog = dynamic(() => import('@/components/RwgpsLibraryDialog').then(m => m.RwgpsLibraryDialog), { ssr: false });
 const RwgpsSaveConfirmDialog = dynamic(() => import('@/components/RwgpsSaveConfirmDialog').then(m => m.RwgpsSaveConfirmDialog), { ssr: false });
-const LeaderboardDialog = dynamic(() => import('@/components/LeaderboardDialog').then(m => m.LeaderboardDialog), { ssr: false });
 const DeleteAccountDialog = dynamic(() => import('@/components/DeleteAccountDialog').then(m => m.DeleteAccountDialog), { ssr: false });
 const DetourToleranceDialog = dynamic(() => import('@/components/DetourToleranceDialog').then(m => m.DetourToleranceDialog), { ssr: false });
 import { useUnits } from '@/components/UnitsContext';
@@ -225,7 +224,6 @@ export default function Home() {
     const [stravaError, setStravaError] = useState<string | null>(null);
     const [stravaRefreshKey, setStravaRefreshKey] = useState(0);
     const [showStats, setShowStats] = useState(false);
-    const [showLeaderboard, setShowLeaderboard] = useState(false);
     const [showGarminSettings, setShowGarminSettings] = useState(false);
     const [garminCredentials, setGarminCredentials] = useState<any>(undefined);
     const [isGarminUploading, setIsGarminUploading] = useState(false);
@@ -2325,7 +2323,7 @@ export default function Home() {
                         ) : generateLabel}
                     </button>
 
-                    <AccountButton onOpenLeaderboard={() => setShowLeaderboard(true)} />
+                    <AccountButton />
                 </div>
 
                 <div className="flex md:hidden items-center gap-2">
@@ -2386,14 +2384,6 @@ export default function Home() {
                                             className="w-full text-left px-4 py-2.5 min-h-[44px] text-sm text-gray-700 hover:bg-gray-100 flex items-center"
                                         >
                                             Stats
-                                        </button>
-                                    )}
-                                    {session?.user && (
-                                        <button
-                                            onClick={() => { setShowLeaderboard(true); setShowMobileMenu(false); }}
-                                            className="w-full text-left px-4 py-2.5 min-h-[44px] text-sm text-gray-700 hover:bg-gray-100 flex items-center"
-                                        >
-                                            Leaderboard
                                         </button>
                                     )}
                                     <button
@@ -2944,8 +2934,6 @@ export default function Home() {
                         activityMode={activityMode}
                     />
                 )}
-
-                <LeaderboardDialog isOpen={showLeaderboard} onClose={() => setShowLeaderboard(false)} />
 
                 {error && (
                     <ErrorDialog

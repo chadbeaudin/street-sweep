@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { LeaderboardDialog, rankRows } from './LeaderboardDialog';
+import { LeaderboardPanel, rankRows } from './LeaderboardPanel';
 import type { LeaderboardRow } from '@/lib/leaderboard';
 
 const rider = (name: string, values: Partial<LeaderboardRow> = {}): LeaderboardRow =>
@@ -29,10 +29,10 @@ describe('rankRows', () => {
     });
 });
 
-describe('LeaderboardDialog (#334)', () => {
+describe('LeaderboardPanel (#334)', () => {
     it('ranks by Eddington first and by any other metric when its heading is clicked', async () => {
         global.fetch = jest.fn().mockResolvedValue(ok({ rows: [grace, ada] })) as jest.Mock;
-        render(<LeaderboardDialog isOpen onClose={() => {}} />);
+        render(<LeaderboardPanel />);
         await screen.findByText('Ada L.');
         expect(riderNames()).toEqual(['Ada L.', 'Grace H.']);
         fireEvent.click(screen.getByText('min'));
@@ -44,7 +44,7 @@ describe('LeaderboardDialog (#334)', () => {
 
     it('shows separate distance, minutes and elevation Eddington columns and no miles planned (#337)', async () => {
         global.fetch = jest.fn().mockResolvedValue(ok({ rows: [ada] })) as jest.Mock;
-        render(<LeaderboardDialog isOpen onClose={() => {}} />);
+        render(<LeaderboardPanel />);
         await screen.findByText('Ada L.');
         const headings = screen.getAllByRole('columnheader').map(h => h.textContent);
         expect(headings).toEqual(['#', 'Rider', 'Eddington', 'Routes exported', 'mi', 'min', '×100\u00a0ft']);
@@ -59,7 +59,7 @@ describe('LeaderboardDialog (#334)', () => {
             if (init?.method === 'PATCH') joined = JSON.parse(init.body as string).showOnLeaderboard;
             return ok({ rows: joined ? [{ ...ada, isYou: true }] : [] });
         }) as unknown as jest.Mock;
-        render(<LeaderboardDialog isOpen onClose={() => {}} />);
+        render(<LeaderboardPanel />);
         const toggle = await screen.findByRole('switch');
         expect(toggle.getAttribute('aria-checked')).toBe('false');
         fireEvent.click(toggle);
@@ -69,7 +69,7 @@ describe('LeaderboardDialog (#334)', () => {
 
     it('says so when the setting could not be saved', async () => {
         global.fetch = jest.fn(async (_url: string, init?: RequestInit) => init?.method === 'PATCH' ? { ok: false } : ok({ rows: [] })) as unknown as jest.Mock;
-        render(<LeaderboardDialog isOpen onClose={() => {}} />);
+        render(<LeaderboardPanel />);
         fireEvent.click(await screen.findByRole('switch'));
         await waitFor(() => expect(screen.getByText(/Couldn't save that setting/)).toBeTruthy());
         expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false');

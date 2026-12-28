@@ -11,7 +11,7 @@ import { StravaCreditToggle } from './StravaCreditToggle';
 // end-to-end, but no app state (Strava settings, avoided roads, routing
 // options, etc.) is tied to the account yet. That migration is separate
 // follow-up work.
-export function AccountButton({ onOpenLeaderboard }: { onOpenLeaderboard: () => void }) {
+export function AccountButton() {
     const { data: session, status } = useSession();
     const [showMenu, setShowMenu] = useState(false);
     const [showDeleteAccount, setShowDeleteAccount] = useState(false);
@@ -48,12 +48,6 @@ export function AccountButton({ onOpenLeaderboard }: { onOpenLeaderboard: () => 
                                     Admin
                                 </a>
                             )}
-                            <button
-                                onClick={() => { setShowMenu(false); onOpenLeaderboard(); }}
-                                className="w-full text-left px-4 py-2.5 min-h-[44px] text-sm text-gray-700 hover:bg-gray-100 flex items-center"
-                            >
-                                Leaderboard
-                            </button>
                             <button
                                 onClick={() => { setShowMenu(false); signOutAndClear(); }}
                                 className="w-full text-left px-4 py-2.5 min-h-[44px] text-sm text-gray-700 hover:bg-gray-100 flex items-center"

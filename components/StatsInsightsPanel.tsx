@@ -4,7 +4,7 @@ import { useState } from 'react';
 import {
     Clock, Route, Mountain, Award, Flame, Compass, TrendingUp, TrendingDown,
     Zap, Calendar, Globe, Map as MapIcon, Landmark, Building2, MapPin,
-    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale, Info, ExternalLink,
+    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale, Info, ExternalLink, Trophy,
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
@@ -12,6 +12,7 @@ import { StatsBarChart } from './StatsBarChart';
 import { StatsTimelinePanel, type RangeStep } from './StatsTimelinePanel';
 import { formatShortRange, monthRange } from '@/lib/statsTimeline';
 import { RecentTrendCard } from './RecentTrendCard';
+import { LeaderboardPanel } from './LeaderboardPanel';
 import { TrainingLoadCard } from './TrainingLoadCard';
 import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
@@ -75,7 +76,7 @@ interface StatsInsightsPanelProps {
     onSelectYear: (year: number) => void;
 }
 
-type InsightsTab = 'overview' | 'effort' | 'timeline' | 'exploration';
+type InsightsTab = 'overview' | 'effort' | 'timeline' | 'exploration' | 'leaderboard';
 type GeoKey = 'countries' | 'states' | 'counties' | 'cities';
 interface DrillStep { level: GeoKey; label: string; country?: string; state?: string; county?: string }
 
@@ -310,6 +311,8 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
         { id: 'effort', label: isRunning ? 'Time & Effort' : 'Saddle & Effort', Icon: Clock },
         { id: 'timeline', label: 'Timeline', Icon: Calendar },
         { id: 'exploration', label: 'Exploration', Icon: Compass },
+        // The leaderboard compares cycling Eddington numbers, so it has no running view.
+        ...(isRunning ? [] : [{ id: 'leaderboard' as const, label: 'Leaderboard', Icon: Trophy }]),
     ];
 
     const years = (() => {
@@ -323,7 +326,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
         <div className="space-y-5">
             {/* Tab Navigation */}
             <div className="flex items-center justify-between gap-3 flex-wrap">
-                <div className="inline-flex p-1 bg-gray-100 rounded-xl border border-gray-200/80" role="tablist" aria-label="Stats sections">
+                <div className="inline-flex max-w-full overflow-x-auto p-1 bg-gray-100 rounded-xl border border-gray-200/80" role="tablist" aria-label="Stats sections">
                     {tabs.map(({ id, label, Icon }) => {
                         const active = tab === id;
                         return (
@@ -333,7 +336,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                 role="tab"
                                 aria-selected={active}
                                 onClick={() => { if (id === 'timeline') setTimelineRange(null); setTab(id); }}
-                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                                     active
                                         ? 'bg-white text-indigo-700 shadow-sm'
                                         : 'text-gray-600 hover:text-gray-900'
@@ -1314,6 +1317,8 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                     availableYears={years}
                 />
             )}
+
+            {tab === 'leaderboard' && <LeaderboardPanel />}
 
             {/* ================= EXPLORATION TAB ================= */}
             {tab === 'exploration' && (
