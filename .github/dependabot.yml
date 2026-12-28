@@ -1,0 +1,34 @@
+version: 2
+
+# Routine updates, one pull request per group each week. The cooldown skips releases too new
+# to trust; security fixes ignore it and arrive right away (#338).
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups:
+      npm-minor: { update-types: [minor, patch] }
+      npm-security: { applies-to: security-updates, update-types: [minor, patch] }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ['*'] }
+
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    ignore:
+      # A new Node release line is moved to by hand, together with CI.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: gradle
+    directory: /android
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    groups:
+      gradle-minor: { update-types: [minor, patch] }

@@ -3,6 +3,9 @@ import path from 'path';
 
 const root = path.join(__dirname, '..');
 const workflow = fs.readFileSync(path.join(root, '.github/workflows/docker-publish.yml'), 'utf8');
+const workflowsDir = path.join(root, '.github/workflows');
+const allWorkflows = fs.readdirSync(workflowsDir).map(f => fs.readFileSync(path.join(workflowsDir, f), 'utf8')).join('\n');
+const dockerfile = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
 const flyToml = fs.readFileSync(path.join(root, 'fly.toml'), 'utf8');
 const unraidTemplate = fs.readFileSync(path.join(root, 'templates/streetsweep-worker.xml'), 'utf8');
 
@@ -14,7 +17,7 @@ function jobBlock(name: string): string {
 
 describe('deploy config', () => {
     it('pins every action to a full commit SHA (#198)', () => {
-        const uses = [...workflow.matchAll(/uses: (\S+)/g)].map(m => m[1]);
+        const uses = [...allWorkflows.matchAll(/uses: (\S+)/g)].map(m => m[1]);
         expect(uses.length).toBeGreaterThan(0);
         for (const ref of uses) expect(ref).toMatch(/@[0-9a-f]{40}$/);
     });
@@ -52,7 +55,28 @@ describe('deploy config', () => {
     });
 
     it('binds the server to all interfaces so the worker tick loop can reach it on localhost', () => {
-        const dockerfile = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
         expect(dockerfile).toMatch(/^ENV HOSTNAME 0\.0\.0\.0$/m);
+    });
+
+    it('scans the locked packages and the image before anything can be pushed or deployed (#338)', () => {
+        const job = jobBlock('build-and-push');
+        const order = ['Scan locked packages', 'name: Build\n', 'Scan image', 'name: Push\n'].map(step => job.indexOf(step));
+        expect(order).not.toContain(-1);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
+        expect(job.match(/severity-cutoff: high/g)).toHaveLength(2);
+        expect(job).not.toMatch(/fail-build: false|continue-on-error|push: true/);
+        for (const name of ['deploy-fly', 'publish-dockerhub']) expect(jobBlock(name)).toMatch(/needs: \[.*build-and-push.*\]/);
+    });
+
+    it('scans pull requests too, without pushing or signing in (#338)', () => {
+        const job = jobBlock('build-and-push');
+        expect(job).not.toMatch(/^    if:/m);
+        for (const step of ['Login to Fly registry', 'Push']) expect(job).toContain(`name: ${step}\n        if: env.ON_MAIN == 'true'`);
+    });
+
+    it('runs the same Node version in CI and in the container (#339)', () => {
+        const versions = [...allWorkflows.matchAll(/node-version: '(\d+)'/g), ...dockerfile.matchAll(/^FROM node:(\d+)-slim/gm)].map(m => m[1]);
+        expect(versions.length).toBeGreaterThan(4);
+        expect(new Set(versions).size).toBe(1);
     });
 });
