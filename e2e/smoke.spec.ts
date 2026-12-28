@@ -21,6 +21,34 @@ test('the live street and elevation services answer', async ({ request }) => {
     expect((await elevation.json()).results[0].elevation).toBeGreaterThan(0);
 });
 
+test('a rider joins and leaves the leaderboard (#334)', async ({ page, context }) => {
+    await context.route(url => url.hostname !== 'localhost', route => route.abort());
+    await context.addCookies([{ name: 'next-auth.session-token', value: E2E_SESSION_TOKEN, url: E2E_BASE_URL }]);
+    await page.addInitScript(() => localStorage.setItem('streetsweep_seen_tutorial', '1'));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Cycling' }).click();
+    await page.getByRole('button', { name: 'E2E Rider' }).click();
+    await page.getByRole('button', { name: 'Leaderboard' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Leaderboard' });
+    const you = dialog.getByRole('row', { name: /E2E R\. \(you\)/ });
+    const visible = dialog.getByRole('switch', { name: 'Show me on the leaderboard' });
+    await expect(visible).toHaveAttribute('aria-checked', 'false');
+    await expect(you).toHaveCount(0);
+
+    // The same route exported twice counts once.
+    for (const format of ['gpx', 'fit']) {
+        const res = await page.request.post('/api/exported-routes', { data: { route: [[-117.4, 47.6], [-117.4, 47.7]], format } });
+        expect(await res.json()).toEqual({ recorded: true });
+    }
+    await visible.click();
+    await expect(you.getByRole('cell')).toHaveText(['1', 'E2E R. (you)', '42', '1', '7']);
+
+    await visible.click();
+    await expect(visible).toHaveAttribute('aria-checked', 'false');
+    await expect(you).toHaveCount(0);
+});
+
 test('a signed-in rider sees their rides, routes between two points and exports a GPX', async ({ page, context }) => {
     // Map tiles and anything else off-box are dropped so the run never depends on the network.
     await context.route(url => url.hostname !== 'localhost', route => route.abort());

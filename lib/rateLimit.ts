@@ -22,6 +22,7 @@ export const RATE_LIMITS = {
     stravaActivities: 20,
     riddenRoads: 120,
     stats: 20,
+    leaderboard: 30,
     statsYear: 30,
     statsRange: 30,
     exportedRoutes: 30,
