@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContentView(buildLayout())
         configureWebView()
+        exportSaver.clearOld()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -259,7 +260,9 @@ class MainActivity : ComponentActivity() {
         val data = intent?.data?.toString() ?: return false
         val code = MobileAuth.codeFromCallback(data) ?: return false
         val verifier = authPrefs.getString(KEY_VERIFIER, null)
-        authPrefs.edit().remove(KEY_VERIFIER).apply()
+        val action = MobileAuth.callbackAction(code, verifier, authPrefs.getString(KEY_HANDLED_CODE, null))
+        if (action == CallbackAction.ALREADY_HANDLED) return false
+        authPrefs.edit().remove(KEY_VERIFIER).putString(KEY_HANDLED_CODE, code).apply()
         if (verifier == null) {
             Toast.makeText(this, R.string.sign_in_expired, Toast.LENGTH_LONG).show()
             if (webView.url == null) webView.loadUrl(baseUrl)
@@ -359,6 +362,7 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val TAG = "StreetSweep"
         const val KEY_VERIFIER = "pending_verifier"
+        const val KEY_HANDLED_CODE = "handled_code"
         val LOCATION_PERMISSIONS = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
     }
 }
