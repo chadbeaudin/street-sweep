@@ -1,5 +1,6 @@
 import { readPostgresCertExpiry } from './postgresCert';
 import { prisma } from './prisma';
+import { findMissingFromDatabase } from './schemaCheck';
 import { sendTelegramMessage } from './telegram';
 
 // The self-hosted backends (#129). The database is required; without Overpass
@@ -12,6 +13,7 @@ const CACHE_MS = 30 * 1000;
 const LABELS: Record<ServiceName, string> = { database: 'Postgres', overpass: 'Overpass', elevation: 'Open Topo Data' };
 const CERT_CHECK_MS = 60 * 60 * 1000;
 const CERT_WARN_DAYS = 14;
+const SCHEMA_CHECK_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function withTimeout<T>(p: Promise<T>): Promise<T> {
@@ -66,6 +68,29 @@ async function warnIfPostgresCertExpiring(now: number): Promise<void> {
     }
 }
 
+let schemaCheckedAt: number | null = null;
+let schemaAlert: string | null = null;
+
+// Schema changes are pushed to each database by hand, so a release can go live before
+// its tables or columns exist (#316).
+async function warnIfDatabaseBehindSchema(now: number): Promise<void> {
+    if (schemaCheckedAt !== null && now - schemaCheckedAt < SCHEMA_CHECK_MS) return;
+    schemaCheckedAt = now;
+    let missing: string[];
+    try {
+        missing = await withTimeout(findMissingFromDatabase());
+    } catch (e) {
+        console.warn(`Schema check failed: ${e instanceof Error ? e.message : e}`);
+        return;
+    }
+    const alert = missing.length > 0 ? `StreetSweep: the database is missing ${missing.join(', ')}` : null;
+    if (alert && alert !== schemaAlert) {
+        console.error(alert);
+        await sendTelegramMessage(alert);
+    }
+    schemaAlert = alert;
+}
+
 let cached: { at: number; status: ServiceStatus } | null = null;
 let inFlight: Promise<ServiceStatus> | null = null;
 
@@ -86,6 +111,7 @@ export async function checkServices(now = Date.now()): Promise<ServiceStatus> {
         })) as Record<ServiceName, string | null>;
         await alertTransitions(results, now);
         await warnIfPostgresCertExpiring(now);
+        if (results.database === null) await warnIfDatabaseBehindSchema(now);
         const status = Object.fromEntries(names.map(n => [n, results[n] === null])) as ServiceStatus;
         cached = { at: now, status };
         return status;
