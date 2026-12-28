@@ -4,6 +4,7 @@ import polyline from '@mapbox/polyline';
 import { Client } from 'pg';
 import { encryptToken } from '../lib/tokenCrypto';
 import { haversineM } from '../lib/geometry';
+import { computeRiderInsights } from '../lib/statsInsights';
 import { E2E_ATHLETE_ID, E2E_SESSION_TOKEN } from './env';
 
 const USER_ID = 'e2e-user';
@@ -18,6 +19,18 @@ export function fixtureRides(): { id: number; name: string; poly: [number, numbe
         .sort((a, b) => length(b) - length(a))
         .slice(0, 2)
         .map((w, i) => ({ id: 1000 + i, name: w.tags?.name ?? `E2E ride ${i + 1}`, poly: w.geometry.map(g => [g.lat, g.lon] as [number, number]) }));
+}
+
+// Enough of a stats payload for the Stats panel to render; the Eddington numbers are what the leaderboard reads.
+export function seededStats() {
+    const e = (value: number) => ({ value, nextTarget: value + 1, daysNeeded: 1 });
+    return {
+        totalActivities: 2,
+        insights: {
+            ...computeRiderInsights([]),
+            eddington: { miles: e(42), km: e(60), minutes: e(75), elevationFeet100: e(3), elevationMeters100: e(1) },
+        },
+    };
 }
 
 export async function seed() {
@@ -57,7 +70,7 @@ export async function seed() {
         await db.query(
             `INSERT INTO stats_cache ("athleteId", stats) VALUES ($1, $2)
              ON CONFLICT ("athleteId") DO UPDATE SET stats = EXCLUDED.stats`,
-            [E2E_ATHLETE_ID, JSON.stringify({ insights: { eddington: { miles: { value: 42 }, km: { value: 60 } } } })],
+            [E2E_ATHLETE_ID, JSON.stringify(seededStats())],
         );
         for (const a of activities) {
             await db.query(
