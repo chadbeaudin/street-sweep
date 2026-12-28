@@ -5,7 +5,7 @@ export const CLIENT_ERROR_KINDS = [
     'generate', 'step', 'point_move', 'point_delete', 'segment_insert', 'avoid_snap',
     'roads_load', 'strava_connect', 'stats', 'stats_year', 'import', 'fit_download',
     'garmin_export', 'library_browse', 'library_load', 'library_upload', 'library_save',
-    'account_delete', 'js_error', 'unhandled_rejection',
+    'account_delete', 'leaderboard', 'js_error', 'unhandled_rejection',
 ] as const;
 
 export type ClientErrorKind = typeof CLIENT_ERROR_KINDS[number];
