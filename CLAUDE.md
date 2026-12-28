@@ -31,13 +31,13 @@ Next.js 14 App Router, TypeScript, TailwindCSS. Path alias `@/` maps to repo roo
 - `solveCPP(...)` — the Chinese Postman solver; the main entry point producing the coverage route.
 - `buildGeographicEulerianTrail(...)` — orders the Eulerian traversal geographically.
 - `findPath` / `findClosestTarget*` — A* shortest paths (`ngraph.path`) with a ridden-edge penalty.
-- `StreetGraph.getCachedGraph(bbox, data, ...)` — **module-level `GRAPH_CACHE`** keyed by bbox so multiple `/api/step`, `/api/snap`, `/api/path` calls reuse one built graph. Prefer this over constructing graphs directly in routes.
+- `StreetGraph.getCachedGraph(bbox, data, ...)` — **module-level `GRAPH_CACHE`** keyed by bbox so multiple `/api/step` calls reuse one built graph. Prefer this over constructing graphs directly in routes.
 
 **OSM data** (`lib/overpass.ts`) fetches street geometry from the Overpass API with a layered cache: in-memory → Postgres `osm_cache` (via `lib/osmDiskCache.ts` / Prisma) → network. Requests are **snapped to a ~500m tile grid** (`TILE_DEG = 0.005`, cache keys prefixed `v4_`) so panning reuses tiles. Circuit breakers back off on 429/504/509. When touching caching, mind the cache-key version prefix and bbox-coverage validation logic.
 
 **API routes** (`app/api/*/route.ts`), all POST:
 - `generate` — full CPP route for selected boxes/polygons (waypoints, manual route, exit/approach routes, ridden penalty).
-- `step` / `snap` / `path` — interactive per-click routing, snapping, point-to-point paths.
+- `step` — interactive per-click routing.
 - `roads` — raw OSM ways for a bbox.
 - `import` — parses uploaded `.fit`/GPX into coords + elevation.
 - `export/fit`, `export/garmin` — GPX/FIT export; garmin uses `garmin-connect` to upload directly.

@@ -10,6 +10,7 @@ jest.mock('@/lib/prisma', () => ({
 import { GET, PUT } from './route';
 import { prisma } from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
+import { RATE_LIMITS, resetRateLimits } from '@/lib/rateLimit';
 
 const mockedSession = getServerSession as jest.Mock;
 type Res = { status: number; _data: unknown };
@@ -20,6 +21,7 @@ function putRequest(body: unknown): Request {
 }
 
 beforeEach(() => {
+    resetRateLimits();
     jest.clearAllMocks();
     mockJson.mockImplementation((data: unknown, init?: { status?: number }) => ({ status: init?.status ?? 200, _data: data }));
     mockedSession.mockResolvedValue({ user: { id: 'user-1' } });
@@ -69,5 +71,12 @@ describe('PUT /api/avoided-roads', () => {
         const res = await PUT(putRequest({ roads: 'nope' })) as unknown as Res;
         expect(res.status).toBe(400);
         expect(prisma.avoidedRoads.upsert).not.toHaveBeenCalled();
+    });
+
+    it('limits how often roads can be saved (#322)', async () => {
+        for (let i = 0; i < RATE_LIMITS.markedRoads; i++) await PUT(putRequest({ roads: [road] }));
+        const res = await PUT(putRequest({ roads: [road] })) as unknown as Res;
+        expect(res.status).toBe(429);
+        expect(prisma.avoidedRoads.upsert).toHaveBeenCalledTimes(RATE_LIMITS.markedRoads);
     });
 });

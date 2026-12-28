@@ -7,7 +7,7 @@ import type { BoundingBox } from './types';
 export const CELL_DEG = 0.01;
 
 // How far to either side of a snapped road path we still fetch streets.
-// The paths fed in here follow real roads (they come from /api/path and
+// The paths fed in here follow real roads (they come from
 // /api/step, not straight lines between clicks), so the router only needs
 // enough slack around them to find reasonable parallel/connecting streets.
 // Note the grid rasterization widens this further (a marked band always snaps
