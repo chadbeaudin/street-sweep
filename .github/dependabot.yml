@@ -1,12 +1,16 @@
 version: 2
 
 # Routine updates, one pull request per group each week. The cooldown skips releases too new
-# to trust; security fixes ignore it and arrive right away (#338).
+# to trust; security fixes ignore it and arrive right away (#338). New major versions of npm
+# and Android packages usually need code changes, so those are moved to by hand.
 updates:
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
+    ignore:
+      - dependency-name: '*'
+        update-types: [version-update:semver-major]
     groups:
       npm-minor: { update-types: [minor, patch] }
       npm-security: { applies-to: security-updates, update-types: [minor, patch] }
@@ -30,5 +34,8 @@ updates:
     directory: /android
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
+    ignore:
+      - dependency-name: '*'
+        update-types: [version-update:semver-major]
     groups:
       gradle-minor: { update-types: [minor, patch] }

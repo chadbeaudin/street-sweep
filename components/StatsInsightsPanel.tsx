@@ -1210,7 +1210,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} />
                                                     <YAxis tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} width={34} domain={['dataMin - 0.1', 'dataMax + 0.1']} />
                                                     <Tooltip
-                                                        formatter={(value?: number) => [`${(value ?? 0).toFixed(2)} W/bpm`, 'Efficiency']}
+                                                        formatter={value => [`${Number(value ?? 0).toFixed(2)} W/bpm`, 'Efficiency']}
                                                         contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #E5E7EB' }}
                                                     />
                                                     <Line type="monotone" dataKey="efRounded" stroke="#059669" strokeWidth={2.5} dot={{ r: 3, fill: '#059669', strokeWidth: 0 }} activeDot={{ r: 5 }} />
@@ -1295,7 +1295,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                                 <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} />
                                                 <YAxis tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} width={34} domain={['dataMin - 10', 'dataMax + 10']} />
                                                 <Tooltip
-                                                    formatter={(value?: number) => [`${value ?? 0} W`, 'FTP']}
+                                                    formatter={value => [`${value ?? 0} W`, 'FTP']}
                                                     contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #E5E7EB' }}
                                                 />
                                                 <Line type="monotone" dataKey="value" stroke="#4F46E5" strokeWidth={2.5} dot={{ r: 3.5, fill: '#4F46E5', strokeWidth: 0 }} activeDot={{ r: 5 }} />
