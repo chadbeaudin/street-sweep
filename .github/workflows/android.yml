@@ -50,6 +50,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
 
       # Without a stable key every run signs with a fresh one and the phone
       # refuses the APK as an update.
