@@ -2,17 +2,18 @@
  * @jest-environment jsdom
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { LeaderboardDialog, rankRows } from './LeaderboardDialog';
+import { LeaderboardPanel, rankRows } from './LeaderboardPanel';
 import type { LeaderboardRow } from '@/lib/leaderboard';
 
 const rider = (name: string, values: Partial<LeaderboardRow> = {}): LeaderboardRow =>
-    ({ name, isYou: false, eddingtonMiles: 0, eddingtonKm: 0, routesExported: 0, milesPlanned: 0, ...values });
+    ({ name, isYou: false, eddingtonMiles: 0, eddingtonKm: 0, eddingtonMinutes: 0, eddingtonFeet100: 0, eddingtonMeters100: 0, routesExported: 0, ...values });
 
-const ada = rider('Ada L.', { eddingtonMiles: 50, eddingtonKm: 60, routesExported: 1, milesPlanned: 10 });
-const grace = rider('Grace H.', { eddingtonMiles: 40, eddingtonKm: 70, routesExported: 9, milesPlanned: 1234.4 });
+const ada = rider('Ada L.', { eddingtonMiles: 50, eddingtonKm: 60, eddingtonMinutes: 90, eddingtonFeet100: 25, eddingtonMeters100: 8, routesExported: 1 });
+const grace = rider('Grace H.', { eddingtonMiles: 40, eddingtonKm: 70, eddingtonMinutes: 1234, eddingtonFeet100: 20, eddingtonMeters100: 9, routesExported: 9 });
 
 const ok = (data: unknown) => ({ ok: true, json: async () => data });
-const riderNames = () => screen.getAllByRole('row').slice(1).map(r => within(r).getAllByRole('cell')[1].textContent);
+const bodyRows = () => within(screen.getAllByRole('rowgroup')[1]).getAllByRole('row');
+const riderNames = () => bodyRows().map(r => within(r).getAllByRole('cell')[1].textContent);
 
 describe('rankRows', () => {
     it('shares a rank between ties and leaves riders without a value unranked and last', () => {
@@ -23,18 +24,33 @@ describe('rankRows', () => {
     it('ranks Eddington in the units shown', () => {
         expect(rankRows([ada, grace], 'eddington', 'imperial')[0].row).toBe(ada);
         expect(rankRows([ada, grace], 'eddington', 'metric')[0].row).toBe(grace);
+        expect(rankRows([ada, grace], 'eddingtonElevation', 'imperial')[0].row).toBe(ada);
+        expect(rankRows([ada, grace], 'eddingtonElevation', 'metric')[0].row).toBe(grace);
     });
 });
 
-describe('LeaderboardDialog (#334)', () => {
+describe('LeaderboardPanel (#334)', () => {
     it('ranks by Eddington first and by any other metric when its heading is clicked', async () => {
         global.fetch = jest.fn().mockResolvedValue(ok({ rows: [grace, ada] })) as jest.Mock;
-        render(<LeaderboardDialog isOpen onClose={() => {}} />);
+        render(<LeaderboardPanel />);
         await screen.findByText('Ada L.');
         expect(riderNames()).toEqual(['Ada L.', 'Grace H.']);
-        fireEvent.click(screen.getByText('Miles planned'));
+        fireEvent.click(screen.getByText('min'));
         expect(riderNames()).toEqual(['Grace H.', 'Ada L.']);
         expect(screen.getByText('1,234')).toBeTruthy();
+        fireEvent.click(screen.getByText('Routes exported'));
+        expect(riderNames()).toEqual(['Grace H.', 'Ada L.']);
+    });
+
+    it('shows separate distance, minutes and elevation Eddington columns and no miles planned (#337)', async () => {
+        global.fetch = jest.fn().mockResolvedValue(ok({ rows: [ada] })) as jest.Mock;
+        render(<LeaderboardPanel />);
+        await screen.findByText('Ada L.');
+        const headings = screen.getAllByRole('columnheader').map(h => h.textContent);
+        expect(headings).toEqual(['#', 'Rider', 'Eddington', 'Routes exported', 'mi', 'min', '×100\u00a0ft']);
+        expect(screen.getByRole('columnheader', { name: 'Eddington' }).getAttribute('colspan')).toBe('3');
+        expect(within(bodyRows()[0]).getAllByRole('cell').map(c => c.textContent)).toEqual(['1', 'Ada L.', '50', '90', '25', '1']);
+        expect(screen.queryByText(/planned/i)).toBeNull();
     });
 
     it('keeps a rider off until they turn the switch on, then shows them', async () => {
@@ -43,7 +59,7 @@ describe('LeaderboardDialog (#334)', () => {
             if (init?.method === 'PATCH') joined = JSON.parse(init.body as string).showOnLeaderboard;
             return ok({ rows: joined ? [{ ...ada, isYou: true }] : [] });
         }) as unknown as jest.Mock;
-        render(<LeaderboardDialog isOpen onClose={() => {}} />);
+        render(<LeaderboardPanel />);
         const toggle = await screen.findByRole('switch');
         expect(toggle.getAttribute('aria-checked')).toBe('false');
         fireEvent.click(toggle);
@@ -53,7 +69,7 @@ describe('LeaderboardDialog (#334)', () => {
 
     it('says so when the setting could not be saved', async () => {
         global.fetch = jest.fn(async (_url: string, init?: RequestInit) => init?.method === 'PATCH' ? { ok: false } : ok({ rows: [] })) as unknown as jest.Mock;
-        render(<LeaderboardDialog isOpen onClose={() => {}} />);
+        render(<LeaderboardPanel />);
         fireEvent.click(await screen.findByRole('switch'));
         await waitFor(() => expect(screen.getByText(/Couldn't save that setting/)).toBeTruthy());
         expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false');

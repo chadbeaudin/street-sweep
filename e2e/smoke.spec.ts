@@ -27,12 +27,12 @@ test('a rider joins and leaves the leaderboard (#334)', async ({ page, context }
     await page.addInitScript(() => localStorage.setItem('streetsweep_seen_tutorial', '1'));
     await page.goto('/');
     await page.getByRole('button', { name: 'Cycling' }).click();
-    await page.getByRole('button', { name: 'E2E Rider' }).click();
-    await page.getByRole('button', { name: 'Leaderboard' }).click();
+    // The leaderboard lives in a Stats tab (#337).
+    await page.getByTitle('View coverage stats').click();
+    await page.getByRole('tab', { name: 'Leaderboard' }).click();
 
-    const dialog = page.getByRole('dialog', { name: 'Leaderboard' });
-    const you = dialog.getByRole('row', { name: /E2E R\. \(you\)/ });
-    const visible = dialog.getByRole('switch', { name: 'Show me on the leaderboard' });
+    const you = page.getByRole('row', { name: /E2E R\. \(you\)/ });
+    const visible = page.getByRole('switch', { name: 'Show me on the leaderboard' });
     await expect(visible).toHaveAttribute('aria-checked', 'false');
     await expect(you).toHaveCount(0);
 
@@ -42,7 +42,7 @@ test('a rider joins and leaves the leaderboard (#334)', async ({ page, context }
         expect(await res.json()).toEqual({ recorded: true });
     }
     await visible.click();
-    await expect(you.getByRole('cell')).toHaveText(['1', 'E2E R. (you)', '42', '1', '7']);
+    await expect(you.getByRole('cell')).toHaveText(['1', 'E2E R. (you)', '42', '75', '3', '1']);
 
     await visible.click();
     await expect(visible).toHaveAttribute('aria-checked', 'false');
