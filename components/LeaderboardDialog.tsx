@@ -4,24 +4,28 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowDown, Loader2, Trophy, X } from 'lucide-react';
 import { SwitchRow } from './SwitchRow';
 import { useUnits } from './UnitsContext';
-import { distanceFromMiles, type UnitSystem } from '@/lib/units';
+import type { UnitSystem } from '@/lib/units';
 import { reportClientError } from '@/lib/clientErrors';
 import type { LeaderboardRow } from '@/lib/leaderboard';
 
-type Metric = 'eddington' | 'routes' | 'distance';
+type Metric = 'eddington' | 'eddingtonMinutes' | 'eddingtonElevation' | 'routes';
 
-const METRICS: Metric[] = ['eddington', 'routes', 'distance'];
+const EDDINGTON_METRICS: Metric[] = ['eddington', 'eddingtonMinutes', 'eddingtonElevation'];
+const METRICS: Metric[] = [...EDDINGTON_METRICS, 'routes'];
 
+// Eddington columns sit under one "Eddington" heading so the table fits a phone.
 function metricLabel(metric: Metric, units: UnitSystem): string {
-    if (metric === 'eddington') return 'Eddington';
-    if (metric === 'routes') return 'Routes exported';
-    return units === 'metric' ? 'Km planned' : 'Miles planned';
+    if (metric === 'eddington') return units === 'metric' ? 'km' : 'mi';
+    if (metric === 'eddingtonMinutes') return 'min';
+    if (metric === 'eddingtonElevation') return units === 'metric' ? '×100\u00a0m' : '×100\u00a0ft';
+    return 'Routes exported';
 }
 
 function metricValue(row: LeaderboardRow, metric: Metric, units: UnitSystem): number | null {
     if (metric === 'eddington') return units === 'metric' ? row.eddingtonKm : row.eddingtonMiles;
-    if (metric === 'routes') return row.routesExported;
-    return Math.round(distanceFromMiles(row.milesPlanned, units));
+    if (metric === 'eddingtonMinutes') return row.eddingtonMinutes;
+    if (metric === 'eddingtonElevation') return units === 'metric' ? row.eddingtonMeters100 : row.eddingtonFeet100;
+    return row.routesExported;
 }
 
 // Ties share a rank; riders without a value go last, unranked.
@@ -72,6 +76,18 @@ export function LeaderboardDialog({ isOpen, onClose }: { isOpen: boolean; onClos
         setSaving(false);
     };
 
+    const sortHeading = (m: Metric, rowSpan?: number) => (
+        <th key={m} scope="col" rowSpan={rowSpan} aria-sort={m === metric ? 'descending' : undefined} className="py-2 pl-2 text-right align-bottom font-medium border-b border-gray-200">
+            <button
+                onClick={() => setMetric(m)}
+                className={`inline-flex items-center gap-1 text-right transition-colors ${m === metric ? 'text-indigo-600 font-semibold' : 'hover:text-gray-700'}`}
+            >
+                {metricLabel(m, units)}
+                {m === metric && <ArrowDown className="w-3 h-3 shrink-0" />}
+            </button>
+        </th>
+    );
+
     return (
         <div
             className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
@@ -101,20 +117,16 @@ export function LeaderboardDialog({ isOpen, onClose }: { isOpen: boolean; onClos
                     {rows && rows.length > 0 && (
                         <table className="w-full text-sm">
                             <thead>
+                                <tr className="text-xs text-gray-500">
+                                    <th scope="col" rowSpan={2} className="py-2 pr-2 text-left align-bottom font-medium border-b border-gray-200">#</th>
+                                    <th scope="col" rowSpan={2} className="py-2 pr-2 text-left align-bottom font-medium border-b border-gray-200">Rider</th>
+                                    <th scope="colgroup" colSpan={EDDINGTON_METRICS.length} className="pt-2 pl-2 text-center font-medium">
+                                        <span className="block border-b border-gray-200 pb-1">Eddington</span>
+                                    </th>
+                                    {sortHeading('routes', 2)}
+                                </tr>
                                 <tr className="border-b border-gray-200 text-xs text-gray-500">
-                                    <th scope="col" className="py-2 pr-2 text-left font-medium">#</th>
-                                    <th scope="col" className="py-2 pr-2 text-left font-medium">Rider</th>
-                                    {METRICS.map(m => (
-                                        <th key={m} scope="col" aria-sort={m === metric ? 'descending' : undefined} className="py-2 pl-2 text-right font-medium">
-                                            <button
-                                                onClick={() => setMetric(m)}
-                                                className={`inline-flex items-center gap-1 text-right transition-colors ${m === metric ? 'text-indigo-600 font-semibold' : 'hover:text-gray-700'}`}
-                                            >
-                                                {metricLabel(m, units)}
-                                                {m === metric && <ArrowDown className="w-3 h-3 shrink-0" />}
-                                            </button>
-                                        </th>
-                                    ))}
+                                    {EDDINGTON_METRICS.map(m => sortHeading(m))}
                                 </tr>
                             </thead>
                             <tbody>
@@ -134,14 +146,14 @@ export function LeaderboardDialog({ isOpen, onClose }: { isOpen: boolean; onClos
                     )}
 
                     <p className="text-xs text-gray-500">
-                        An Eddington number of 50 means 50 days of cycling at least 50 {units === 'metric' ? 'km' : 'miles'} each.
+                        An Eddington number of 50 means 50 days of cycling at least 50 {units === 'metric' ? 'km' : 'miles'} each. The minutes column counts days with at least 50 minutes of moving time, and the elevation column days with at least 5,000 {units === 'metric' ? 'm' : 'ft'} of climbing.
                     </p>
 
                     {rows && (
                         <fieldset disabled={saving} className="border-t border-gray-200 pt-3 disabled:opacity-60">
                             <SwitchRow label="Show me on the leaderboard" checked={rows.some(r => r.isYou)} onChange={setVisible} />
                             <p className="px-3 text-xs text-gray-500">
-                                Everyone signed in to StreetSweep will see your first name, last initial and these three numbers. You can turn this off at any time.
+                                Everyone signed in to StreetSweep will see your first name, last initial and these numbers. You can turn this off at any time.
                             </p>
                         </fieldset>
                     )}

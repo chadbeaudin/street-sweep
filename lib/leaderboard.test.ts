@@ -1,6 +1,5 @@
 jest.mock('./prisma', () => ({ prisma: { $queryRaw: jest.fn(), exportedRoute: { findMany: jest.fn() } } }));
 
-import polyline from '@mapbox/polyline';
 import { getLeaderboard, publicName } from './leaderboard';
 import { prisma } from './prisma';
 
@@ -18,14 +17,13 @@ describe('publicName', () => {
 });
 
 describe('getLeaderboard (#334)', () => {
-    // 0.1 degrees of latitude is about 6.9 miles.
-    const north = polyline.encode([[47.6, -117.4], [47.7, -117.4]]);
-    const south = polyline.encode([[47.6, -117.4], [47.5, -117.4]]);
+    const north = 'north-route';
+    const south = 'south-route';
 
     beforeEach(() => {
         queryRaw.mockResolvedValue([
-            { id: 'u1', name: 'Ada Lovelace', eddingtonMiles: 50, eddingtonKm: 70 },
-            { id: 'u2', name: 'Grace Hopper', eddingtonMiles: null, eddingtonKm: null },
+            { id: 'u1', name: 'Ada Lovelace', eddingtonMiles: 50, eddingtonKm: 70, eddingtonMinutes: 120, eddingtonFeet100: 30, eddingtonMeters100: 12 },
+            { id: 'u2', name: 'Grace Hopper', eddingtonMiles: null, eddingtonKm: null, eddingtonMinutes: null, eddingtonFeet100: null, eddingtonMeters100: null },
         ]);
         findRoutes.mockResolvedValue([
             { userId: 'u1', polyline: north }, { userId: 'u1', polyline: north }, { userId: 'u1', polyline: south },
@@ -34,9 +32,14 @@ describe('getLeaderboard (#334)', () => {
 
     it('counts a route exported in several formats once', async () => {
         const [ada, grace] = await getLeaderboard('u2');
-        expect(ada).toMatchObject({ name: 'Ada L.', isYou: false, eddingtonMiles: 50, eddingtonKm: 70, routesExported: 2 });
-        expect(ada.milesPlanned).toBeCloseTo(13.8, 1);
-        expect(grace).toEqual({ name: 'Grace H.', isYou: true, eddingtonMiles: null, eddingtonKm: null, routesExported: 0, milesPlanned: 0 });
+        expect(ada).toEqual({ name: 'Ada L.', isYou: false, eddingtonMiles: 50, eddingtonKm: 70, eddingtonMinutes: 120, eddingtonFeet100: 30, eddingtonMeters100: 12, routesExported: 2 });
+        expect(grace).toEqual({ name: 'Grace H.', isYou: true, eddingtonMiles: null, eddingtonKm: null, eddingtonMinutes: null, eddingtonFeet100: null, eddingtonMeters100: null, routesExported: 0 });
+    });
+
+    it('reads the minutes and elevation Eddingtons from the cached stats (#337)', async () => {
+        await getLeaderboard('u1');
+        const sql = queryRaw.mock.calls[0][0].join('');
+        for (const key of ['minutes', 'elevationFeet100', 'elevationMeters100']) expect(sql).toContain(`'{insights,eddington,${key},value}'`);
     });
 
     it('reads only riders who opted in, and never returns their ids', async () => {

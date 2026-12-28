@@ -71,11 +71,10 @@ export default function PrivacyPolicyPage() {
             <ul className="list-disc pl-6 space-y-2 mb-4">
                 <li>your first name and last initial;</li>
                 <li>
-                    your cycling Eddington number, which we calculate from your Strava
-                    activities;
+                    your cycling Eddington numbers for distance, minutes of moving time and
+                    elevation gained, which we calculate from your Strava activities; and
                 </li>
-                <li>how many routes you have exported from StreetSweep; and</li>
-                <li>the total distance of those routes.</li>
+                <li>how many routes you have exported from StreetSweep.</li>
             </ul>
             <p className="mb-6">
                 The leaderboard never shows your activities, GPS traces, routes, locations,
