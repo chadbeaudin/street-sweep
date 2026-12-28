@@ -92,7 +92,7 @@ const CACHE_TTL = 1000 * 60 * 60; // 1 hour
 // routing-option set and ridden-roads revision a user touches pins another
 // full graph, which is enough to exhaust a 1GB VM without any single request
 // being unreasonable. Keep only the few most recently used, which is all the
-// /api/step, /api/snap and /api/path reuse this cache exists for needs.
+// /api/step reuse this cache exists for needs.
 const GRAPH_CACHE_MAX_ENTRIES = 4;
 // Graphs take about 620 bytes a link, so this is about 310MB. A typical
 // selection has around 100k links, but a dense zoomed-out one has over a

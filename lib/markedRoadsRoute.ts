@@ -1,4 +1,5 @@
 import { withApiMetrics } from '@/lib/metrics';
+import { withRateLimit } from '@/lib/rateLimit';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { z } from 'zod';
@@ -37,5 +38,5 @@ export function markedRoadsRoute(path: string, store: {
         return NextResponse.json({ roads });
     }
 
-    return { GET: withApiMetrics('GET', path, handleGET), PUT: withApiMetrics('PUT', path, handlePUT) };
+    return { GET: withApiMetrics('GET', path, handleGET), PUT: withApiMetrics('PUT', path, withRateLimit('markedRoads', handlePUT)) };
 }
