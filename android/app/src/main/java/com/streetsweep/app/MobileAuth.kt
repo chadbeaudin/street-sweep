@@ -6,6 +6,8 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
+enum class CallbackAction { EXCHANGE, EXPIRED, ALREADY_HANDLED }
+
 // Client half of the server's sign-in handoff (lib/mobileAuth.ts).
 object MobileAuth {
     private val base64Url = Base64.getUrlEncoder().withoutPadding()
@@ -30,6 +32,13 @@ object MobileAuth {
             ?.firstOrNull { it[0] == "code" && it.size == 2 }
             ?.let { java.net.URLDecoder.decode(it[1], "UTF-8") }
             ?.takeIf { it.isNotBlank() }
+    }
+
+    // Android can deliver the same callback again when it recreates the activity (#318).
+    fun callbackAction(code: String, pendingVerifier: String?, lastHandledCode: String?): CallbackAction = when {
+        code == lastHandledCode -> CallbackAction.ALREADY_HANDLED
+        pendingVerifier == null -> CallbackAction.EXPIRED
+        else -> CallbackAction.EXCHANGE
     }
 
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
