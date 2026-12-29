@@ -6,6 +6,8 @@ import { useUnits } from './UnitsContext';
 import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, formatHours } from '@/lib/stats';
+import { loadWithOfflineCopy } from '@/lib/offlineCopy';
+import { SavedCopyNote } from './SavedCopyNote';
 import {
     buildTimelineBuckets,
     chooseGranularity,
@@ -63,6 +65,7 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
     const [loadedSpan, setLoadedSpan] = useState<{ startDate: string; endDate: string; activities: TimelineActivity[] } | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [savedAt, setSavedAt] = useState<number | undefined>();
 
     const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
     const [dragStartIdx, setDragStartIdx] = useState<number | null>(null);
@@ -96,24 +99,29 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
         let cancelled = false;
         setLoading(true);
         setError(null);
-        fetch('/api/stats/range', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                activityMode,
-                startDate: current.startDate,
-                endDate: current.endDate,
-            }),
-        })
-            .then(async res => {
-                const data = await res.json().catch(() => ({}));
+        // One saved span per mode: offline, the timeline shows whatever of it falls in the window.
+        loadWithOfflineCopy(`stats_range:${activityMode}`, async () => {
+            const res = await fetch('/api/stats/range', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    activityMode,
+                    startDate: current.startDate,
+                    endDate: current.endDate,
+                }),
+            });
+            return { ok: res.ok, data: await res.json().catch(() => ({})) };
+        }, r => r.ok && !r.data.error)
+            .then(({ data: { ok, data }, savedAt: saved }) => {
                 if (cancelled) return;
-                if (!res.ok || data.error) {
+                setSavedAt(saved);
+                if (!ok || data.error) {
                     setError(data.error || "Couldn't load that timeframe.");
                 } else {
+                    // A saved span stands in for the whole window asked for, so it isn't asked for again.
                     setLoadedSpan({
-                        startDate: data.startDate,
-                        endDate: data.endDate,
+                        startDate: saved && current.startDate < data.startDate ? current.startDate : data.startDate,
+                        endDate: saved && current.endDate > data.endDate ? current.endDate : data.endDate,
                         activities: data.activities ?? [],
                     });
                 }
@@ -330,6 +338,8 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
                     </div>
                 </div>
             </div>
+
+            <SavedCopyNote savedAt={savedAt} />
 
             {error && (
                 <div className="rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-700">

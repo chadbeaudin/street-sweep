@@ -1,5 +1,5 @@
 import { signOut } from 'next-auth/react';
-import { clearCachedRoads, clearCachedPrecomputedRoads } from './stravaCache';
+import { clearCachedRoads, clearCachedPrecomputedRoads, clearSavedResponses } from './stravaCache';
 import { forgetUser } from './useOfflineAwareSession';
 
 export const ROUTING_OPTIONS_KEY = 'streetsweep_routing_options';
@@ -16,7 +16,7 @@ export async function clearAccountData(): Promise<void> {
         const saved = localStorage.getItem(ROUTING_OPTIONS_KEY);
         if (saved) localStorage.setItem(ROUTING_OPTIONS_KEY, JSON.stringify({ ...JSON.parse(saved), avoidedRoads: [], preferredRoads: [] }));
     } catch { /* storage unavailable or malformed */ }
-    await Promise.all([clearCachedRoads(), clearCachedPrecomputedRoads()]);
+    await Promise.all([clearCachedRoads(), clearCachedPrecomputedRoads(), clearSavedResponses()]);
 }
 
 export async function signOutAndClear(options?: { callbackUrl: string }): Promise<void> {

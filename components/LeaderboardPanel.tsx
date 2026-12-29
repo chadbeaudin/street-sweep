@@ -6,6 +6,8 @@ import { SwitchRow } from './SwitchRow';
 import { useUnits } from './UnitsContext';
 import type { UnitSystem } from '@/lib/units';
 import { reportClientError } from '@/lib/clientErrors';
+import { loadWithOfflineCopy } from '@/lib/offlineCopy';
+import { SavedCopyNote } from './SavedCopyNote';
 import type { LeaderboardRow } from '@/lib/leaderboard';
 
 type Metric = 'eddington' | 'eddingtonMinutes' | 'eddingtonElevation' | 'routes';
@@ -44,14 +46,18 @@ export function LeaderboardPanel() {
     const [metric, setMetric] = useState<Metric>('eddington');
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [savedAt, setSavedAt] = useState<number | undefined>();
 
     const load = useCallback(async () => {
         setError(null);
         try {
-            const res = await fetch('/api/leaderboard');
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error);
-            setRows(data.rows);
+            const { data: { ok, body }, savedAt: saved } = await loadWithOfflineCopy('leaderboard', async () => {
+                const res = await fetch('/api/leaderboard');
+                return { ok: res.ok, body: await res.json() };
+            }, r => r.ok);
+            if (!ok) throw new Error(body.error);
+            setRows(body.rows);
+            setSavedAt(saved);
         } catch {
             reportClientError('leaderboard');
             setError("Couldn't load the leaderboard. Try again in a moment.");
@@ -88,6 +94,7 @@ export function LeaderboardPanel() {
 
     return (
         <div className="space-y-4">
+            <SavedCopyNote savedAt={savedAt} />
             {error && <div className="rounded-md bg-red-50 border border-red-200 p-4 text-sm text-red-700">{error}</div>}
 
             {!rows && !error && (

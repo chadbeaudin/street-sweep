@@ -8,6 +8,8 @@ import { BiometricsDialog } from './BiometricsDialog';
 import type { ClientBiometrics } from '@/lib/garminBiometrics';
 import { STATS_REFRESH_COOLDOWN_MS } from '@/lib/stats';
 import { reportClientError } from '@/lib/clientErrors';
+import { loadWithOfflineCopy } from '@/lib/offlineCopy';
+import { SavedCopyNote } from './SavedCopyNote';
 
 interface StatsResponse extends InsightsStatsData {
     refreshedAt?: string | null;
@@ -42,6 +44,7 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, stravaCredentials, a
     const [stats, setStats] = useState<StatsResponse | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [savedAt, setSavedAt] = useState<number | undefined>();
     const [selectedYear, setSelectedYear] = useState<number | null>(null);
     const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
     const [refreshRequest, setRefreshRequest] = useState(0);
@@ -93,13 +96,17 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, stravaCredentials, a
                 // Only credentials are sent — the server fetches the ride set
                 // itself, so we never ship the full decoded polylines (which a
                 // proxy would reject as too large).
-                const res = await fetch('/api/stats', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ stravaCredentials, activityMode, ...(refresh && { refresh: true }), ...(isInitial && { opened: true }) })
-                });
-                const data = await res.json();
+                const loaded = await loadWithOfflineCopy(`stats:${activityMode}`, async () => {
+                    const res = await fetch('/api/stats', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ stravaCredentials, activityMode, ...(refresh && { refresh: true }), ...(isInitial && { opened: true }) })
+                    });
+                    return res.json();
+                }, data => !data.error && !data.computing);
+                const data = loaded.savedAt ? { ...loaded.data, refreshing: false } : loaded.data;
                 if (cancelled) return;
+                setSavedAt(loaded.savedAt);
                 if (data.error) {
                     reportClientError('stats');
                     setError(data.error);
@@ -175,15 +182,17 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, stravaCredentials, a
 
         const fetchOnce = async () => {
             try {
-                const res = await fetch('/api/ftp', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ stravaCredentials })
-                });
-                const data = await res.json();
+                const { data, savedAt: ftpSavedAt } = await loadWithOfflineCopy('ftp', async () => {
+                    const res = await fetch('/api/ftp', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ stravaCredentials })
+                    });
+                    return res.json();
+                }, data => !data.error && !data.computing);
                 if (cancelled || data.error) return;
                 setFtpReadings(data.readings ?? []);
-                if ((data.computing || data.refreshing) && !cancelled) {
+                if ((data.computing || data.refreshing) && !ftpSavedAt && !cancelled) {
                     pollTimer = setTimeout(fetchOnce, 5000);
                 }
             } catch { /* non-critical, leave previous readings in place */ }
@@ -264,6 +273,8 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, stravaCredentials, a
                             <p className="text-sm">Crunching your {activityNounPlural}…</p>
                         </div>
                     )}
+
+                    {selectedYear === null && <SavedCopyNote savedAt={savedAt} />}
 
                     {selectedYear === null && error && (
                         <div className="rounded-md bg-red-50 border border-red-200 p-4 text-sm text-red-700">

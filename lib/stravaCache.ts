@@ -158,3 +158,44 @@ export async function clearCachedPrecomputedRoads(): Promise<void> {
         // Silently ignore
     }
 }
+
+// The last answer each Stats screen got, shown when the server can't be reached (#352).
+const SAVED_RESPONSE_PREFIX = 'saved_response:';
+
+export interface SavedResponse<T> {
+    data: T;
+    savedAt: number;
+}
+
+async function inStore<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest): Promise<T> {
+    const db = await openDB();
+    return new Promise<T>((resolve, reject) => {
+        const req = op(db.transaction(STORE_NAME, mode).objectStore(STORE_NAME));
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+export async function getSavedResponse<T>(key: string): Promise<SavedResponse<T> | null> {
+    try {
+        return await inStore<SavedResponse<T> | undefined>('readonly', s => s.get(SAVED_RESPONSE_PREFIX + key)) ?? null;
+    } catch {
+        return null;
+    }
+}
+
+export async function saveResponse(key: string, data: unknown): Promise<void> {
+    try {
+        await inStore('readwrite', s => s.put({ data, savedAt: Date.now() } satisfies SavedResponse<unknown>, SAVED_RESPONSE_PREFIX + key));
+    } catch {
+        // Caching is best-effort — silently ignore failures
+    }
+}
+
+export async function clearSavedResponses(): Promise<void> {
+    try {
+        await inStore('readwrite', s => s.delete(IDBKeyRange.bound(SAVED_RESPONSE_PREFIX, `${SAVED_RESPONSE_PREFIX}￿`)));
+    } catch {
+        // Silently ignore
+    }
+}
