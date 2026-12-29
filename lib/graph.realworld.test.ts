@@ -101,10 +101,11 @@ describe('real-world regression: Manito 27th/Latawah mixed-mode route', () => {
     }
 
     // The brute-forced 1.309mi optimum rode South Manito Blvd's one-way carriageway the
-    // wrong way for 134m (#82); riding it legally costs the extra ~0.07mi.
-    test('distance matches the one-way-legal route (~1.375mi)', () => {
+    // wrong way for 134m (#82). Riding it legally cost an extra ~0.07mi until stretches that
+    // cover nothing new were cut (#379): all 30 unridden pieces in the box are still ridden.
+    test('distance matches the one-way-legal route (~1.305mi)', () => {
         const circuit = buildAndSolve();
-        expect(routeDistanceMiles(circuit)).toBeCloseTo(1.375, 2);
+        expect(routeDistanceMiles(circuit)).toBeCloseTo(1.305, 2);
     });
 
     test('never rides a one-way street the wrong way (#82)', () => {
