@@ -74,7 +74,7 @@ describe('Stats offline (#352)', () => {
         global.fetch = jest.fn(() => Promise.resolve({ ok: true, json: async () => ({ computing: true }) })) as unknown as typeof fetch;
         statsDialog();
         await screen.findByText('Computing your first stats…');
-        expect(mockSaved.has('stats:cycling')).toBe(false);
+        expect(mockSaved.has(':stats:cycling')).toBe(false);
     });
 
     it('still shows the error when offline with nothing saved', async () => {
@@ -85,8 +85,8 @@ describe('Stats offline (#352)', () => {
     });
 
     it('shows the offline note once when the stats and a tab inside are both saved copies', async () => {
-        mockSaved.set('stats:cycling', { data: stats, savedAt: SAVED_AT });
-        mockSaved.set('leaderboard', { data: { ok: true, body: { rows: [] } }, savedAt: SAVED_AT });
+        mockSaved.set(':stats:cycling', { data: stats, savedAt: SAVED_AT });
+        mockSaved.set(':leaderboard', { data: { ok: true, body: { rows: [] } }, savedAt: SAVED_AT });
         offline();
         statsDialog();
         await screen.findByText('Distance');
@@ -96,7 +96,7 @@ describe('Stats offline (#352)', () => {
     });
 
     it('shows the saved leaderboard offline', async () => {
-        mockSaved.set('leaderboard', { data: { ok: true, body: { rows: [{ name: 'Ada L.', isYou: true, eddingtonMiles: 50, eddingtonKm: 60, eddingtonMinutes: 90, eddingtonFeet100: 25, eddingtonMeters100: 8, routesExported: 1 }] } }, savedAt: SAVED_AT });
+        mockSaved.set(':leaderboard', { data: { ok: true, body: { rows: [{ name: 'Ada L.', isYou: true, eddingtonMiles: 50, eddingtonKm: 60, eddingtonMinutes: 90, eddingtonFeet100: 25, eddingtonMeters100: 8, routesExported: 1 }] } }, savedAt: SAVED_AT });
         offline();
         render(<UnitsProvider><LeaderboardPanel /></UnitsProvider>);
         expect(await screen.findByText(/Ada L./)).toBeInTheDocument();
@@ -108,16 +108,32 @@ describe('Stats offline (#352)', () => {
         global.fetch = jest.fn().mockResolvedValue({ ok: false, json: async () => ({ error: 'nope' }) }) as jest.Mock;
         render(<UnitsProvider><LeaderboardPanel /></UnitsProvider>);
         await screen.findByText(/Couldn't load the leaderboard/);
-        expect(mockSaved.has('leaderboard')).toBe(false);
+        expect(mockSaved.has(':leaderboard')).toBe(false);
     });
 
     it('shows the saved timeline offline without asking again for the window', async () => {
-        mockSaved.set('stats_range:cycling', { data: { ok: true, data: { startDate: '2026-06-01', endDate: '2026-06-30', activities: [timelineRide] } }, savedAt: SAVED_AT });
+        mockSaved.set(':stats_range:cycling', { data: { ok: true, data: { startDate: '2026-01-01', endDate: '2026-06-30', activities: [timelineRide] } }, savedAt: SAVED_AT });
         offline();
         render(<UnitsProvider><StatsTimelinePanel activityMode="cycling" initialYear={2026} availableYears={[2026]} /></UnitsProvider>);
         expect(await screen.findByText('Summer Century')).toBeInTheDocument();
         expect(offlineNote()).toBeInTheDocument();
         await new Promise(r => setTimeout(r, 50));
         await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+    });
+
+    it('says when a window goes back further than what is saved, instead of showing part of it', async () => {
+        mockSaved.set(':stats_range:cycling', { data: { ok: true, data: { startDate: '2026-06-01', endDate: '2026-12-29', activities: [timelineRide] } }, savedAt: SAVED_AT });
+        offline();
+        render(<UnitsProvider><StatsTimelinePanel activityMode="cycling" initialYear={2026} availableYears={[2026]} /></UnitsProvider>);
+        expect(await screen.findByText('Offline, only rides since Jun 1, 2026 are saved.')).toBeInTheDocument();
+        expect(screen.queryByText('Summer Century')).toBeNull();
+    });
+
+    it("doesn't replace the saved timeline with a window that ended long ago", async () => {
+        global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ startDate: '2016-01-01', endDate: '2016-12-31', activities: [] }) }) as jest.Mock;
+        render(<UnitsProvider><StatsTimelinePanel activityMode="cycling" initialYear={2016} availableYears={[2016]} /></UnitsProvider>);
+        await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+        await new Promise(r => setTimeout(r, 50));
+        expect(mockSaved.has(':stats_range:cycling')).toBe(false);
     });
 });

@@ -13,6 +13,8 @@ import {
     chooseGranularity,
     filterTimelineActivities,
     formatShortRange,
+    localToday,
+    toDateOnly,
     presetRange,
     sortTimelineActivities,
     summarizeTimeline,
@@ -99,7 +101,7 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
         let cancelled = false;
         setLoading(true);
         setError(null);
-        // One saved span per mode: offline, the timeline shows whatever of it falls in the window.
+        // One saved span per mode, the latest that reaches today, so looking at an old month doesn't replace it.
         loadWithOfflineCopy(`stats_range:${activityMode}`, async () => {
             const res = await fetch('/api/stats/range', {
                 method: 'POST',
@@ -111,16 +113,19 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
                 }),
             });
             return { ok: res.ok, data: await res.json().catch(() => ({})) };
-        }, r => r.ok && !r.data.error)
+        }, r => r.ok && !r.data.error && r.data.endDate >= toDateOnly(localToday()))
             .then(({ data: { ok, data }, savedAt: saved }) => {
                 if (cancelled) return;
                 setSavedAt(saved);
                 if (!ok || data.error) {
                     setError(data.error || "Couldn't load that timeframe.");
+                } else if (saved && current.startDate < data.startDate) {
+                    // Showing only the saved part would look like months without a ride.
+                    setError(`Offline, only rides since ${formatShortRange(data.startDate, data.startDate)} are saved.`);
                 } else {
                     // A saved span stands in for the whole window asked for, so it isn't asked for again.
                     setLoadedSpan({
-                        startDate: saved && current.startDate < data.startDate ? current.startDate : data.startDate,
+                        startDate: data.startDate,
                         endDate: saved && current.endDate > data.endDate ? current.endDate : data.endDate,
                         activities: data.activities ?? [],
                     });

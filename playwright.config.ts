@@ -15,8 +15,8 @@ export default defineConfig({
         trace: 'retain-on-failure',
     },
     projects: [
-        { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: E2E_LIVE ? /(mobile|routing|editing|files|account|stats)\.spec\.ts/ : /mobile\.spec\.ts/ },
-        { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /mobile\.spec\.ts/ },
+        { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: E2E_LIVE ? /(mobile|routing|mixed|editing|files|account|stats|sign-in)[^/]*\.spec\.ts/ : /\/mobile\.spec\.ts/ },
+        { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /\/mobile\.spec\.ts/ },
     ],
     webServer: [
         ...(E2E_LIVE ? [] : [{

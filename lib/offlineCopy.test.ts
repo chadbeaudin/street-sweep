@@ -4,6 +4,9 @@ jest.mock('./stravaCache', () => ({
     saveResponse: async (key: string, data: unknown) => { mockSaved.set(key, { data, savedAt: 123 }); },
 }));
 
+let mockUser: { athleteId: string } | null = { athleteId: '42' };
+jest.mock('./useOfflineAwareSession', () => ({ rememberedUser: () => mockUser }));
+
 import { loadWithOfflineCopy } from './offlineCopy';
 
 const always = () => true;
@@ -14,7 +17,7 @@ beforeEach(() => mockSaved.clear());
 describe('loadWithOfflineCopy (#352)', () => {
     it('returns and saves a fresh answer', async () => {
         expect(await loadWithOfflineCopy('k', async () => ({ n: 1 }), always)).toEqual({ data: { n: 1 } });
-        expect(mockSaved.get('k')?.data).toEqual({ n: 1 });
+        expect(mockSaved.get('42:k')?.data).toEqual({ n: 1 });
     });
 
     it('returns the saved copy with when it was saved once the server is out of reach', async () => {
@@ -25,11 +28,19 @@ describe('loadWithOfflineCopy (#352)', () => {
     it('keeps the saved copy when the new answer is not worth saving', async () => {
         await loadWithOfflineCopy('k', async () => ({ n: 1 }), always);
         expect(await loadWithOfflineCopy('k', async () => ({ n: 0 }), d => d.n > 0)).toEqual({ data: { n: 0 } });
-        expect(mockSaved.get('k')?.data).toEqual({ n: 1 });
+        expect(mockSaved.get('42:k')?.data).toEqual({ n: 1 });
     });
 
     it('throws the original error when nothing was saved', async () => {
         await expect(loadWithOfflineCopy('k', offline, always)).rejects.toThrow('Failed to fetch');
+    });
+
+    it("never shows one rider another's copy", async () => {
+        await loadWithOfflineCopy('k', async () => 'mine', always);
+        mockUser = { athleteId: '43' };
+        try {
+            await expect(loadWithOfflineCopy('k', offline, always)).rejects.toThrow('Failed to fetch');
+        } finally { mockUser = { athleteId: '42' }; }
     });
 
     it('keeps each key apart', async () => {
