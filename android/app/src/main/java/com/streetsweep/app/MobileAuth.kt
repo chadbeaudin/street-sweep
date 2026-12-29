@@ -21,8 +21,11 @@ object MobileAuth {
     fun signInUrl(baseUrl: String, verifier: String): String =
         "$baseUrl/mobile-auth?challenge=${challengeFor(verifier)}"
 
-    fun exchangeUrl(baseUrl: String, code: String, verifier: String): String =
-        "$baseUrl/api/auth/mobile/exchange?code=${encode(code)}&verifier=${encode(verifier)}"
+    fun exchangeUrl(baseUrl: String): String = "$baseUrl/api/auth/mobile/exchange"
+
+    // Posted as a form, so the code and verifier stay out of URLs that logs and history keep (#358).
+    fun exchangeForm(code: String, verifier: String): ByteArray =
+        "code=${encode(code)}&verifier=${encode(verifier)}".toByteArray(Charsets.UTF_8)
 
     fun codeFromCallback(url: String): String? {
         val uri = runCatching { URI(url) }.getOrNull() ?: return null

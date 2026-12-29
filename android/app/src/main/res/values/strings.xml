@@ -4,6 +4,8 @@
     <string name="offline_title">Can\'t reach StreetSweep</string>
     <string name="offline_body">Check your connection and try again.</string>
     <string name="retry">Retry</string>
+    <string name="crashed_title">StreetSweep stopped responding</string>
+    <string name="crashed_body">The page kept crashing, so it wasn\'t reloaded again.</string>
     <string name="sign_in_failed">Strava sign-in didn\'t complete. Please try again.</string>
     <string name="sign_in_expired">That sign-in link expired. Please sign in again.</string>
     <string name="no_app_for_link">No app can open this link.</string>
