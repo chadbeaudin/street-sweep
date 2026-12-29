@@ -60,6 +60,9 @@ export function tileLayerProps(style: MapStyle) {
         maxNativeZoom: Math.min(style.maxNativeZoom, MAP_MAX_ZOOM),
         maxZoom: MAP_MAX_ZOOM,
         className: style.invertInDark ? 'map-tiles-invert-dark' : '',
+        // Every tile server sends CORS headers; without this the offline cache (public/sw.js)
+        // could only store opaque responses, which browsers count as megabytes each (#351).
+        crossOrigin: true,
     };
 }
 

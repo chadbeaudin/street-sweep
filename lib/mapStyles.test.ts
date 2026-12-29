@@ -69,6 +69,10 @@ describe('resolveMapStyle', () => {
 });
 
 describe('tileLayerProps', () => {
+    it('loads tiles with CORS so the offline cache can keep them (#351)', () => {
+        for (const style of MAP_STYLES) expect(tileLayerProps(style).crossOrigin).toBe(true);
+    });
+
     it('keeps the map zoom cap and upscales styles with fewer native levels', () => {
         expect(tileLayerProps(byId('usgs-topo'))).toMatchObject({ maxNativeZoom: 16, maxZoom: MAP_MAX_ZOOM });
         expect(tileLayerProps(byId('cyclosm'))).toMatchObject({ maxNativeZoom: MAP_MAX_ZOOM, maxZoom: MAP_MAX_ZOOM });

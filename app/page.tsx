@@ -4,7 +4,7 @@ import { DEFAULT_AVOID_STRENGTH, DEFAULT_PREFER_STRENGTH } from '@/lib/markedRoa
 import { joinContiguousSegments } from '@/lib/joinContiguousSegments';
 import dynamic from 'next/dynamic';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { useSession, signIn } from 'next-auth/react';
+import { signIn } from 'next-auth/react';
 import { Loader2, Undo2, Redo2, Settings2, ChevronDown, Eraser, Settings, BarChart3, Home as HomeIcon, X, Menu, MoreVertical, Download, Sparkles, ThumbsUp, Bike, Footprints } from 'lucide-react';
 import { AccountButton } from '@/components/AccountButton';
 import { shouldShowStatsButton } from '@/lib/stats';
@@ -33,6 +33,8 @@ import { useUnits } from '@/components/UnitsContext';
 import { elevationFromFeet, elevationUnit } from '@/lib/units';
 import { homeToPrepend, isCoordinateLabel } from '@/lib/startFromHome';
 import { getCachedRoads, setCachedRoads, getCachedPrecomputedRoads, setCachedPrecomputedRoads, rideCacheKey } from '@/lib/stravaCache';
+import { loadRides, type FreshRides, type Rides } from '@/lib/rideLoading';
+import { useOfflineAwareSession } from '@/lib/useOfflineAwareSession';
 import { ROUTING_OPTIONS_KEY, START_POINT_KEY, signOutAndClear } from '@/lib/accountData';
 import { getAffectedSegmentIndices, applyMovedPoint, insertWaypointAtSegment, removeWaypoint, setSegment, Waypoint, loopTwinIndex } from '@/lib/pointMove';
 import { RouteSnapshot, undo, redo, shouldAddComputedEndpoint, dropStaleComputedEndpoint } from '@/lib/routeHistory';
@@ -71,7 +73,7 @@ const mapCenter = (b: { south: number; north: number; west: number; east: number
     b ? { lat: (b.south + b.north) / 2, lon: (b.west + b.east) / 2 } : undefined;
 
 export default function Home() {
-    const { data: session, status: sessionStatus } = useSession();
+    const { data: session, status: sessionStatus } = useOfflineAwareSession();
     const [bbox, setBbox] = useState<{ south: number; west: number; north: number; east: number } | null>(null);
     const [route, setRoute] = useState<[number, number, number?, number?][] | null>(null);
     const [elevationData, setElevationData] = useState<any[] | null>(null);
@@ -522,50 +524,47 @@ export default function Home() {
 
         const skipCache = stravaRefreshKey > 0;
 
-        getCachedRoads(credentialsKey).then(cached => {
-            if (cached && !skipCache) {
-                setStravaRoads(cached.roads);
-                setStravaElevations(cached.elevations);
-                setStravaTypes(cached.types);
-                setIsStravaLoading(false);
-                return;
-            }
-
-            fetch('/api/strava/activities', {
+        const show = (rides: Rides) => {
+            setStravaRoads(rides.roads);
+            setStravaElevations(rides.elevations);
+            setStravaTypes(rides.types);
+            setIsStravaLoading(false);
+        };
+        const fetchFresh = async (): Promise<FreshRides> => {
+            const res = await fetch('/api/strava/activities', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ stravaCredentials, forceSync: skipCache, activityMode, encoding: ROAD_ENCODING })
-            })
-                .then(res => res.json())
-                .then(data => {
-                    if (data.riddenRoads) {
-                        const roads: [number, number][][] = data.encoding === ROAD_ENCODING ? decodeRoads(data.riddenRoads) : data.riddenRoads;
-                        setStravaRoads(roads);
-                        const elevs: number[] = data.activityElevations ?? [];
-                        setStravaElevations(elevs);
-                        const types: string[] = data.activityTypes ?? [];
-                        setStravaTypes(types);
-                        setCachedRoads(roads, elevs, types, credentialsKey);
-                    } else if (data.error) {
-                        // Only show the main ErrorDialog if this isn't just a "missing credentials" case
-                        // which can happen if someone hasn't configured anything yet.
-                        setStravaError(data.error);
-                        if (!data.error.includes('Missing Strava credentials')) {
-                            reportClientError('strava_connect');
-                            setError({ message: data.error, trace: data.trace });
-                        }
-                    }
-                })
-                .catch(err => {
-                    console.error('Failed to fetch Strava roads:', err);
-                    setStravaError(err.message);
+            });
+            const data = await res.json();
+            // An answer with neither rides nor an error leaves things as they are, as before.
+            if (!data.riddenRoads) return { error: data.error ?? '', trace: data.trace };
+            const roads: [number, number][][] = data.encoding === ROAD_ENCODING ? decodeRoads(data.riddenRoads) : data.riddenRoads;
+            const rides = { roads, elevations: data.activityElevations ?? [], types: data.activityTypes ?? [] };
+            setCachedRoads(rides.roads, rides.elevations, rides.types, credentialsKey);
+            return { rides };
+        };
+
+        getCachedRoads(credentialsKey)
+            .then(cached => loadRides(cached, skipCache, fetchFresh, show))
+            .then(({ error: message, trace, thrown }) => {
+                if (!message) return;
+                if (thrown) {
+                    console.error('Failed to fetch Strava roads:', message);
+                    setStravaError(message);
                     reportClientError('strava_connect');
-                    setError({ message: `Strava Connection Failed: ${err.message}` });
-                })
-                .finally(() => {
-                    setIsStravaLoading(false);
-                });
-        });
+                    setError({ message: `Strava Connection Failed: ${message}` });
+                    return;
+                }
+                // Only show the main ErrorDialog if this isn't just a "missing credentials" case
+                // which can happen if someone hasn't configured anything yet.
+                setStravaError(message);
+                if (!message.includes('Missing Strava credentials')) {
+                    reportClientError('strava_connect');
+                    setError({ message, trace });
+                }
+            })
+            .finally(() => setIsStravaLoading(false));
     }, [stravaCredentials, stravaRefreshKey, activityMode]);
 
     // Reset the ridden-road tile accumulator on credential/mode/resync changes
