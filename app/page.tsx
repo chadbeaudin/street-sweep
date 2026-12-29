@@ -37,7 +37,7 @@ import { loadRides, type FreshRides, type Rides } from '@/lib/rideLoading';
 import { useOfflineAwareSession } from '@/lib/useOfflineAwareSession';
 import { ROUTING_OPTIONS_KEY, START_POINT_KEY, signOutAndClear } from '@/lib/accountData';
 import { getAffectedSegmentIndices, applyMovedPoint, insertWaypointAtSegment, removeWaypoint, setSegment, Waypoint, loopTwinIndex } from '@/lib/pointMove';
-import { RouteSnapshot, undo, redo, shouldAddComputedEndpoint, dropStaleComputedEndpoint } from '@/lib/routeHistory';
+import { RouteSnapshot, undo, redo, pushSnapshot, shouldAddComputedEndpoint, dropStaleComputedEndpoint } from '@/lib/routeHistory';
 import { NO_ANCHORS, firstAnchor, lastAnchor, segmentCrossesArea, shiftAnchorsForDelete, shiftAnchorsForInsert, type AreaAnchors } from '@/lib/areaLegs';
 import { polylineSetFingerprint } from '@/lib/riddenRoads';
 
@@ -269,6 +269,28 @@ export default function Home() {
     const suggestionActiveRef = useRef(false);
     const suggestRouteRef = useRef<(start: { lat: number; lon: number }) => void>(() => {});
     const generateAbortControllerRef = useRef<AbortController | null>(null);
+    // Bumped when undo, Start Over or an import replaces the whole route, so answers still
+    // on their way for the old one are dropped instead of writing into the new one.
+    const editEpochRef = useRef(0);
+    const activeStepsRef = useRef(0);
+    useEffect(() => { activeStepsRef.current = activeSteps; }, [activeSteps]);
+    const cancelPendingEdits = useCallback(() => {
+        editEpochRef.current++;
+        clickChainRef.current = Promise.resolve();
+        activeStepsRef.current = 0;
+        setActiveSteps(0);
+        generateAbortControllerRef.current?.abort();
+        generateAbortControllerRef.current = null;
+        setLoading(false);
+        setIsAutoGenerating(false);
+    }, []);
+    // One point and no area is nothing to ride, so the last route must not stay on screen.
+    const clearRouteIfNothingToRide = useCallback(() => {
+        if (pointsRef.current.length >= 2 || selectionBoxesRef.current.length > 0 || selectionPolygonsRef.current.length > 0) return;
+        setRoute(null);
+        setElevationData(null);
+        setTotalDistance(null);
+    }, []);
     const roadsAbortControllerRef = useRef<AbortController | null>(null);
     const fetchedRoadTilesRef = useRef<Set<string>>(new Set());
     const roadTileCacheRef = useRef<[number, number][][]>([]);
@@ -735,10 +757,9 @@ export default function Home() {
         setError(null);
 
         // Abort previous request if in progress
-        if (generateAbortControllerRef.current) {
-            generateAbortControllerRef.current.abort();
-        }
-        generateAbortControllerRef.current = new AbortController();
+        generateAbortControllerRef.current?.abort();
+        const controller = new AbortController();
+        generateAbortControllerRef.current = controller;
 
         try {
             const currentPoints = pointsRef.current;
@@ -809,7 +830,7 @@ export default function Home() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
-                signal: generateAbortControllerRef.current.signal
+                signal: controller.signal
             });
 
             const data = await res.json();
@@ -882,10 +903,8 @@ export default function Home() {
             reportClientError('generate');
             setError({ message, trace });
         } finally {
-            if (generateAbortControllerRef.current?.signal.aborted) {
-                // If this was aborted, don't clear loading yet as a new one is coming
-                return;
-            }
+            // Replaced by a newer request, which now owns the loading state.
+            if (generateAbortControllerRef.current !== controller) return;
             setLoading(false);
             setIsAutoGenerating(false);
             generateAbortControllerRef.current = null;
@@ -956,6 +975,7 @@ export default function Home() {
         } catch (err) {
             reportClientError('fit_download');
             console.error('FIT download error:', err);
+            setError({ message: "Couldn't create the FIT file. Check your connection and try again." });
         } finally {
             setIsFitDownloading(false);
         }
@@ -1103,6 +1123,8 @@ export default function Home() {
     // parsed via the same GPX pipeline /api/import uses).
     const applyParsedRoute = useCallback((data: { coordinates: [number, number, number?][]; elevationProfile: any[]; totalDistance: string }) => {
         const coords = data.coordinates;
+        cancelPendingEdits();
+        suggestionActiveRef.current = false;
 
         // Build start/end selectedPoints
         const startId = Math.random().toString(36).substr(2, 9);
@@ -1134,6 +1156,7 @@ export default function Home() {
         pointsRef.current = newPoints;
         manualRouteRef.current = newManualRoute;
         selectionBoxesRef.current = [];
+        selectionPolygonsRef.current = [];
         setAreaAnchors(NO_ANCHORS);
         historyIndexRef.current = 0;
         const snapshot = { points: newPoints, route: newManualRoute, selectionBoxes: [], selectionPolygons: [], areaAnchors: NO_ANCHORS };
@@ -1149,12 +1172,13 @@ export default function Home() {
         setSelectedPoints(newPoints);
         setManualRoute(newManualRoute);
         setSelectionBoxes([]);
+        setSelectionPolygons([]);
         setRoute(routeCoords);
         setElevationData(data.elevationProfile);
         setTotalDistance(data.totalDistance);
         setHistory([snapshot]);
         setHistoryIndex(0);
-    }, []);
+    }, [cancelPendingEdits, setAreaAnchors]);
 
     const handleImportFile = useCallback(async (file: File) => {
         setIsImporting(true);
@@ -1309,7 +1333,9 @@ export default function Home() {
         setSelectedPoints([...pointsRef.current]);
         setActiveSteps(prev => prev + 1);
 
+        const epoch = editEpochRef.current;
         clickChainRef.current = clickChainRef.current.then(async () => {
+            if (editEpochRef.current !== epoch) return;
             try {
                 // IMPORTANT: Read from ref to get the correct "last point" in the async sequence.
                 // The first point clicked after an area must not be stepped to from the point
@@ -1333,6 +1359,7 @@ export default function Home() {
                     })
                 });
                 const stepData = await stepRes.json();
+                if (editEpochRef.current !== epoch) return;
 
                 if (stepData.error) {
                     console.warn('Step failed, keeping point at click position:', stepData.error);
@@ -1378,13 +1405,14 @@ export default function Home() {
                 setHistoryIndex(historyIndexRef.current);
 
             } catch (err) {
+                if (editEpochRef.current !== epoch) return;
                 reportClientError('step');
                 console.error('Failed to process click step:', err);
                 // Rollback optimistic update on network error
                 pointsRef.current.splice(tempIdx, 1);
                 setSelectedPoints([...pointsRef.current]);
             } finally {
-                setActiveSteps(prev => Math.max(0, prev - 1));
+                if (editEpochRef.current === epoch) setActiveSteps(prev => Math.max(0, prev - 1));
             }
         });
     }, []);
@@ -1410,6 +1438,8 @@ export default function Home() {
             return;
         }
         suggestionActiveRef.current = false;
+        isImportedRouteRef.current = false;
+        setIsImportedRoute(false);
 
         // 1. Optimistic Update: Update the waypoint immediately
         const newPoints = [...pointsRef.current];
@@ -1421,7 +1451,9 @@ export default function Home() {
         setSelectedPoints([...newPoints]);
         setActiveSteps(prev => prev + 1);
 
+        const epoch = editEpochRef.current;
         clickChainRef.current = clickChainRef.current.then(async () => {
+            if (editEpochRef.current !== epoch) return;
             try {
                 // Determine affected segments based on the current state of points
                 const affectedIndices = [...new Set([
@@ -1444,7 +1476,7 @@ export default function Home() {
                     })
                 });
                 const moveData = await moveRes.json();
-                if (moveData.error) return;
+                if (moveData.error || editEpochRef.current !== epoch) return;
 
                 const snappedMovedPoint = { ...moveData.snappedPoint, id: pointId, status: 'snapped' as const };
 
@@ -1478,6 +1510,7 @@ export default function Home() {
                         })
                     });
                     const stepData = await stepRes.json();
+                    if (editEpochRef.current !== epoch) return;
                     if (stepData.path) {
                         updatedSegments[segmentIdx] = stepData.path;
                     }
@@ -1498,7 +1531,7 @@ export default function Home() {
                 reportClientError('point_move');
                 console.error('Failed to move point:', err);
             } finally {
-                setActiveSteps(prev => Math.max(0, prev - 1));
+                if (editEpochRef.current === epoch) setActiveSteps(prev => Math.max(0, prev - 1));
             }
         });
     }, []);
@@ -1519,6 +1552,8 @@ export default function Home() {
         if (!currentBbox) return;
         if (idx < 0 || idx >= pointsRef.current.length) return;
         suggestionActiveRef.current = false;
+        isImportedRouteRef.current = false;
+        setIsImportedRoute(false);
 
         const { newPoints, newRoute, segmentToRoute } = removeWaypoint(pointsRef.current, manualRouteRef.current, idx);
         pointsRef.current = newPoints;
@@ -1526,6 +1561,7 @@ export default function Home() {
         setAreaAnchors(shiftAnchorsForDelete(areaAnchorsRef.current, idx));
         setSelectedPoints([...newPoints]);
         setManualRoute([...newRoute]);
+        clearRouteIfNothingToRide();
 
         const commitSnapshot = () => {
             const snapshot = { points: [...pointsRef.current], route: [...manualRouteRef.current], selectionBoxes: [...selectionBoxesRef.current], selectionPolygons: [...selectionPolygonsRef.current], areaAnchors: areaAnchorsRef.current };
@@ -1543,7 +1579,9 @@ export default function Home() {
         }
 
         setActiveSteps(prev => prev + 1);
+        const epoch = editEpochRef.current;
         clickChainRef.current = clickChainRef.current.then(async () => {
+            if (editEpochRef.current !== epoch) return;
             try {
                 const p1 = newPoints[segmentToRoute];
                 const p2 = newPoints[segmentToRoute + 1];
@@ -1561,6 +1599,7 @@ export default function Home() {
                     })
                 });
                 const stepData = await stepRes.json();
+                if (editEpochRef.current !== epoch) return;
                 const updatedSegments = [...manualRouteRef.current];
                 if (stepData.path) updatedSegments[segmentToRoute] = stepData.path;
                 manualRouteRef.current = updatedSegments;
@@ -1570,10 +1609,10 @@ export default function Home() {
                 reportClientError('point_delete');
                 console.error('Failed to delete point:', err);
             } finally {
-                setActiveSteps(prev => Math.max(0, prev - 1));
+                if (editEpochRef.current === epoch) setActiveSteps(prev => Math.max(0, prev - 1));
             }
         });
-    }, []);
+    }, [clearRouteIfNothingToRide, setAreaAnchors]);
 
     const handleRouteSegmentInsert = useCallback((segmentIdx: number, rawPoint: { lat: number; lon: number }) => {
         const wasImported = isImportedRouteRef.current;
@@ -1602,7 +1641,9 @@ export default function Home() {
         setManualRoute([...newRoute]);
         setActiveSteps(prev => prev + 2);
 
+        const epoch = editEpochRef.current;
         clickChainRef.current = clickChainRef.current.then(async () => {
+            if (editEpochRef.current !== epoch) return;
             try {
                 // Snap the inserted point to the road network
                 const snapRes = await fetch('/api/step', {
@@ -1617,7 +1658,7 @@ export default function Home() {
                     }),
                 });
                 const snapData = await snapRes.json();
-                if (snapData.error) return;
+                if (snapData.error || editEpochRef.current !== epoch) return;
 
                 const snappedPoint: Waypoint = { ...snapData.snappedPoint, id: newId, status: 'snapped' };
                 const latestPoints = applyMovedPoint(pointsRef.current, newId, snappedPoint);
@@ -1671,6 +1712,7 @@ export default function Home() {
                     if (data.path) updatedSegments[insertedIdx] = data.path;
                 }
 
+                if (editEpochRef.current !== epoch) return;
                 manualRouteRef.current = updatedSegments;
                 const snapshot = { points: [...pointsRef.current], route: [...updatedSegments], selectionBoxes: [...selectionBoxesRef.current], selectionPolygons: [...selectionPolygonsRef.current], areaAnchors: areaAnchorsRef.current };
                 const newHistory = historyRef.current.slice(0, historyIndexRef.current + 1);
@@ -1683,21 +1725,22 @@ export default function Home() {
                 reportClientError('segment_insert');
                 console.error('Failed to insert route segment point:', err);
             } finally {
-                setActiveSteps(prev => Math.max(0, prev - 2));
+                if (editEpochRef.current === epoch) setActiveSteps(prev => Math.max(0, prev - 2));
             }
         });
-    }, []);
+    }, [setAreaAnchors]);
 
     const clearPoints = useCallback(() => {
+        cancelPendingEdits();
         // Reset refs
         suggestionActiveRef.current = false;
         pointsRef.current = [];
         manualRouteRef.current = [];
         historyRef.current = [];
         historyIndexRef.current = -1;
-        clickChainRef.current = Promise.resolve();
         setAreaAnchors(NO_ANCHORS);
         isImportedRouteRef.current = false;
+        selectionBoxesRef.current = [];
         selectionPolygonsRef.current = [];
 
         // Reset state
@@ -1713,9 +1756,8 @@ export default function Home() {
         setTotalDistance(null);
         setSelectionBoxes([]);
         setSelectionPolygons([]);
-        setActiveSteps(0);
         setRwgpsSourceRouteId(null);
-    }, []);
+    }, [cancelPendingEdits, setAreaAnchors]);
 
     const hasWork = selectedPoints.length > 0 || manualRoute.length > 0 || !!route || selectionBoxes.length > 0 || selectionPolygons.length > 0;
     const canSuggest = hasStravaCreds(stravaCredentials) && !hasWork;
@@ -1794,7 +1836,24 @@ export default function Home() {
         setManualRoute(manualRouteRef.current);
     };
 
+    const handleClearAreas = () => {
+        cancelPendingEdits();
+        dropComputedEndpointForNewArea();
+        selectionBoxesRef.current = [];
+        selectionPolygonsRef.current = [];
+        setSelectionBoxes([]);
+        setSelectionPolygons([]);
+        setAreaAnchors(NO_ANCHORS);
+        const next = pushSnapshot(historyRef.current, historyIndexRef.current, { points: [...pointsRef.current], route: [...manualRouteRef.current], selectionBoxes: [], selectionPolygons: [], areaAnchors: NO_ANCHORS });
+        historyRef.current = next.history;
+        historyIndexRef.current = next.index;
+        setHistory(next.history);
+        setHistoryIndex(next.index);
+        clearRouteIfNothingToRide();
+    };
+
     const applySnapshot = useCallback((snapshot: RouteSnapshot, index: number) => {
+        cancelPendingEdits();
         pointsRef.current = [...snapshot.points];
         manualRouteRef.current = [...snapshot.route];
         selectionBoxesRef.current = [...snapshot.selectionBoxes];
@@ -1807,7 +1866,8 @@ export default function Home() {
         setSelectionBoxes(selectionBoxesRef.current);
         setSelectionPolygons(selectionPolygonsRef.current);
         setHistoryIndex(index);
-    }, []);
+        clearRouteIfNothingToRide();
+    }, [setAreaAnchors, cancelPendingEdits, clearRouteIfNothingToRide]);
 
     // Undo/redo while drawing an avoid segment (#45) must act on that in-progress
     // draft, not the main route history underneath it -- otherwise undoing here
@@ -1829,6 +1889,13 @@ export default function Home() {
 
     const handleUndo = useCallback(() => {
         if (isMarkingRoads) { handleUndoAvoidPoint(); return; }
+        // An edit still being routed isn't in the history yet: undoing it means going back to the last one that is.
+        if (activeStepsRef.current > 0) {
+            const last = historyRef.current[historyIndexRef.current];
+            if (last) applySnapshot(last, historyIndexRef.current);
+            else clearPoints();
+            return;
+        }
         const { snapshot, index } = undo(historyRef.current, historyIndexRef.current);
         if (snapshot) applySnapshot(snapshot, index);
         else if (historyIndexRef.current === 0) clearPoints();
@@ -2742,7 +2809,7 @@ export default function Home() {
                     )}
                     {(selectionBoxes.length > 0 || selectionPolygons.length > 0) && (
                         <button
-                            onClick={() => { setSelectionBoxes([]); setSelectionPolygons([]); setAreaAnchors(NO_ANCHORS); }}
+                            onClick={handleClearAreas}
                             className="flex items-center gap-1.5 px-2 py-1.5 bg-red-50 text-red-600 border border-red-200 rounded-md text-sm font-medium hover:bg-red-100 transition-colors shadow-md"
                             title="Clear selection area"
                         >
@@ -2802,8 +2869,10 @@ export default function Home() {
                             setHistory(historyRef.current);
                             setHistoryIndex(historyIndexRef.current);
                         } else {
+                            selectionBoxesRef.current = [];
                             setSelectionBoxes([]);
                             setAreaAnchors({ ...areaAnchorsRef.current, boxes: [] });
+                            clearRouteIfNothingToRide();
                         }
                     }}
                     onSelectionPolygonChange={(polygon: [number, number][] | null) => {
