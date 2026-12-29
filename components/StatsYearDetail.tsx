@@ -7,6 +7,8 @@ import { StatsBarChart } from './StatsBarChart';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, ridesInMonth, summarizeRides, type YearDetail, type YearRide } from '@/lib/stats';
 import { reportClientError } from '@/lib/clientErrors';
+import { loadWithOfflineCopy } from '@/lib/offlineCopy';
+import { SavedCopyNote } from './SavedCopyNote';
 
 interface StatsYearDetailProps {
     year: number;
@@ -47,6 +49,7 @@ export function StatsYearDetail({ year, month, onSelectMonth, stravaCredentials,
     const { units } = useUnits();
     const [detail, setDetail] = useState<YearDetail | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [savedAt, setSavedAt] = useState<number | undefined>();
 
     useEffect(() => {
         let cancelled = false;
@@ -54,13 +57,17 @@ export function StatsYearDetail({ year, month, onSelectMonth, stravaCredentials,
         setError(null);
         (async () => {
             try {
-                const res = await fetch('/api/stats/year', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ stravaCredentials, activityMode, year })
-                });
-                const data = await res.json();
+                const loaded = await loadWithOfflineCopy(`stats_year:${activityMode}:${year}`, async () => {
+                    const res = await fetch('/api/stats/year', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ stravaCredentials, activityMode, year })
+                    });
+                    return res.json();
+                }, data => !data.error);
+                const data = loaded.data;
                 if (cancelled) return;
+                setSavedAt(loaded.savedAt);
                 if (data.error) {
                     reportClientError('stats_year');
                     setError(data.error);
@@ -94,6 +101,7 @@ export function StatsYearDetail({ year, month, onSelectMonth, stravaCredentials,
 
     return (
         <>
+            <SavedCopyNote savedAt={savedAt} />
             <div className="grid grid-cols-3 gap-2">
                 {tiles.map(t => (
                     <div key={t.label} className="bg-gray-50 border border-gray-100 rounded-xl p-3">
