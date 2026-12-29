@@ -380,3 +380,10 @@ describe('stats.placeBucketsAlong (#233)', () => {
         expect(placeBucketsAlong([]).size).toBe(0);
     });
 });
+
+describe('e-mountain-bike rides', () => {
+    it('count as cycling and as mountain biking', () => {
+        expect(isBikingActivity('EMountainBikeRide')).toBe(true);
+        expect(isMountainBikeRide('EMountainBikeRide', '', new Map())).toBe(true);
+    });
+});

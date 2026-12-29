@@ -409,3 +409,14 @@ describe('indexPolylines & filterIndexedPolylinesToBbox (#271)', () => {
         expect(filtered).toEqual([inside]);
     });
 });
+
+describe('straight roads with no point inside the box', () => {
+    const tile = { south: 47.60, north: 47.62, west: -117.46, east: -117.44 };
+    it('keeps a ride that goes straight through it', () => {
+        const through: [number, number][] = [[47.61, -117.50], [47.61, -117.40]];
+        const diagonal: [number, number][] = [[47.59, -117.47], [47.63, -117.43]];
+        const past: [number, number][] = [[47.63, -117.50], [47.63, -117.40]];
+        const aroundTheCorner: [number, number][] = [[47.60, -117.48], [47.64, -117.45]];
+        expect(filterRiddenRoadsToBbox([through, diagonal, past, aroundTheCorner], tile)).toEqual([through, diagonal]);
+    });
+});

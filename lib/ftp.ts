@@ -8,9 +8,12 @@
 const MIN_PLAUSIBLE_WATTS = 50;
 const MAX_PLAUSIBLE_WATTS = 600;
 
+// Whole numbers only: "2024" is not 202 watts, and "95% of 234" is not 95.
+const WATTS = /(?<![\d.,])\d{2,3}(?![\d%]|[.,]\d)/g;
+
 function closestPlausibleNumberTo(text: string, anchors: number[]): number | null {
     let best: { value: number; distance: number } | null = null;
-    for (const match of text.matchAll(/\d{2,3}/g)) {
+    for (const match of text.matchAll(WATTS)) {
         const value = parseInt(match[0], 10);
         if (value < MIN_PLAUSIBLE_WATTS || value > MAX_PLAUSIBLE_WATTS) continue;
         const numberPos = match.index!;
@@ -21,7 +24,7 @@ function closestPlausibleNumberTo(text: string, anchors: number[]): number | nul
 }
 
 function firstPlausibleNumber(text: string): number | null {
-    for (const match of text.matchAll(/\d{2,3}/g)) {
+    for (const match of text.matchAll(WATTS)) {
         const value = parseInt(match[0], 10);
         if (value >= MIN_PLAUSIBLE_WATTS && value <= MAX_PLAUSIBLE_WATTS) return value;
     }

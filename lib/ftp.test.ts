@@ -63,3 +63,17 @@ describe('parseFtpFromNamedActivityComment', () => {
         )).toBe(222);
     });
 });
+
+describe('numbers that are not watts', () => {
+    it.each([
+        ['FTP 2024 test: 245W', 245],
+        ['New FTP 1st of 2025! 251', 251],
+        ['ftp 1250 kj 240w', 240],
+        ['FTP is 95% of 234', 234],
+        ['FTP 1,234 m climb at 210W', 210],
+    ])('%s', (text, watts) => expect(parseFtpFromComment(text)).toBe(watts));
+
+    it('skips a year in a ride already named for its FTP test', () => {
+        expect(parseFtpFromNamedActivityComment('2023 spring test, 238 watts')).toBe(238);
+    });
+});

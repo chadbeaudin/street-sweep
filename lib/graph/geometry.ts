@@ -68,23 +68,7 @@ export function pointNearOrInAnyPolygon(point: [number, number], polygons: [numb
     return polygons.some(polygon => pointNearOrInPolygon(point, polygon, bufferMeters));
 }
 
-export function filterRiddenRoadsToBbox(
-    riddenRoads: [number, number][][] | null | undefined,
-    bbox: { north: number, south: number, east: number, west: number },
-    paddingMeters: number = 50
-): [number, number][][] | null {
-    if (!riddenRoads || riddenRoads.length === 0) return riddenRoads ?? null;
-    const padLat = paddingMeters / 111320;
-    const cosLat = Math.cos(((bbox.north + bbox.south) / 2) * Math.PI / 180);
-    const padLon = paddingMeters / (111320 * Math.max(cosLat, 0.01));
-    const minLat = bbox.south - padLat;
-    const maxLat = bbox.north + padLat;
-    const minLon = bbox.west - padLon;
-    const maxLon = bbox.east + padLon;
-    return riddenRoads.filter(activity => activity.some(([lat, lon]) =>
-        lat >= minLat && lat <= maxLat && lon >= minLon && lon <= maxLon
-    ));
-}
+export { filterRiddenRoadsToBbox } from '../riddenRoads';
 
 export function applyEndpointSnap(
     coords: { lat: number; lon: number; hasConstruction?: boolean }[],
