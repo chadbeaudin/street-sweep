@@ -110,14 +110,3 @@ export function applyEndpointSnap(
     }
     return coords;
 }
-
-// Riding a block back and forth (a, b, a, b) covers nothing that riding it once (a, b) doesn't.
-export function dropRepeatedPasses(trail: string[]): string[] {
-    const kept: string[] = [];
-    for (const id of trail) {
-        const n = kept.length;
-        if (n >= 3 && kept[n - 2] === id && kept[n - 1] === kept[n - 3]) kept.length = n - 1;
-        else kept.push(id);
-    }
-    return kept;
-}

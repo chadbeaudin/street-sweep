@@ -1,5 +1,4 @@
 import { StreetGraph, pointInPolygon, pointInAnyPolygon, pointNearOrInPolygon, getPolygonBounds, applyEndpointSnap, filterRiddenRoadsToBbox, graphCacheSize } from './graph';
-import { dropRepeatedPasses } from './graph/geometry';
 import { isRoutableHighway } from './highwayFilter';
 import { OverpassResponse } from './types';
 import { polylineSetFingerprint } from './riddenRoads';
@@ -692,14 +691,6 @@ describe('StreetGraph', () => {
         }]);
         const steps = route.map(p => Object.keys(at).find(id => at[+id][0] === p.lat && at[+id][1] === p.lon));
         expect(steps).toEqual(['5', '4', '3', '2', '1', '2', '3', '4']);
-    });
-
-    test('a block is not ridden back and forth more than it needs (#377)', () => {
-        expect(dropRepeatedPasses(['1', '2', '3', '2', '3', '2', '4'])).toEqual(['1', '2', '3', '2', '4']);
-        expect(dropRepeatedPasses(['1', '2', '1', '2', '1', '2'])).toEqual(['1', '2']);
-        // A loop ridden twice, and a single out-and-back, are left alone.
-        expect(dropRepeatedPasses(['1', '2', '3', '1', '2', '3'])).toEqual(['1', '2', '3', '1', '2', '3']);
-        expect(dropRepeatedPasses(['1', '2', '3', '2', '1'])).toEqual(['1', '2', '3', '2', '1']);
     });
 
     test('#64 (exit side): mixed-mode area targets a real subsequent waypoint instead of an arbitrary geometric corner', () => {
@@ -2179,6 +2170,16 @@ describe('one-way streets (#82)', () => {
         const g = build(way(10, [1, 2, 5], { oneway: 'yes' }), way(11, [5, 6, 1]));
         const route = g.repairOnewayViolations(['5', '2', '1'], new Set(['1|2', '2|5']));
         expect(route).toEqual(['5', '6', '1', '2', '5', '6', '1']);
+    });
+
+    test('a one-way street is still ridden when the detour does not come near it (#379)', () => {
+        // As above, but with a shorter way back from 2 that leaves out 2 -> 5.
+        const g = build(way(10, [1, 2, 5], { oneway: 'yes' }), way(11, [5, 6, 1]), way(12, [2, 3, 4, 1]));
+        const route = g.repairOnewayViolations(['5', '2', '1'], new Set(['1|2', '2|5']));
+        const steps = route.slice(1).map((to, i) => `${route[i]}>${to}`);
+        expect(steps).toEqual(expect.arrayContaining(['1>2', '2>5']));
+        expect(steps.filter(s => { const [a, b] = s.split('>'); return !g.graph.getLink(a, b); })).toEqual([]);
+        expect([route[0], route.at(-1)]).toEqual(['5', '1']);
     });
 
     test('a two-way trail is left untouched', () => {

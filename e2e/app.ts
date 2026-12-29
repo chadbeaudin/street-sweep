@@ -3,7 +3,7 @@ import path from 'path';
 import { test as base, expect, type Page, type Request } from '@playwright/test';
 import { haversineM } from '../lib/geometry';
 import { E2E_BASE_URL } from './env';
-import { fixtureRides, seedRider, type Rider } from './seed';
+import { fixtureRides, ridesAlong, seedRider, type Rider } from './seed';
 
 type LatLon = { lat: number; lon: number };
 type Coord = [number, number, ...(number | null)[]]; // [lon, lat, ...]
@@ -23,7 +23,9 @@ export const between = (a: LatLon, b: LatLon, t: number): LatLon => ({ lat: a.la
 let riders = 0;
 
 // `rider`: a signed-in rider nobody else is using, so tests can change settings and run side by side.
-export const test = base.extend<{ rider: Rider }>({
+// `riddenStreets`: the streets that rider has ridden, instead of the usual two.
+export const test = base.extend<{ rider: Rider; riddenStreets: string[] }>({
+    riddenStreets: [[], { option: true }],
     context: async ({ context }, use, info) => {
         // Map tiles and anything else off-box are dropped so the run never depends on the network.
         await context.route(url => url.hostname !== 'localhost', route => route.abort());
@@ -36,10 +38,10 @@ export const test = base.extend<{ rider: Rider }>({
         });
         await use(context);
     },
-    rider: async ({ context }, use, info) => {
+    rider: async ({ context, riddenStreets }, use, info) => {
         const n = info.workerIndex * 1000 + riders++;
-        const rider: Rider = { userId: `e2e-user-${n}`, athleteId: String(991_000_000 + n), sessionToken: `e2e-session-${n}`, name: 'Test Rider', firstActivityId: 5_000_000 + n * 10 };
-        await seedRider(rider);
+        const rider: Rider = { userId: `e2e-user-${n}`, athleteId: String(991_000_000 + n), sessionToken: `e2e-session-${n}`, name: 'Test Rider', firstActivityId: 5_000_000 + n * 100 };
+        await seedRider(rider, riddenStreets.length > 0 ? ridesAlong(riddenStreets) : undefined);
         await context.addCookies([{ name: 'next-auth.session-token', value: rider.sessionToken, url: E2E_BASE_URL }]);
         await use(rider);
     },
@@ -167,6 +169,7 @@ export interface Plan {
     selectedPoints: LatLon[];
     selectionBoxes: { north: number; south: number; east: number; west: number }[];
     selectionPolygons: [number, number][][];
+    riddenRoads: string[];
     route: Coord[];
 }
 

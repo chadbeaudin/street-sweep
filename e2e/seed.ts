@@ -24,6 +24,28 @@ export function fixtureRides(): { id: number; name: string; poly: [number, numbe
         .map((w, i) => ({ id: 1000 + i, name: w.tags?.name ?? `E2E ride ${i + 1}`, poly: w.geometry.map(g => [g.lat, g.lon] as [number, number]) }));
 }
 
+// One ride along each unbroken stretch of the named streets.
+export function ridesAlong(streets: string[]): ReturnType<typeof fixtureRides> {
+    const { elements } = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'osm.json'), 'utf8')) as { elements: FixtureWay[] };
+    return streets.flatMap(name => {
+        const left = elements.filter(w => w.tags?.name === name).map(w => w.geometry.map(g => [g.lat, g.lon] as [number, number]));
+        const stretches: [number, number][][] = [];
+        while (left.length > 0) {
+            let line = left.pop()!;
+            for (let i = 0; i < left.length; i++) {
+                const same = (p: [number, number], q: [number, number]) => p[0] === q[0] && p[1] === q[1];
+                const joins = [left[i], [...left[i]].reverse()].flatMap(part => same(line.at(-1)!, part[0]) ? [[...line, ...part.slice(1)]] : same(part.at(-1)!, line[0]) ? [[...part, ...line.slice(1)]] : []);
+                if (joins.length === 0) continue;
+                line = joins[0];
+                left.splice(i, 1);
+                i = -1; // the longer line may now reach one skipped before
+            }
+            stretches.push(line);
+        }
+        return stretches.map(poly => ({ name, poly }));
+    }).map((ride, i) => ({ id: 1000 + i, ...ride }));
+}
+
 // Enough of a stats payload for the Stats panel to render; the Eddington numbers are what the leaderboard reads.
 export function seededStats() {
     const e = (value: number) => ({ value, nextTarget: value + 1, daysNeeded: 1 });
@@ -53,9 +75,8 @@ export async function outdateStats({ athleteId }: Rider) {
 
 export const seed = () => seedRider(SHARED_RIDER);
 
-export async function seedRider(rider: Rider) {
+export async function seedRider(rider: Rider, rides = fixtureRides()) {
     const { userId, athleteId, sessionToken, name, firstActivityId } = rider;
-    const rides = fixtureRides();
     // Rides older than the 14-day stream window and with detail rows already stored, so no Strava call is made.
     const activities = rides.map((r, i) => ({
         id: firstActivityId + i,

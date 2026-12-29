@@ -20,7 +20,6 @@ import {
     pointNearOrInAnyPolygon,
     filterRiddenRoadsToBbox,
     applyEndpointSnap,
-    dropRepeatedPasses,
 } from './graph/geometry';
 import { MinHeap } from './graph/minHeap';
 import { WeightSearch } from './graph/weightSearch';
@@ -123,6 +122,13 @@ const IMPORT_SNAP_SLACK_M = 30;
 // long ridden stretches whenever marginally shorter than doubling back. This value
 // still favors real short connectors while discouraging casual ridden-road use.
 const MATCHING_RIDDEN_PENALTY = 4;
+// Riding between streets still to cover: a ridden street is fine unless a fresh one is about as short.
+const CONNECTOR_RIDDEN_PENALTY = PENALTY_DETOUR_CAP;
+
+// How far apart the points of a past ride are when it is compared with streets; up to twice this in places.
+const PROXIMITY_STEP_M = 12;
+// Latitude, longitude, travel bearing, and how many meters the ride goes on in that direction to its next point.
+type RidePoint = [number, number, number, number];
 
 // Spatial index cell size in degrees (~55m at equator). Small enough to
 // keep cell buckets tiny, large enough that typical clicks find candidates
@@ -142,9 +148,9 @@ export class StreetGraph {
     // multiple /api/step calls via the GRAPH_CACHE.
     private nodeIndex: Map<string, string[]> | null = null;
     private edgeIndex: Map<string, any[]> | null = null;
-    private riddenIndex: Map<string, [number, number, number][]> | null = null;
-    private avoidedIndex: Map<string, [number, number, number][]> | null = null;
-    private preferredIndex: Map<string, [number, number, number][]> | null = null;
+    private riddenIndex: Map<string, RidePoint[]> | null = null;
+    private avoidedIndex: Map<string, RidePoint[]> | null = null;
+    private preferredIndex: Map<string, RidePoint[]> | null = null;
 
     // Identifies everything besides the bbox that shapes a graph. riddenFingerprint
     // is the page's fingerprint of the rider's Strava activities, which stay fixed
@@ -538,17 +544,16 @@ export class StreetGraph {
     }
 
     /** Builds a spatial index of interpolated points along a set of GPS/road traces, for proximity matching against graph edges. Each point carries the local travel bearing so matching can reject perpendicular spurs the rider only passed near, not along (see checkProximity). */
-    private buildProximityIndex(roads: [number, number][][], bounds?: BBox): Map<string, [number, number, number][]> {
-        const index = new Map<string, [number, number, number][]>();
-        const STEP_M = 12;
-        const addPoint = (lat: number, lon: number, bearing: number) => {
+    private buildProximityIndex(roads: [number, number][][], bounds?: BBox): Map<string, RidePoint[]> {
+        const index = new Map<string, RidePoint[]>();
+        const addPoint = (lat: number, lon: number, bearing: number, ahead: number) => {
             if (bounds && (lat < bounds.south || lat > bounds.north || lon < bounds.west || lon > bounds.east)) return;
             const cellLat = Math.floor(lat / GRID_DEG);
             const cellLon = Math.floor(lon / GRID_DEG);
             const key = `${cellLat}:${cellLon}`;
             let bucket = index.get(key);
             if (!bucket) { bucket = []; index.set(key, bucket); }
-            bucket.push([lat, lon, bearing]);
+            bucket.push([lat, lon, bearing, ahead]);
         };
         for (const activity of roads) {
             for (let i = 0; i < activity.length; i++) {
@@ -569,16 +574,14 @@ export class StreetGraph {
                 } else if (i > 0) {
                     bearing = this.bearing(activity[i - 1][0], activity[i - 1][1], lat1, lon1);
                 }
-                addPoint(lat1, lon1, bearing);
-                if (hasNext) {
-                    const [lat2, lon2] = activity[i + 1];
-                    const mPerDegLon = 111320 * Math.cos(lat1 * Math.PI / 180);
-                    const distM = Math.hypot((lat2 - lat1) * 111320, (lon2 - lon1) * mPerDegLon);
-                    const steps = Math.floor(distM / STEP_M);
-                    for (let k = 1; k < steps; k++) {
-                        const t = k / steps;
-                        addPoint(lat1 + (lat2 - lat1) * t, lon1 + (lon2 - lon1) * t, bearing);
-                    }
+                if (!hasNext) { addPoint(lat1, lon1, bearing, 0); continue; }
+                const [lat2, lon2] = activity[i + 1];
+                const mPerDegLon = 111320 * Math.cos(lat1 * Math.PI / 180);
+                const distM = Math.hypot((lat2 - lat1) * 111320, (lon2 - lon1) * mPerDegLon);
+                const steps = Math.max(1, Math.floor(distM / PROXIMITY_STEP_M));
+                for (let k = 0; k < steps; k++) {
+                    const t = k / steps;
+                    addPoint(lat1 + (lat2 - lat1) * t, lon1 + (lon2 - lon1) * t, bearing, distM / steps);
                 }
             }
         }
@@ -609,7 +612,7 @@ export class StreetGraph {
         return this.checkProximity(u, v, this.preferredIndex);
     }
 
-    private checkProximity(u: { lat: number, lon: number }, v: { lat: number, lon: number }, index: Map<string, [number, number, number][]>): boolean {
+    private checkProximity(u: { lat: number, lon: number }, v: { lat: number, lon: number }, index: Map<string, RidePoint[]>): boolean {
 
         // Use segment-to-point distance: for each Strava GPS point near this edge,
         // compute the perpendicular distance to the segment u→v rather than checking
@@ -665,6 +668,10 @@ export class StreetGraph {
         const ENDPOINT_EXCLUSION_METERS = 10;
         const tExclusion = edgeLengthMeters > 0 ? Math.min(0.4, ENDPOINT_EXCLUSION_METERS / edgeLengthMeters) : 0;
 
+        // Between the exclusions a short edge has less room than there is between two points of
+        // the ride, so the stretch from each point to the next is looked at as well (#379).
+        const isShort = edgeLengthMeters * (1 - 2 * tExclusion) < 2 * PROXIMITY_STEP_M;
+
         // Edge bearing, for rejecting GPS points that are merely nearby (e.g. on a
         // through-street) rather than traveling along this edge. A short dead-end
         // spur branching off a main road sits well within the 50m threshold of GPS
@@ -696,12 +703,19 @@ export class StreetGraph {
                     // Skip endpoint hits (within tExclusion of either end): a GPS point
                     // at an intersection is shared by all roads meeting there, so it
                     // cannot prove the rider actually traveled *this* segment.
-                    const pX = point[1] * cosLat, pY = point[0];
-                    const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, ((pX - uX) * dx + (pY - uY) * dy) / lenSq));
+                    let pX = point[1] * cosLat, pY = point[0];
+                    const alongEdge = () => lenSq === 0 ? 0 : Math.max(0, Math.min(1, ((pX - uX) * dx + (pY - uY) * dy) / lenSq));
+                    let t = alongEdge();
+                    for (let meters = 2; isShort && meters < point[3] && (t < tExclusion || t > 1 - tExclusion); meters += 2) {
+                        const heading = point[2] * Math.PI / 180;
+                        pX = point[1] * cosLat + Math.sin(heading) * meters / 111320;
+                        pY = point[0] + Math.cos(heading) * meters / 111320;
+                        t = alongEdge();
+                    }
                     if (t < tExclusion || t > 1 - tExclusion) continue;
                     const closestLat = uY + t * dy;
                     const closestLon = (uX + t * dx) / cosLat;
-                    const dist = this.haversine(point[0], point[1], closestLat, closestLon);
+                    const dist = this.haversine(pY, pX / cosLat, closestLat, closestLon);
                     if (dist >= thresholdMeters) continue;
                     if (dist >= BEARING_CHECK_DISTANCE_METERS) {
                         const bearingDiff = Math.abs(point[2] % 180 - edgeBearing);
@@ -1159,16 +1173,90 @@ export class StreetGraph {
         for (const [from, to] of wrongWay) {
             const covered = route.some((n, i) => n === from && route[i + 1] === to);
             if (covered) continue;
-            const at = route.indexOf(from);
-            const back = this.findPath(to, from);
-            if (at === -1 || back.length === 0) {
+            // The detours can miss the start of the street altogether, so ride there from the nearest point of the route.
+            const there = route.includes(from) ? [] : this.findClosestTargetMultiSource(new Set(route), new Set([from]))?.path;
+            const leave = there?.[0]?.id ?? from;
+            const back = this.findPath(to, leave);
+            if (!there || (back.length === 0 && to !== leave)) {
                 console.warn(`${ts()} Could not add a legal pass over one-way ${from} -> ${to}.`);
                 continue;
             }
-            route.splice(at + 1, 0, to, ...back.map(seg => seg.idNext));
+            route.splice(route.indexOf(leave) + 1, 0, ...there.map(seg => seg.idNext), to, ...back.map(seg => seg.idNext));
         }
         if (wrongWay.length > 0) console.log(`${ts()} Repaired ${wrongWay.length} wrong-way one-way traversal(s).`);
         return route;
+    }
+
+    // Joining pockets, pairing corners and one-way repairs each add riding of their own, which
+    // together can go over streets that are ridden already or covered elsewhere in the route.
+    // Any stretch that covers nothing new becomes the shortest way across it.
+    private *trimDetours(trail: string[], required: Set<string>, search: WeightSearch): Generator<void, string[], void> {
+        const key = (a: string, b: string) => a < b ? `${a}|${b}` : `${b}|${a}`;
+        const cost = (a: string, b: string) => {
+            const data = (this.graph.getLink(a, b) ?? this.graph.getLink(b, a))?.data;
+            return data ? data.weight * (data.isRidden ? CONNECTOR_RIDDEN_PENALTY : 1) : 0;
+        };
+        const passes = new Map<string, number>();
+        const count = (path: string[], by: number) => {
+            for (let i = 1; i < path.length; i++) passes.set(key(path[i - 1], path[i]), (passes.get(key(path[i - 1], path[i])) ?? 0) + by);
+        };
+        count(trail, 1);
+
+        const route = trail.slice(0, 1);
+        let rest = trail.slice(1).reverse(); // next stop last, so taking it is cheap
+        while (rest.length > 0) {
+            const from = route[route.length - 1];
+            // How far the route could be cut short without losing a street, and what riding it costs.
+            const stretch = [from], costs = [0], inStretch = new Map<string, number>();
+            for (let i = rest.length - 1; i >= 0; i--) {
+                const a = stretch[stretch.length - 1], b = rest[i], edge = key(a, b);
+                inStretch.set(edge, (inStretch.get(edge) ?? 0) + 1);
+                if (required.has(edge) && inStretch.get(edge) === passes.get(edge)) break;
+                stretch.push(b);
+                costs.push(costs[costs.length - 1] + cost(a, b));
+            }
+            if (stretch.length > 2) {
+                const direct = search.weightsFrom(from, new Set(stretch), CONNECTOR_RIDDEN_PENALTY).set(from, 0);
+                yield;
+                let best = 0, saving = 1;
+                for (let i = 2; i < stretch.length; i++) {
+                    const saved = costs[i] - (direct.get(stretch[i]) ?? Infinity);
+                    if (saved > saving) { best = i; saving = saved; }
+                }
+                if (best > 0) {
+                    const path = this.findAllTargets(from, new Set([stretch[best]]), undefined, CONNECTOR_RIDDEN_PENALTY).get(stretch[best])?.path ?? [];
+                    const shortcut = [from, ...path.map(seg => seg.idNext)];
+                    count(stretch.slice(0, best + 1), -1);
+                    count(shortcut, 1);
+                    rest = rest.slice(0, rest.length - best).concat(shortcut.slice(1).reverse());
+                    continue;
+                }
+            }
+            route.push(rest.pop()!);
+        }
+        return route;
+    }
+
+    // The same for a finished stretch of route, whose first and last points may be partway along a block.
+    private *trimPointDetours<P extends { lat: number, lon: number }>(points: P[], required: Set<string>): Generator<void, (P | { lat: number, lon: number, hasConstruction?: boolean })[], void> {
+        const ids = points.map(p => {
+            const id = this.findClosestNode(p.lat, p.lon);
+            const at = id ? this.graph.getNode(id)?.data : undefined;
+            return at && at.lat === p.lat && at.lon === p.lon ? id : null;
+        });
+        const first = ids.findIndex(id => id !== null), last = ids.length - 1 - [...ids].reverse().findIndex(id => id !== null);
+        const trail = ids.slice(first, last + 1).filter((id, i, all) => id !== all[i - 1]);
+        if (first < 0 || trail.includes(null)) return points;
+        const trimmed = yield* this.trimDetours(trail as string[], required, new WeightSearch(this.graph));
+        return [...points.slice(0, first), ...this.pointsAlong(trimmed), ...points.slice(last + 1)];
+    }
+
+    private pointsAlong(trail: string[]): { lat: number, lon: number, hasConstruction?: boolean }[] {
+        return trail.map((id, i) => {
+            const { lat, lon } = this.graph.getNode(id)!.data;
+            const street = i < trail.length - 1 ? this.graph.getLink(id, trail[i + 1]) ?? this.graph.getLink(trail[i + 1], id) : undefined;
+            return { lat, lon, ...(street?.data.hasConstruction && { hasConstruction: true }) };
+        });
     }
 
     public pruneDisconnectedComponents() {
@@ -1945,11 +2033,12 @@ export class StreetGraph {
         // could finish the sweep on the far side of the area from home.
         const areaEnd = realExitTarget ?? undefined;
         const returnToward = realExitTarget ? undefined : approachStart;
-        let areaPath = yield* this.solveCPPSteps(areaEntryReference, areaEnd, undefined, selectionBoxes, undefined, undefined, false, riddenPenalty, selectionPolygons, boxElasticityMeters, returnToward);
+        const toCover = new Set<string>();
+        let areaPath = yield* this.solveCPPSteps(areaEntryReference, areaEnd, undefined, selectionBoxes, undefined, undefined, false, riddenPenalty, selectionPolygons, boxElasticityMeters, returnToward, toCover);
         if (areaPath.length === 0) {
             // All area streets already ridden — re-solve including ridden roads so the
             // route still physically connects through the area rather than cutting off.
-            areaPath = yield* this.solveCPPSteps(areaEntryReference, areaEnd, undefined, selectionBoxes, undefined, undefined, true, riddenPenalty, selectionPolygons, boxElasticityMeters, returnToward);
+            areaPath = yield* this.solveCPPSteps(areaEntryReference, areaEnd, undefined, selectionBoxes, undefined, undefined, true, riddenPenalty, selectionPolygons, boxElasticityMeters, returnToward, toCover);
         }
         if (areaPath.length === 0) return null;
 
@@ -2088,18 +2177,18 @@ export class StreetGraph {
                     }
                 }
             }
-            // Append pre-computed road segments between post-area points (C→D, D→E, ...)
-            if (hasExitRoute) {
-                for (const p of exitRoute!) {
-                    exitBridge.push({ lat: p[1], lon: p[0] });
-                }
-            }
         }
+        // The ways in and out can go over the same streets as the sweep.
+        const swept = yield* this.trimPointDetours([...entryBridge, ...areaPath, ...exitBridge], toCover);
 
-        const assembled = [...(approachStart ? [{ lat: approachStart.lat, lon: approachStart.lon }] : []), ...entryWalk, ...entryBridge, ...areaPath, ...exitBridge];
-        // Adjacent segments (approachStart/entryWalk/entryBridge/areaPath) are each
-        // built independently and can end up meeting at the exact same point. A zero-distance consecutive duplicate carries no information, so
-        // it's always safe to collapse regardless of why it occurred.
+        const assembled = [
+            ...(approachStart ? [{ lat: approachStart.lat, lon: approachStart.lon }] : []), ...entryWalk, ...swept,
+            // Pre-computed road segments between post-area points (C→D, D→E, ...)
+            ...(endPoint && exitRoute ? exitRoute.map(p => ({ lat: p[1], lon: p[0] })) : []),
+        ];
+        // Adjacent segments are each built independently and can end up meeting at the
+        // exact same point. A zero-distance consecutive duplicate carries no information,
+        // so it's always safe to collapse regardless of why it occurred.
         const deduped: { lat: number; lon: number; hasConstruction?: boolean }[] = [];
         for (const pt of assembled) {
             const prev = deduped[deduped.length - 1];
@@ -2274,7 +2363,7 @@ export class StreetGraph {
         return runInSlices(this.solveCPPSteps(startPoint, endPoint, manualRoute, selectionBoxes, exitRoute, approachRoute, includeRidden, riddenPenalty, selectionPolygons, boxElasticityMeters, returnTowardPoint));
     }
 
-    private *solveCPPSteps(startPoint?: { lat: number, lon: number }, endPoint?: { lat: number, lon: number }, manualRoute?: [number, number][], selectionBoxes?: { north: number, south: number, east: number, west: number }[] | null, exitRoute?: [number, number][], approachRoute?: [number, number][], includeRidden = false, riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, selectionPolygons?: [number, number][][] | null, boxElasticityMeters = 0, returnTowardPoint?: { lat: number, lon: number }): Generator<void, { lat: number, lon: number, hasConstruction?: boolean }[], void> {
+    private *solveCPPSteps(startPoint?: { lat: number, lon: number }, endPoint?: { lat: number, lon: number }, manualRoute?: [number, number][], selectionBoxes?: { north: number, south: number, east: number, west: number }[] | null, exitRoute?: [number, number][], approachRoute?: [number, number][], includeRidden = false, riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, selectionPolygons?: [number, number][][] | null, boxElasticityMeters = 0, returnTowardPoint?: { lat: number, lon: number }, toCover = new Set<string>()): Generator<void, { lat: number, lon: number, hasConstruction?: boolean }[], void> {
         console.log(`${ts()} Starting RPP Solver... Inputs: manualRoute=${manualRoute?.length || 0} pts, selectionBoxes=${selectionBoxes?.length || 0}`);
 
         // Mixed mode: point route is fixed, area coverage is appended.
@@ -2444,6 +2533,8 @@ export class StreetGraph {
             return manualRoute ? manualRoute.map(p => ({ lon: p[0], lat: p[1] })) : [];
         }
 
+        for (const edge of requiredEdgeKeys) toCover.add(edge);
+
         let components: string[][] = [];
         const visitedNodes = new Set<string>();
         for (const node of unriddenNodes) {
@@ -2472,7 +2563,7 @@ export class StreetGraph {
 
         const edgesInFinalGraph: { u: string, v: string, data: EdgeData }[] = [];
         const reachableNodes = new Set(components[0]);
-        const riddenPenaltyMap = this.buildRiddenPenaltyMap(riddenPenalty);
+        const riddenPenaltyMap = this.buildRiddenPenaltyMap(CONNECTOR_RIDDEN_PENALTY);
 
         // Every required edge is already unridden (the box/polygon filters above never
         // add an isRidden road to requiredEdges), so an "isolated pocket" — a required
@@ -2781,39 +2872,9 @@ export class StreetGraph {
                 if (forward && !backward) requiredOneways.add(`${e.u}|${e.v}`);
                 if (backward && !forward) requiredOneways.add(`${e.v}|${e.u}`);
             }
-            trail = dropRepeatedPasses(this.repairOnewayViolations(this.fillTrailGaps(trail), requiredOneways));
+            trail = yield* this.trimDetours(this.repairOnewayViolations(this.fillTrailGaps(trail), requiredOneways), requiredEdgeKeys, search);
 
-            const coords: { lat: number; lon: number; hasConstruction?: boolean }[] = [];
-
-            for (let i = 0; i < trail.length; i++) {
-                const id = trail[i];
-                const n = this.graph.getNode(id);
-                if (!n) continue;
-
-                // Check if the next edge has construction
-                let hasConstruction = false;
-                if (i < trail.length - 1) {
-                    const nextId = trail[i + 1];
-                    const edge = edgesInFinalGraph.find(e =>
-                        (e.u === id && e.v === nextId) || (e.v === id && e.u === nextId)
-                    );
-
-                    if ((edge?.data ?? this.graph.getLink(id, nextId)?.data)?.hasConstruction) {
-                        hasConstruction = true;
-                    }
-
-                    // NO LONGER SKIPPING VIRTUAL BRIDGES
-                    // We want a continuous path for the user to follow, even if it includes backtracking.
-                    // This prevents "jumps" on the map and fragmented GPX files.
-                }
-
-                // Add the current node with construction info
-                coords.push({
-                    lat: n.data.lat,
-                    lon: n.data.lon,
-                    ...(hasConstruction && { hasConstruction: true })
-                });
-            }
+            const coords = this.pointsAlong(trail);
 
             // If the user's endpoint click landed mid-edge (not at an
             // intersection), the trail above ends at the nearest intersection
