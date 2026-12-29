@@ -4,9 +4,9 @@ jest.mock('./nominatim', () => ({
     searchCityPolygon: jest.fn(),
 }));
 jest.mock('./overpass', () => ({ fetchOSMData: jest.fn() }));
-jest.mock('./prisma', () => ({ prisma: { statsCache: { upsert: jest.fn() } } }));
+jest.mock('./prisma', () => ({ prisma: { statsCache: { findUnique: async () => null, upsert: jest.fn() } } }));
 
-import { recomputeStats } from './statsCompute';
+import { recomputeStats, keepKnownCoverage } from './statsCompute';
 import { fetchCyclingRiddenRoads, fetchGearFrameTypes } from './strava';
 import { reverseGeocode } from './nominatim';
 import { prisma } from './prisma';
@@ -152,5 +152,33 @@ describe('recomputeStats places along a ride (#233)', () => {
         expect(cities.find((c: { name: string }) => c.name === 'Salt Lake City').activityCount).toBe(2);
         expect(cities.find((c: { name: string }) => c.name === 'Farmington').activityCount).toBe(1);
         expect(reverseGeocode).toHaveBeenCalledTimes(3); // both rides share the Salt Lake City bucket
+    });
+});
+
+describe('keepKnownCoverage', () => {
+    const city = (over: object) => ({ name: 'Spokane', state: 'Washington', activityCount: 10, riddenMiles: 0, totalMiles: 0, percent: 0, ...over });
+    const known = city({ activityCount: 9, riddenMiles: 200, totalMiles: 1000, percent: 20 });
+    it("keeps a city's coverage when its streets couldn't be loaded", () => {
+        expect(keepKnownCoverage([city({})], [known])).toEqual([{ ...known, activityCount: 10 }]);
+    });
+    it('uses new numbers when there are some, and leaves an unknown city alone', () => {
+        const fresh = city({ riddenMiles: 210, totalMiles: 1000, percent: 21 });
+        expect(keepKnownCoverage([fresh], [known])).toEqual([fresh]);
+        expect(keepKnownCoverage([city({ name: 'Bend' })], [known])).toEqual([city({ name: 'Bend' })]);
+        expect(keepKnownCoverage([city({})], undefined)).toEqual([city({})]);
+    });
+});
+
+describe('days in the rider\'s time zone', () => {
+    it('counts a New Year\'s Eve ride in the year the rider is still in', async () => {
+        jest.useFakeTimers({ now: new Date('2027-01-01T01:00:00Z'), doNotFake: ['nextTick', 'setImmediate', 'setTimeout'] });
+        try {
+            (prisma.statsCache.upsert as jest.Mock).mockClear();
+            (fetchCyclingRiddenRoads as jest.Mock).mockResolvedValue({ riddenRoads: [], activityElevations: [], activityTypes: [], activityGearIds: [], activityDistances: [], activityStartDates: [], activityMovingTimes: [], totalCyclingActivities: 1, totalCyclingElevationGainMeters: 0, virtualDistances: [16093.44], virtualElevations: [0], virtualStartDates: ['2026-12-31T10:00:00Z'], virtualMovingTimes: [3600], utcOffsetMs: -8 * 60 * 60 * 1000 });
+            await recomputeStats('42', undefined, 'cycling');
+            const { stats } = (prisma.statsCache.upsert as jest.Mock).mock.calls[0][0].create;
+            expect(stats.insights.ytd).toMatchObject({ year: 2026, rides: 1 });
+            expect(stats.insights.recentTrends.windows.d7.rides).toBe(1);
+        } finally { jest.useRealTimers(); }
     });
 });

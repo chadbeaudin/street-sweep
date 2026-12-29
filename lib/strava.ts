@@ -63,6 +63,14 @@ export function activityLocalDate(a: Pick<StravaActivity, 'start_date' | 'start_
     return a.start_date_local || a.start_date || '';
 }
 
+// How far the rider's clock is from UTC, going by their latest activity. Activity dates are
+// local, so "today" and "this year" have to be too.
+export function riderUtcOffsetMs(activities: Pick<StravaActivity, 'start_date' | 'start_date_local'>[]): number {
+    const latest = activities.reduce<(typeof activities)[number] | null>((a, b) => (b.start_date_local && (!a || b.start_date > a.start_date) ? b : a), null);
+    const offset = latest ? Date.parse(latest.start_date_local!) - Date.parse(latest.start_date) : 0;
+    return Number.isFinite(offset) && Math.abs(offset) <= 14 * 60 * 60 * 1000 ? offset : 0;
+}
+
 export interface ActivityEffortSample {
     deviceWatts?: boolean;
     avgWatts?: number;
@@ -136,6 +144,7 @@ export interface RiddenActivities {
     virtualNames?: string[];
     activityEffort?: ActivityEffortSample[];
     virtualEffort?: ActivityEffortSample[];
+    utcOffsetMs?: number;
 }
 
 function toEffortSample(a: StravaActivity): ActivityEffortSample {
@@ -236,6 +245,7 @@ export async function fetchCyclingRiddenRoads(creds?: { clientId?: string; clien
         virtualNames: virtual.map(a => a.name ?? ''),
         activityEffort: real.map(r => toEffortSample(r.a)),
         virtualEffort: virtual.map(toEffortSample),
+        utcOffsetMs: riderUtcOffsetMs(all),
     };
 }
 

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { E2E_BASE_URL, E2E_SESSION_TOKEN } from './env';
+import { E2E_BASE_URL, E2E_LIVE, E2E_SESSION_TOKEN } from './env';
+import { test as phone, openApp, addPoints, offStreetLegs, waypoints, CORNERS as C } from './app';
 
 test('mobile layout renders phone menu with Suggest Route and bottom toolbar (#251, #255)', async ({ page, context }) => {
     await context.route(url => url.hostname !== 'localhost', route => route.abort());
@@ -25,4 +26,18 @@ test('mobile layout renders phone menu with Suggest Route and bottom toolbar (#2
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
+});
+
+phone('a route can be built, exported and cleared on a phone', async ({ page, rider }) => {
+    phone.skip(E2E_LIVE, 'measured against the fixture streets');
+    void rider;
+    await openApp(page);
+    const route = await addPoints(page, [C.firstAndMagnolia, C.pacificAndCrestline]);
+    expect(offStreetLegs(route)).toEqual([]);
+    await expect(page.getByText(/^miles$/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Export' }).click();
+    await expect(page.getByRole('button', { name: 'GPX' }).last()).toBeVisible();
+    await page.mouse.click(200, 420);
+    await page.getByRole('button', { name: 'Start Over' }).click();
+    await expect(waypoints(page)).toHaveCount(0);
 });

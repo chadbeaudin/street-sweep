@@ -109,6 +109,16 @@ describe('tickAthleteSyncWorker (#118)', () => {
         expect(p.stravaSyncEvent.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [7] } } });
     });
 
+    it('rematches tiles a new ride crosses on a straight road, not only those with a point in them', async () => {
+        queue(event({ id: 8, aspect: 'create', activityId: '2' }));
+        p.stravaActivityCache.findUnique.mockResolvedValue({ athleteId: '42', activities: [] });
+        const straight = { ...ride(2), map: { summary_polyline: polyline.encode([[47.65, -117.42], [47.65, -117.30]]) } };
+        (fetchStravaActivity as jest.Mock).mockResolvedValue({ activity: straight });
+        await tick();
+        const asked = p.riddenRoadsTile.findMany.mock.calls[0][0].where.tile.in;
+        expect(asked).toEqual(expect.arrayContaining(tilesForBbox({ south: 47.65, north: 47.65, west: -117.36, east: -117.36 })));
+    });
+
     it('credits a newly delivered ride on Strava before the slower stats recompute (#122)', async () => {
         queue(event({ aspect: 'create', activityId: '2' }));
         p.stravaActivityCache.findUnique.mockResolvedValue({ athleteId: '42', activities: [] });

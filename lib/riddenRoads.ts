@@ -5,6 +5,8 @@
 //
 // `riddenRoads` and `roads` are arrays of [lat, lon] polylines.
 
+import { lineTouchesBox } from './geometry';
+
 const M_PER_DEG_LAT = 111320;
 // Matches checkIfRidden's threshold in lib/graph.ts, bumped there from 25m for the
 // same reason: real GPS traces corner-cut intersections (the recorded path chords
@@ -131,13 +133,8 @@ export function filterRiddenRoadsToBbox(
     const padLat = paddingMeters / M_PER_DEG_LAT;
     const cosLat = Math.cos(((bbox.north + bbox.south) / 2) * Math.PI / 180);
     const padLon = paddingMeters / (M_PER_DEG_LAT * Math.max(cosLat, 0.01));
-    const minLat = bbox.south - padLat;
-    const maxLat = bbox.north + padLat;
-    const minLon = bbox.west - padLon;
-    const maxLon = bbox.east + padLon;
-    return riddenRoads.filter(activity => activity.some(([lat, lon]) =>
-        lat >= minLat && lat <= maxLat && lon >= minLon && lon <= maxLon
-    ));
+    const box = { south: bbox.south - padLat, north: bbox.north + padLat, west: bbox.west - padLon, east: bbox.east + padLon };
+    return riddenRoads.filter(activity => lineTouchesBox(activity, box));
 }
 
 // `bounds` is the area `roads` was fetched for: junctions outside it may be

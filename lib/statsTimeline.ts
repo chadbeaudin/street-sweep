@@ -58,6 +58,12 @@ export function toDateOnly(d: Date): string {
     return d.toISOString().slice(0, 10);
 }
 
+// The viewer's calendar day at UTC midnight, which is how activity dates are compared. Plain
+// `new Date()` is already tomorrow on a US evening.
+export function localToday(now: Date = new Date()): Date {
+    return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+}
+
 export function parseDateOnly(ymd: string): Date {
     const [y, m, d] = ymd.split('-').map(Number);
     return new Date(Date.UTC(y, (m || 1) - 1, d || 1));
@@ -95,7 +101,7 @@ export function formatShortRange(startYmd: string, endYmd: string): string {
     return `${SHORT_MONTHS[s.getUTCMonth()]} ${s.getUTCDate()}, ${s.getUTCFullYear()} – ${SHORT_MONTHS[e.getUTCMonth()]} ${e.getUTCDate()}, ${e.getUTCFullYear()}`;
 }
 
-export function presetRange(preset: Exclude<TimelinePreset, 'all'>, now: Date = new Date()): { startDate: string; endDate: string; label: string } {
+export function presetRange(preset: Exclude<TimelinePreset, 'all'>, now: Date = localToday()): { startDate: string; endDate: string; label: string } {
     const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
     const endDate = toDateOnly(end);
     if (preset === '30d') {

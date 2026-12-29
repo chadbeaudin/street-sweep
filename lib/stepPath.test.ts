@@ -1,4 +1,4 @@
-import { buildStepPathCoords, EdgeSnap, legalSnapEnds, sameOnewayEdgePath, stepFetchBbox } from './stepPath';
+import { buildStepPathCoords, EdgeSnap, legalSnapEnds, sameEdgePath, stepFetchBbox } from './stepPath';
 import { StreetGraph } from './graph';
 import { OverpassResponse } from './types';
 
@@ -151,14 +151,20 @@ describe('one-way snap edges (#82)', () => {
     it('joins two clicks on the same one-way edge directly when heading the legal way', () => {
         const prev: EdgeSnap = { lat: 0, lon: 0.2, u: 'A', v: 'B' };
         const next: EdgeSnap = { lat: 0, lon: 0.8, u: 'A', v: 'B' };
-        expect(sameOnewayEdgePath(prev, next, getNode, oneway('A', 'B'))).toEqual([[0.2, 0], [0.8, 0]]);
+        expect(sameEdgePath(prev, next, getNode, oneway('A', 'B'))).toEqual([[0.2, 0], [0.8, 0]]);
     });
 
-    it('does not join clicks directly against the one-way, or on a two-way edge', () => {
+    it('joins two clicks on the same two-way block directly, in either direction', () => {
+        const a: EdgeSnap = { lat: 0, lon: 0.2, u: 'A', v: 'B' };
+        const b: EdgeSnap = { lat: 0, lon: 0.8, u: 'B', v: 'A' };
+        expect(sameEdgePath(a, b, getNode, twoWay)).toEqual([[0.2, 0], [0.8, 0]]);
+        expect(sameEdgePath(b, a, getNode, twoWay)).toEqual([[0.8, 0], [0.2, 0]]);
+    });
+
+    it('does not join clicks directly against the one-way', () => {
         const prev: EdgeSnap = { lat: 0, lon: 0.8, u: 'A', v: 'B' };
         const next: EdgeSnap = { lat: 0, lon: 0.2, u: 'A', v: 'B' };
-        expect(sameOnewayEdgePath(prev, next, getNode, oneway('A', 'B'))).toBeNull();
-        expect(sameOnewayEdgePath(next, prev, getNode, twoWay)).toBeNull();
+        expect(sameEdgePath(prev, next, getNode, oneway('A', 'B'))).toBeNull();
     });
 });
 

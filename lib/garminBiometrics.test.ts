@@ -145,3 +145,14 @@ describe('garminBiometrics helpers', () => {
         expect(snap.ftpWatts).toBeNull();
     });
 });
+
+describe('a dead Garmin session', () => {
+    const reject = () => Promise.reject(new Error('HTTP 401'));
+    it('fails instead of reporting an empty, successful sync', async () => {
+        await expect(fetchGarminBiometrics({ getUserSettings: reject, getDailyWeightData: reject, getHeartRate: reject })).rejects.toThrow('401');
+    });
+    it('still returns what it can when only some of it fails', async () => {
+        const result = await fetchGarminBiometrics({ getUserSettings: reject, getDailyWeightData: reject, getHeartRate: async () => ({ restingHeartRate: 52 }) } as never);
+        expect(result.restingHr).toBe(52);
+    });
+});

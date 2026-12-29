@@ -5,6 +5,7 @@ import { getServerSession } from 'next-auth';
 import { GarminConnect } from 'garmin-connect';
 import { authOptions } from '@/lib/auth';
 import { haversineM } from '@/lib/geometry';
+import { calculateElevationGainLoss } from '@/lib/elevation';
 import { z } from 'zod';
 import { Route, parseBody } from '@/lib/validation';
 import { ROUTE_BODY_BYTES } from '@/lib/requestBody';
@@ -38,8 +39,8 @@ async function handlePOST(req: Request) {
 
         let totalDist = 0;
         let totalTime = 0;
-        let totalAscent = 0;
-        let totalDescent = 0;
+        // The same noise filter as the page and the FIT file: summing every tiny rise overstates the climb.
+        const { gain: totalAscent, loss: totalDescent } = calculateElevationGainLoss(route.map(pt => pt[2] ?? 0), 4.5);
         const MOCK_SPEED = 5;
 
         const geoPoints = route.map((pt: any, i: number) => {
@@ -48,9 +49,6 @@ async function handlePOST(req: Request) {
                 const d = haversineM(p1[1], p1[0], pt[1], pt[0]);
                 totalDist += d;
                 totalTime += Math.max(1, Math.round(d / MOCK_SPEED));
-                const eleDiff = (pt[2] ?? 0) - (p1[2] ?? 0);
-                if (eleDiff > 0) totalAscent += eleDiff;
-                else totalDescent += -eleDiff;
             }
             return {
                 latitude: pt[1],
@@ -66,8 +64,8 @@ async function handlePOST(req: Request) {
             activityTypePk: 2,
             rulePK: 2,
             sourceTypeId: 2,
-            totalAscent: Math.round(totalAscent),
-            totalDescent: Math.round(totalDescent),
+            totalAscent: totalAscent,
+            totalDescent: totalDescent,
             startPoint: {
                 latitude: route[0][1],
                 longitude: route[0][0]
@@ -75,7 +73,7 @@ async function handlePOST(req: Request) {
             geoPoints
         };
 
-        console.log(`[Garmin] totalAscent=${Math.round(totalAscent)}m totalDescent=${Math.round(totalDescent)}m points=${route.length}`);
+        console.log(`[Garmin] totalAscent=${totalAscent}m totalDescent=${totalDescent}m points=${route.length}`);
 
         const url = 'https://connectapi.garmin.com/course-service/course';
         // @ts-ignore

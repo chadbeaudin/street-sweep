@@ -28,9 +28,17 @@ const u8  = (b: number[], v: number) => b.push(v & 0xFF);
 const u16 = (b: number[], v: number) => b.push(v & 0xFF, (v >> 8) & 0xFF);
 const u32 = (b: number[], v: number) => b.push(v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF);
 const s32 = (b: number[], v: number) => u32(b, v < 0 ? v + 0x100000000 : v);
-const str = (b: number[], s: string, len: number) => {
-    for (let i = 0; i < len; i++) b.push(i < s.length ? s.charCodeAt(i) : 0);
-};
+
+// FIT strings are null-terminated UTF-8. Cuts between characters, never through one.
+function fitString(s: string, maxBytes: number): number[] {
+    const bytes: number[] = [];
+    for (const char of s) {
+        const encoded = new TextEncoder().encode(char);
+        if (bytes.length + encoded.length > maxBytes) break;
+        bytes.push(...encoded);
+    }
+    return [...bytes, 0];
+}
 
 function def(local: number, global: number, fields: [number, number, number][]): number[] {
     const b: number[] = [0x40 | local, 0x00, 0x00];
@@ -46,7 +54,7 @@ export function buildFitCourse(
 ): Uint8Array {
     const data: number[] = [];
     const ts = fitNow();
-    const nameLen = Math.min(name.length, 30) + 1; // null-terminated, max 31 bytes
+    const nameBytes = fitString(name, 30);
 
     // ── file_id (local 0, global 0) ─────────────────────────────────────────
     data.push(...def(0, 0, [
@@ -67,11 +75,11 @@ export function buildFitCourse(
 
     // ── course (local 1, global 31) ──────────────────────────────────────────
     data.push(...def(1, 31, [
-        [5, nameLen, STRING], // name
+        [5, nameBytes.length, STRING], // name
         [4, 1,       UINT8],  // sport
     ]));
     data.push(1);
-    str(data, name, nameLen);
+    data.push(...nameBytes);
     u8(data, 2); // sport = cycling (2)
 
     // ── event: timer start (local 2, global 21) ──────────────────────────────

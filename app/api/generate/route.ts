@@ -319,13 +319,14 @@ async function handlePOST(request: Request) {
         const boxElasticityMeters = boxElasticityFeet * 0.3048;
         const solveStart = Date.now();
         // Areas drawn at different times, with waypoints placed between them, are
-        // ridden in that order. Anything else (one area group, or a browser tab
-        // that predates draw order) keeps the single approach → sweep → exit pass.
+        // ridden in that order. So is one area with somewhere to come from or go to: a single
+        // point, or home, before it has no manual route to walk, and was left out (#377).
+        // Areas on their own, or from a browser tab that predates draw order, are only swept.
         const anchors = areaAnchors as AreaAnchors | null | undefined;
         const ordered = !!anchors
             && anchors.boxes.length === (selectionBoxes?.length ?? 0)
             && anchors.polygons.length === selectionPolygons.length
-            && distinctAnchors(anchors).length > 1;
+            && (distinctAnchors(anchors).length > 1 || (hasAreaSelection && !!startPoint));
         const circuit = importedRoute
             ? await graph.optimizeAlongPathAsync(importedRoute as [number, number][], detourToleranceM ?? 100, riddenPenalty)
             : ordered

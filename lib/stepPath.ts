@@ -57,18 +57,19 @@ export function legalSnapEnds(snap: EdgeSnap, hasLink: HasLink): { exits: string
     return { exits, entries };
 }
 
-// Two clicks on the same one-way edge, in its legal direction, are joined directly;
-// routing via the edge's endpoints would otherwise send the rider around the block.
-export function sameOnewayEdgePath(prevSnap: EdgeSnap, snap: EdgeSnap, getNode: NodeLookup, hasLink: HasLink): [number, number][] | null {
+// Two clicks on the same block are joined directly, unless that is the wrong way along a
+// one-way street; routing via the edge's endpoints would otherwise send the rider to the
+// corner and back, or around the block.
+export function sameEdgePath(prevSnap: EdgeSnap, snap: EdgeSnap, getNode: NodeLookup, hasLink: HasLink): [number, number][] | null {
     const sameEdge = (prevSnap.u === snap.u && prevSnap.v === snap.v) || (prevSnap.u === snap.v && prevSnap.v === snap.u);
     if (!sameEdge) return null;
     const forward = hasLink(snap.u, snap.v), backward = hasLink(snap.v, snap.u);
-    if (forward === backward) return null;
+    if (!forward && !backward) return null;
     const u = getNode(snap.u);
     if (!u) return null;
     const fromU = (p: { lat: number; lon: number }) => (p.lat - u.lat) ** 2 + (p.lon - u.lon) ** 2;
     const headingToV = fromU(snap) > fromU(prevSnap);
-    if (headingToV !== forward) return null;
+    if (!(headingToV ? forward : backward)) return null;
     return [[prevSnap.lon, prevSnap.lat], [snap.lon, snap.lat]];
 }
 

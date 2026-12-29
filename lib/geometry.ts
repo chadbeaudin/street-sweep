@@ -18,6 +18,30 @@ export function haversineM(lat1: number, lon1: number, lat2: number, lon2: numbe
     return R * c;
 }
 
+// Whether a [lat, lon] line passes through the box, even with no point of its own inside:
+// a straight road is often just its two ends, miles apart.
+export function lineTouchesBox(line: [number, number][], box: { south: number; north: number; west: number; east: number }): boolean {
+    if (line.length === 1) return segmentTouchesBox(line[0], line[0], box);
+    for (let i = 1; i < line.length; i++) if (segmentTouchesBox(line[i - 1], line[i], box)) return true;
+    return false;
+}
+
+function segmentTouchesBox(a: [number, number], b: [number, number], box: { south: number; north: number; west: number; east: number }): boolean {
+    let from = 0, to = 1;
+    for (const [start, end, low, high] of [[a[0], b[0], box.south, box.north], [a[1], b[1], box.west, box.east]]) {
+        const delta = end - start;
+        if (delta === 0) {
+            if (start < low || start > high) return false;
+            continue;
+        }
+        const t1 = (low - start) / delta, t2 = (high - start) / delta;
+        from = Math.max(from, Math.min(t1, t2));
+        to = Math.min(to, Math.max(t1, t2));
+        if (from > to) return false;
+    }
+    return true;
+}
+
 /**
  * Converts decimal degrees to semicircles (Garmin internal format).
  * @param deg Decimal degrees

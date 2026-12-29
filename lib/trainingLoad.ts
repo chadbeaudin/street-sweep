@@ -1,4 +1,5 @@
 import type { DailyEffortEntry } from './statsInsights';
+import { localToday } from './statsTimeline';
 
 const FITNESS_TAU = 42;
 const FATIGUE_TAU = 7;
@@ -82,7 +83,7 @@ export function computeTrainingLoad(
         ? options.restingHr
         : DEFAULT_RESTING_HR;
     const displayDays = options.displayDays ?? 90;
-    const now = options.now ?? new Date();
+    const now = options.now ?? localToday();
 
     const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
     const byDate = new Map(dailyEffort.map(e => [e.date, e]));

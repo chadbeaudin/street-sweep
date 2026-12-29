@@ -13,9 +13,9 @@ import { STATS_REFRESH_COOLDOWN_MS } from '@/lib/stats';
 import type { ActivityMode, Creds } from '@/lib/riddenRoadsRefresh';
 
 // Stats are recomputed by the worker whenever the athlete's activity list
-// changes (#118), so this only backstops what that can't see: city road
-// networks drifting in OSM over time.
-const SAFETY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+// changes (#118). This covers what changes without a new ride: "last 7 days",
+// streaks and year to date, which go stale by themselves as days pass.
+const SAFETY_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface StatsResponse extends Partial<StatsPayload> {
     refreshedAt: string | null;

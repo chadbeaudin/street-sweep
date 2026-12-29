@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 import { E2E_BASE_URL, E2E_ENV, E2E_PORT, E2E_MAP_CENTER, E2E_LIVE, E2E_OSM_CACHE_DIR } from './e2e/env';
 
+// The live run (E2E_LIVE) swaps in real street data; tests that measure routes against the fixture stay out of it.
 export default defineConfig({
     testDir: './e2e',
     timeout: 120_000,
@@ -14,8 +15,8 @@ export default defineConfig({
         trace: 'retain-on-failure',
     },
     projects: [
-        { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /mobile\.spec\.ts/ },
-        { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /mobile\.spec\.ts/ },
+        { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: E2E_LIVE ? /(mobile|routing|mixed|editing|files|account|stats|sign-in)[^/]*\.spec\.ts/ : /\/mobile\.spec\.ts/ },
+        { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /\/mobile\.spec\.ts/ },
     ],
     webServer: [
         ...(E2E_LIVE ? [] : [{

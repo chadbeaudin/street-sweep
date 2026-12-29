@@ -57,7 +57,7 @@ export interface AreaLeg {
 
 // The road path of each segment from points[from] to points[to], falling back
 // to the two waypoints themselves where a segment was never routed.
-function walk(points: LatLon[], segments: Path[], from: number, to: number): Path {
+export function walk(points: LatLon[], segments: Path[], from: number, to: number): Path {
     const path: Path = [];
     for (let i = from; i < to; i++) {
         const segment = segments[i];

@@ -3,6 +3,7 @@ import {
     chooseGranularity,
     filterTimelineActivities,
     formatShortRange,
+    localToday,
     monthRange,
     presetRange,
     sortTimelineActivities,
@@ -124,5 +125,13 @@ describe('statsTimeline', () => {
         expect(monthRange('2020-06')).toEqual({ startDate: '2020-06-01', endDate: '2020-06-30', label: 'Jun 2020' });
         expect(monthRange('2024-02')).toEqual({ startDate: '2024-02-01', endDate: '2024-02-29', label: 'Feb 2024' });
         expect(monthRange('invalid')).toBeNull();
+    });
+});
+
+describe('localToday', () => {
+    it("is the viewer's own day, not UTC's", () => {
+        const evening = new Date(2026, 11, 31, 23, 30);
+        expect(localToday(evening).toISOString()).toBe('2026-12-31T00:00:00.000Z');
+        expect(presetRange('ytd', localToday(evening)).startDate).toBe('2026-01-01');
     });
 });

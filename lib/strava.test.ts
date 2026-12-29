@@ -24,7 +24,7 @@ import { fetchActivitiesForYear, fetchRideTracks, resolveAthleteId, fetchCycling
 import { prisma } from './prisma';
 import { enqueueAthleteSync } from './athleteSyncQueue';
 import * as metrics from './metrics';
-import { syncActivities } from './strava';
+import { syncActivities, riderUtcOffsetMs } from './strava';
 
 const creds = { clientId: 'id', clientSecret: 'secret', refreshToken: 'refresh' };
 
@@ -834,5 +834,19 @@ describe('rejected Strava tokens (#196)', () => {
         expect(error.message).toBe('Strava no longer accepts this sign-in. Sign in with Strava again.');
         expect(warn.mock.calls.flat().join(' ')).toContain('refresh_token');
         warn.mockRestore();
+    });
+});
+
+describe('riderUtcOffsetMs', () => {
+    it("reads the rider's time zone from their latest activity", () => {
+        expect(riderUtcOffsetMs([
+            { start_date: '2026-12-20T18:00:00Z', start_date_local: '2026-12-20T10:00:00Z' },
+            { start_date: '2026-06-01T17:00:00Z', start_date_local: '2026-06-01T19:00:00Z' },
+        ])).toBe(-8 * 60 * 60 * 1000);
+    });
+    it('falls back to UTC without a usable local date', () => {
+        expect(riderUtcOffsetMs([])).toBe(0);
+        expect(riderUtcOffsetMs([{ start_date: '2026-06-01T17:00:00Z' }])).toBe(0);
+        expect(riderUtcOffsetMs([{ start_date: '2026-06-01T17:00:00Z', start_date_local: 'nonsense' }])).toBe(0);
     });
 });

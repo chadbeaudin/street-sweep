@@ -236,17 +236,19 @@ async function fetchFromOSMAPIWithSplit(bbox: BoundingBox): Promise<OverpassResp
   console.log(`${ts()} OSM API single call failed — trying 2×2 quadrant split...`);
   const merged: OSMElement[] = [];
   const seenIds = new Set<string>();
+  let complete = true;
 
   for (const q of quadrants) {
     try {
       const r = await fetchFromOSMAPI(q);
-      if (!r) continue;
+      if (!r) { complete = false; continue; }
       for (const el of r.elements) {
         const key = `${el.type}:${el.id}`;
         if (!seenIds.has(key)) { seenIds.add(key); merged.push(el); }
       }
     } catch (e: any) {
-      if (e.rateLimit) { console.warn(`${ts()} OSM API rate-limited mid-split — using partial results`); break; }
+      if (e.rateLimit) { console.warn(`${ts()} OSM API rate-limited mid-split — using partial results`); complete = false; break; }
+      complete = false;
     }
   }
 
@@ -257,6 +259,7 @@ async function fetchFromOSMAPIWithSplit(bbox: BoundingBox): Promise<OverpassResp
     generator: 'OpenStreetMap API (split)',
     osm3s: { timestamp_osm_base: new Date().toISOString(), copyright: 'OpenStreetMap contributors' },
     elements: merged,
+    ...(complete ? {} : { partial: true }),
   };
 }
 
@@ -400,16 +403,15 @@ function indexResponseIntoCells(bbox: BoundingBox, data: OverpassResponse, now =
     if (el.type === 'node') {
       addToCell(Math.floor(el.lat / TILE_DEG), Math.floor(el.lon / TILE_DEG), el, touched);
     } else if (el.type === 'way') {
-      if (el.geometry && el.geometry.length > 0) {
-        for (const pt of el.geometry) {
-          addToCell(Math.floor(pt.lat / TILE_DEG), Math.floor(pt.lon / TILE_DEG), el, touched);
+      const line = el.geometry?.length ? el.geometry : (el.nodes ?? []).flatMap(id => nodeCoords.get(id) ?? []);
+      line.forEach((pt, i) => {
+        // Stepping along the street, not just its points: a long straight one can cross a cell with none in it.
+        const from = line[Math.max(0, i - 1)];
+        const steps = Math.max(1, Math.ceil(Math.max(Math.abs(pt.lat - from.lat), Math.abs(pt.lon - from.lon)) / (TILE_DEG / 4)));
+        for (let s = i === 0 ? steps : 1; s <= steps; s++) {
+          addToCell(Math.floor((from.lat + (pt.lat - from.lat) * s / steps) / TILE_DEG), Math.floor((from.lon + (pt.lon - from.lon) * s / steps) / TILE_DEG), el, touched);
         }
-      } else if (el.nodes && el.nodes.length > 0) {
-        for (const nid of el.nodes) {
-          const nc = nodeCoords.get(nid);
-          if (nc) addToCell(Math.floor(nc.lat / TILE_DEG), Math.floor(nc.lon / TILE_DEG), el, touched);
-        }
-      }
+      });
     }
     if (touched.size === 0) {
       for (const bucket of buckets.values()) bucket.push(el);
@@ -716,6 +718,8 @@ export async function fetchOSMData(requestedBbox: BoundingBox, allowPartialSplit
       // If the bbox is too large for one call, split it into a 2×2 grid and merge.
       console.warn(`${ts()} All Overpass endpoints exhausted. Trying OSM API fallback...`);
       const osmFallback = await fetchFromOSMAPIWithSplit(bbox);
+      // Good enough for this request, but caching it would leave holes in the map for 30 days.
+      if (osmFallback?.partial) return osmFallback;
       if (osmFallback && osmFallback.elements.length > 0) {
         setOsmCache(cacheKey, osmFallback);
         indexResponseIntoCells(bbox, osmFallback);
