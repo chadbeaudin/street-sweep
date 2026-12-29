@@ -34,10 +34,11 @@ class MobileAuthTest {
             "https://s.test/mobile-auth?challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
             MobileAuth.signInUrl("https://s.test", verifier),
         )
-        assertEquals(
-            "https://s.test/api/auth/mobile/exchange?code=a%2Bb&verifier=$verifier",
-            MobileAuth.exchangeUrl("https://s.test", "a+b", verifier),
-        )
+        assertEquals("https://s.test/api/auth/mobile/exchange", MobileAuth.exchangeUrl("https://s.test"))
+    }
+
+    @Test fun `posts the code and verifier as a form, not in the URL (#358)`() {
+        assertEquals("code=a%2Bb&verifier=v%26w", String(MobileAuth.exchangeForm("a+b", "v&w"), Charsets.UTF_8))
     }
 
     @Test fun `exchanges a new code once and ignores the same callback delivered again`() {

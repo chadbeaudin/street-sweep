@@ -7,7 +7,7 @@ const mockSignOut = jest.fn();
 jest.mock('next-auth/react', () => ({ signOut: (...args: unknown[]) => mockSignOut(...args) }));
 
 import { ROUTING_OPTIONS_KEY, START_POINT_KEY, signOutAndClear } from './accountData';
-import { getCachedRoads, setCachedRoads, getCachedPrecomputedRoads, setCachedPrecomputedRoads, rideCacheKey } from './stravaCache';
+import { getCachedRoads, setCachedRoads, getCachedPrecomputedRoads, setCachedPrecomputedRoads, rideCacheKey, getSavedResponse, saveResponse } from './stravaCache';
 
 // Just enough of IndexedDB for lib/stravaCache.ts: one object store of whole values.
 function fakeIndexedDB() {
@@ -20,7 +20,15 @@ function fakeIndexedDB() {
     const objectStore = () => ({
         get: (key: string) => request(() => store.get(key)),
         put: (value: unknown, key: string) => request(() => { store.set(key, value); }),
-        delete: (key: string) => request(() => { calls.push(`clear ${key}`); store.delete(key); }),
+        delete: (key: string | { lower: string; upper: string }) => request(() => {
+            if (typeof key === 'string') {
+                calls.push(`clear ${key}`);
+                store.delete(key);
+                return;
+            }
+            calls.push(`clear ${key.lower}*`);
+            for (const k of [...store.keys()]) if (k >= key.lower && k <= key.upper) store.delete(k);
+        }),
     });
     return { open: () => request(() => ({ transaction: () => ({ objectStore }) })) };
 }
@@ -34,6 +42,7 @@ beforeEach(async () => {
     mockSignOut.mockReset().mockImplementation(async () => { calls.push('signOut'); });
     localStorage.clear();
     Object.defineProperty(globalThis, 'indexedDB', { value: fakeIndexedDB(), configurable: true });
+    Object.defineProperty(globalThis, 'IDBKeyRange', { value: { bound: (lower: string, upper: string) => ({ lower, upper }) }, configurable: true });
     await setCachedRoads([road], [100], ['Ride'], riderA);
     await setCachedPrecomputedRoads({ '1,1': [road] }, null, riderA);
 });
@@ -65,7 +74,17 @@ describe('signOutAndClear', () => {
         await signOutAndClear();
         expect(await getCachedRoads(riderA)).toBeNull();
         expect(await getCachedPrecomputedRoads(riderA)).toBeNull();
-        expect(calls).toEqual(['clear ridden_roads', 'clear precomputed_ridden_roads', 'signOut']);
+        expect(calls).toEqual(['clear ridden_roads', 'clear precomputed_ridden_roads', 'clear saved_response:*', 'signOut']);
+    });
+
+    it('clears the stats saved for offline (#352)', async () => {
+        await saveResponse('stats:cycling', { totalActivities: 3 });
+        await saveResponse('leaderboard', { ok: true });
+        expect((await getSavedResponse('stats:cycling'))?.data).toEqual({ totalActivities: 3 });
+        await signOutAndClear();
+        expect(await getSavedResponse('stats:cycling')).toBeNull();
+        expect(await getSavedResponse('leaderboard')).toBeNull();
+        expect((await getCachedRoads(riderA))).toBeNull();
     });
 
     it("drops the account's marked roads and Garmin email but keeps this browser's own settings", async () => {

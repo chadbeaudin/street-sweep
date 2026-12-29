@@ -2,14 +2,13 @@ package com.streetsweep.app
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import android.view.Gravity
@@ -46,6 +45,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import java.net.URI
+import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
 
@@ -56,6 +56,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
     private lateinit var errorView: View
+    private lateinit var errorTitle: TextView
+    private lateinit var errorBody: TextView
+    private var rendererCrashed = false
     private var bridgeAtDocumentStart = false
 
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -73,6 +76,8 @@ class MainActivity : ComponentActivity() {
 
     private val authPrefs by lazy { getSharedPreferences("auth", MODE_PRIVATE) }
     private val exportSaver by lazy { ExportSaver(this) }
+    private val downloader by lazy { SiteDownloader(policy) { CookieManager.getInstance().getCookie(it) } }
+    private val downloads = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -109,7 +114,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        webView.saveState(outState)
+        // After a renderer crash, start over at the home page rather than reopen what crashed.
+        if (!rendererCrashed) webView.saveState(outState)
     }
 
     override fun onPause() {
@@ -118,6 +124,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        downloads.shutdownNow()
         webView.destroy()
         super.onDestroy()
     }
@@ -154,21 +161,27 @@ class MainActivity : ComponentActivity() {
             setPadding(48, 48, 48, 48)
             setBackgroundColor(ContextCompat.getColor(context, R.color.surface))
             visibility = View.GONE
-            addView(TextView(context).apply {
+            errorTitle = TextView(context).apply {
                 setText(R.string.offline_title)
                 textSize = 20f
                 setTextColor(onSurface)
                 gravity = Gravity.CENTER
-            })
-            addView(TextView(context).apply {
+            }
+            addView(errorTitle)
+            errorBody = TextView(context).apply {
                 setText(R.string.offline_body)
                 setTextColor(onSurface)
                 gravity = Gravity.CENTER
                 setPadding(0, 16, 0, 32)
-            })
+            }
+            addView(errorBody)
             addView(Button(context).apply {
                 setText(R.string.retry)
                 setOnClickListener {
+                    if (rendererCrashed) {
+                        recreate()
+                        return@setOnClickListener
+                    }
                     this@MainActivity.errorView.visibility = View.GONE
                     webView.reload()
                 }
@@ -194,7 +207,7 @@ class MainActivity : ComponentActivity() {
         webView.webViewClient = ShellWebViewClient()
         webView.webChromeClient = ShellChromeClient()
         webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            if (policy.isSameSite(url)) enqueueDownload(url, userAgent, contentDisposition, mimeType) else openExternal(url)
+            if (policy.isSameSite(url)) download(url, userAgent, contentDisposition, mimeType) else openExternal(url)
         }
     }
 
@@ -220,27 +233,35 @@ class MainActivity : ComponentActivity() {
         if (msg.optString("type") != "download") return
         val name = ExportFiles.safeName(msg.optString("name"))
         val mime = ExportFiles.mimeFor(name, msg.optString("mime"))
+        runCatching { Base64.decode(msg.getString("data"), Base64.DEFAULT) }
+            .onSuccess { saveAndShare(name, mime, it) }
+            .onFailure { exportFailed(name, it) }
+    }
+
+    private fun saveAndShare(name: String, mime: String, bytes: ByteArray) {
         runCatching {
-            val bytes = Base64.decode(msg.getString("data"), Base64.DEFAULT)
             val (uri, savedToDownloads) = exportSaver.save(name, mime, bytes)
             if (savedToDownloads) Toast.makeText(this, getString(R.string.export_saved, name), Toast.LENGTH_SHORT).show()
             startActivity(exportSaver.shareIntent(uri, mime, getString(R.string.share_export)))
-        }.onFailure {
-            Log.e(TAG, "Export failed", it)
-            Toast.makeText(this, getString(R.string.export_failed, name), Toast.LENGTH_LONG).show()
-        }
+        }.onFailure { exportFailed(name, it) }
     }
 
-    private fun enqueueDownload(url: String, userAgent: String, contentDisposition: String?, mimeType: String?) {
+    private fun exportFailed(name: String, error: Throwable) {
+        Log.e(TAG, "Export failed", error)
+        Toast.makeText(this, getString(R.string.export_failed, name), Toast.LENGTH_LONG).show()
+    }
+
+    private fun download(url: String, userAgent: String, contentDisposition: String?, mimeType: String?) {
         val name = ExportFiles.safeName(URLUtil.guessFileName(url, contentDisposition, mimeType))
-        val request = DownloadManager.Request(Uri.parse(url))
-            .addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url) ?: "")
-            .addRequestHeader("User-Agent", userAgent)
-            .setMimeType(mimeType)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-        getSystemService(DownloadManager::class.java).enqueue(request)
-        Toast.makeText(this, getString(R.string.export_saved, name), Toast.LENGTH_SHORT).show()
+        downloads.execute {
+            val result = runCatching { downloader.download(url, userAgent) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                result
+                    .onSuccess { saveAndShare(name, ExportFiles.mimeFor(name, mimeType ?: it.contentType.orEmpty()), it.bytes) }
+                    .onFailure { exportFailed(name, it) }
+            }
+        }
     }
 
     private fun startStravaSignIn() {
@@ -268,7 +289,7 @@ class MainActivity : ComponentActivity() {
             if (webView.url == null) webView.loadUrl(baseUrl)
             return true
         }
-        webView.loadUrl(MobileAuth.exchangeUrl(baseUrl, code, verifier))
+        webView.postUrl(MobileAuth.exchangeUrl(baseUrl), MobileAuth.exchangeForm(code, verifier))
         return true
     }
 
@@ -319,7 +340,14 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-            recreate()
+            rendererCrashed = true
+            if (renderRestarts.allow(SystemClock.elapsedRealtime())) {
+                recreate()
+            } else {
+                errorTitle.setText(R.string.crashed_title)
+                errorBody.setText(R.string.crashed_body)
+                errorView.visibility = View.VISIBLE
+            }
             return true
         }
     }
@@ -363,6 +391,8 @@ class MainActivity : ComponentActivity() {
         const val TAG = "StreetSweep"
         const val KEY_VERIFIER = "pending_verifier"
         const val KEY_HANDLED_CODE = "handled_code"
+        // Kept for the life of the process, across the activity restarts it limits.
+        val renderRestarts = RestartLimiter(maxRestarts = 2, windowMs = 60_000)
         val LOCATION_PERMISSIONS = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
     }
 }

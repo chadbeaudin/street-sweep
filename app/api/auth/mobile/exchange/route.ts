@@ -4,18 +4,23 @@ import { withApiMetrics } from '@/lib/metrics';
 import { withRateLimit } from '@/lib/rateLimit';
 import { isAndroidAppRequest, redeemHandoffCode, sessionCookieName } from '@/lib/mobileAuth';
 
-async function handleGET(request: Request) {
-    const params = new URL(request.url).searchParams;
+// 303 so the WebView follows with a GET rather than posting the form again.
+const redirectTo = (url: string) => NextResponse.redirect(url, 303);
+
+// A POST form, so the code and verifier never sit in a URL that logs or history keep (#358).
+async function handlePOST(request: Request) {
     const baseUrl = configuredBaseUrl();
-    // A link opened in an ordinary browser must never sign it in to whichever account minted the code.
+    // A form posted from an ordinary browser must never sign it in to whichever account minted the code.
     if (!isAndroidAppRequest(request)) {
-        return NextResponse.redirect(`${baseUrl}/?mobileAuthError=1`);
+        return redirectTo(`${baseUrl}/?mobileAuthError=1`);
     }
-    const session = await redeemHandoffCode(params.get('code') ?? '', params.get('verifier') ?? '');
+    const form = await request.formData().catch(() => null);
+    const field = (name: string) => (typeof form?.get(name) === 'string' ? form.get(name) as string : '');
+    const session = await redeemHandoffCode(field('code'), field('verifier'));
     if (!session) {
-        return NextResponse.redirect(`${baseUrl}/?mobileAuthError=1`);
+        return redirectTo(`${baseUrl}/?mobileAuthError=1`);
     }
-    const response = NextResponse.redirect(`${baseUrl}/`);
+    const response = redirectTo(`${baseUrl}/`);
     response.headers.set('Cache-Control', 'no-store');
     response.cookies.set(sessionCookieName(baseUrl), session.sessionToken, {
         httpOnly: true,
@@ -27,4 +32,4 @@ async function handleGET(request: Request) {
     return response;
 }
 
-export const GET = withApiMetrics('GET', '/api/auth/mobile/exchange', withRateLimit('mobileAuth', handleGET));
+export const POST = withApiMetrics('POST', '/api/auth/mobile/exchange', withRateLimit('mobileAuth', handlePOST));
