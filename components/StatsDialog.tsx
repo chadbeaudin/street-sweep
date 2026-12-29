@@ -9,7 +9,7 @@ import type { ClientBiometrics } from '@/lib/garminBiometrics';
 import { STATS_REFRESH_COOLDOWN_MS } from '@/lib/stats';
 import { reportClientError } from '@/lib/clientErrors';
 import { loadWithOfflineCopy } from '@/lib/offlineCopy';
-import { SavedCopyNote } from './SavedCopyNote';
+import { SavedCopyNote, SavedCopyNoteShown } from './SavedCopyNote';
 
 interface StatsResponse extends InsightsStatsData {
     refreshedAt?: string | null;
@@ -294,15 +294,17 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, stravaCredentials, a
                     )}
 
                     {selectedYear === null && !loading && !error && stats && !stats.computing && stats.totalActivities !== undefined && (
-                        <StatsInsightsPanel
-                            stats={stats}
-                            ftpReadings={ftpReadings}
-                            biometrics={biometrics}
-                            canEditBiometrics={canEditBiometrics}
-                            onOpenBiometrics={() => setShowBiometrics(true)}
-                            activityMode={activityMode}
-                            onSelectYear={year => drillInto(() => setSelectedYear(year))}
-                        />
+                        <SavedCopyNoteShown.Provider value={!!savedAt}>
+                            <StatsInsightsPanel
+                                stats={stats}
+                                ftpReadings={ftpReadings}
+                                biometrics={biometrics}
+                                canEditBiometrics={canEditBiometrics}
+                                onOpenBiometrics={() => setShowBiometrics(true)}
+                                activityMode={activityMode}
+                                onSelectYear={year => drillInto(() => setSelectedYear(year))}
+                            />
+                        </SavedCopyNoteShown.Provider>
                     )}
                 </div>
             </div>

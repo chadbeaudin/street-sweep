@@ -84,6 +84,17 @@ describe('Stats offline (#352)', () => {
         expect(offlineNote()).toBeNull();
     });
 
+    it('shows the offline note once when the stats and a tab inside are both saved copies', async () => {
+        mockSaved.set('stats:cycling', { data: stats, savedAt: SAVED_AT });
+        mockSaved.set('leaderboard', { data: { ok: true, body: { rows: [] } }, savedAt: SAVED_AT });
+        offline();
+        statsDialog();
+        await screen.findByText('Distance');
+        fireEvent.click(screen.getByRole('tab', { name: 'Leaderboard' }));
+        await screen.findByText(/No riders yet/);
+        expect(screen.getAllByText(/^Offline\. Showing what was saved/)).toHaveLength(1);
+    });
+
     it('shows the saved leaderboard offline', async () => {
         mockSaved.set('leaderboard', { data: { ok: true, body: { rows: [{ name: 'Ada L.', isYou: true, eddingtonMiles: 50, eddingtonKm: 60, eddingtonMinutes: 90, eddingtonFeet100: 25, eddingtonMeters100: 8, routesExported: 1 }] } }, savedAt: SAVED_AT });
         offline();
