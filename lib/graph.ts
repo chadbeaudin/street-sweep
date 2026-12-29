@@ -6,7 +6,7 @@ import { OSMWay, OSMNode, OverpassResponse } from './types';
 import { isRoutableHighway, bicycleTravelDirection } from './highwayFilter';
 import { haversineM } from './geometry';
 import { polylineSetFingerprint } from './riddenRoads';
-import { legalSnapEnds } from './stepPath';
+import { legalSnapEnds, type EdgeSnap } from './stepPath';
 import { recordCacheLookup } from './metrics';
 import { SizedCache } from './sizedCache';
 import { UserFacingError } from './apiErrors';
@@ -110,6 +110,10 @@ export function graphCacheSize(): number {
 
 // Default penalty for previously-ridden roads. Can be overridden per-request.
 const DEFAULT_RIDDEN_PENALTY = 15;
+// Preferring unridden streets may make a leg this many times longer, no more.
+const PENALTY_DETOUR_CAP = 1.3;
+// A street with a bike lane counts as this much of its length.
+const BIKE_LANE_FACTOR = 0.9;
 // GPS traces sit a little off the road centreline, so the imported route's own streets
 // always count as inside the corridor even at a detour tolerance of zero.
 const IMPORT_SNAP_SLACK_M = 30;
@@ -471,7 +475,7 @@ export class StreetGraph {
                         // on distance, but a bike lane breaks ties with an otherwise-equal
                         // alternative and nudges a close call its way.
                         if (hasBikeLane) {
-                            dist *= 0.9;
+                            dist *= BIKE_LANE_FACTOR;
                         }
                         const isPreferred = !isAvoided && this.checkIfUserPreferred(uCoord, vCoord);
                         if (isPreferred) {
@@ -753,9 +757,10 @@ export class StreetGraph {
                 const u = oddArray[i];
                 const v = oddArray[j];
                 const weight = distMatrix.get(u)?.get(v);
-                if (weight !== undefined) {
-                    allPairs.push({ u, v, weight });
-                }
+                const reverse = distMatrix.get(v)?.get(u);
+                // One-way streets can leave only one of the two directions possible.
+                if (weight !== undefined) allPairs.push({ u, v, weight });
+                else if (reverse !== undefined) allPairs.push({ u: v, v: u, weight: reverse });
             }
         }
 
@@ -838,7 +843,9 @@ export class StreetGraph {
             }
 
             const totalWeight = currentMatches.reduce((sum, m) => sum + m.weight, 0);
-            if (totalWeight < bestTotalWeight) {
+            // A matching that leaves nodes out is lighter but breaks the route, so more pairs come first.
+            const pairs = currentMatches.length, bestPairs = bestMatching?.length ?? -1;
+            if (pairs > bestPairs || (pairs === bestPairs && totalWeight < bestTotalWeight)) {
                 bestTotalWeight = totalWeight;
                 bestMatching = currentMatches;
             }
@@ -1114,8 +1121,10 @@ export class StreetGraph {
             if (from === to) continue;
             const connected = this.graph.getLink(from, to) || this.graph.getLink(to, from);
             const path = connected ? [] : this.findPath(from, to);
-            if (path.length === 0) filled.push(to);
-            else for (const seg of path) filled.push(seg.idNext);
+            if (path.length === 0) {
+                if (!connected) console.warn(`${ts()} No legal way from ${from} to ${to}; the route has a gap there.`);
+                filled.push(to);
+            } else for (const seg of path) filled.push(seg.idNext);
         }
         return filled;
     }
@@ -1275,7 +1284,7 @@ export class StreetGraph {
         fromId: string,
         targetIds: Set<string>,
         penalizedLinks: Map<string, number> | undefined,
-        capRatio: number = 1.3
+        capRatio: number = PENALTY_DETOUR_CAP
     ): { path: { id: string, idNext: string, weight: number }[], targetId: string } | null {
         const penalizedResult = this.findClosestTarget(fromId, targetIds, undefined, penalizedLinks);
         if (!penalizedResult || !penalizedLinks) return penalizedResult;
@@ -1297,6 +1306,40 @@ export class StreetGraph {
         return penalizedResult;
     }
 
+    // The best way from one spot partway along a block to another. Which corner the ride leaves
+    // by and arrives at is chosen with the last stretch to the spot itself counted, or a route
+    // can take a longer way round, or an avoided road, just to reach the nearer corner first.
+    public findPathBetweenSnaps(from: EdgeSnap, to: EdgeSnap, penalizedLinks: Map<string, number> | undefined): { startId: string, targetId: string, path: { id: string, idNext: string, weight: number }[] } | null {
+        const hasLink = (a: string, b: string) => !!this.graph.getLink(a, b);
+        const starts = legalSnapEnds(from, hasLink).exits, targets = legalSnapEnds(to, hasLink).entries;
+
+        const cost = (a: string, b: string, penalties = penalizedLinks) => {
+            const link = this.graph.getLink(a, b);
+            return link ? link.data.weight * (penalties?.get(link.id) ?? 1) : 0;
+        };
+        // How much of the block lies between the spot and this corner.
+        const share = (snap: EdgeSnap, id: string) => {
+            const u = this.graph.getNode(snap.u)!.data, v = this.graph.getNode(snap.v)!.data;
+            const length = this.haversine(u.lat, u.lon, v.lat, v.lon);
+            const corner = id === snap.u ? u : v;
+            return length > 0 ? Math.min(1, this.haversine(snap.lat, snap.lon, corner.lat, corner.lon) / length) : 0;
+        };
+        const across = (snap: EdgeSnap, id: string) => (id === snap.u ? snap.v : snap.u);
+        const search = (penalties?: Map<string, number>) => {
+            const before = new Map(starts.map(id => [id, share(from, id) * cost(across(from, id), id, penalties ?? new Map())]));
+            const after = new Map(targets.map(id => [id, share(to, id) * cost(id, across(to, id), penalties ?? new Map())]));
+            return this.findClosestTargetMultiSource(new Set(starts), new Set(targets), undefined, penalties, { from: before, to: after });
+        };
+
+        const penalized = search(penalizedLinks);
+        // As in findClosestTargetCapped: preferring new streets must not turn into a long loop.
+        const direct = penalized && penalizedLinks ? search() : null;
+        const plainCost = (p: NonNullable<typeof penalized>) => p.path.reduce((sum, seg) => sum + cost(seg.id, seg.idNext, new Map()), 0);
+        const useDirect = penalized && direct && plainCost(direct) > 0 && plainCost(penalized) > plainCost(direct) * PENALTY_DETOUR_CAP;
+        const chosen = useDirect ? direct : penalized;
+        return chosen && { startId: chosen.sourceId, targetId: chosen.targetId, path: chosen.path };
+    }
+
     public findClosestTarget(
         fromId: string,
         targetIds: Set<string>,
@@ -1306,14 +1349,15 @@ export class StreetGraph {
         const distances = new Map<string, number>();
         const previous = new Map<string, { id: string, weight: number }>();
         const queue = new MinHeap<{ id: string; weight: number }>();
-        // Haversine is only an admissible A* heuristic when no link weights are discounted below true distance.
+        // Haversine is only an admissible A* heuristic when no link costs less than it assumes: bike lanes
+        // are allowed for below, preferred roads rule it out.
         const singleTargetNode = (!penalizedLinks && !this.preferredIndex && targetIds.size === 1)
             ? this.graph.getNode(targetIds.values().next().value!)?.data as { lat: number; lon: number } | undefined
             : undefined;
         const heuristic = (nodeId: string): number => {
             if (!singleTargetNode) return 0;
             const d = this.graph.getNode(nodeId)?.data as { lat: number; lon: number } | undefined;
-            return d ? haversineM(d.lat, d.lon, singleTargetNode.lat, singleTargetNode.lon) : 0;
+            return d ? BIKE_LANE_FACTOR * haversineM(d.lat, d.lon, singleTargetNode.lat, singleTargetNode.lon) : 0;
         };
         queue.push({ id: fromId, weight: 0 }, heuristic(fromId));
         distances.set(fromId, 0);
@@ -1388,12 +1432,14 @@ export class StreetGraph {
      * Multi-source Dijkstra: seeds the queue with every node in `fromIds` at distance 0
      * and returns the shortest path to whichever node in `targetIds` is reached first.
      * Used for bridging disconnected components in one pass instead of N single-source runs.
+     * With `extraCost`, what it takes to get to each source and on from each target counts too.
      */
     public findClosestTargetMultiSource(
         fromIds: Set<string>,
         targetIds: Set<string>,
         allowedLinks?: Set<string>,
-        penalizedLinks?: Map<string, number>
+        penalizedLinks?: Map<string, number>,
+        extraCost?: { from: Map<string, number>, to: Map<string, number> }
     ): { path: { id: string, idNext: string, weight: number }[], sourceId: string, targetId: string } | null {
         const distances = new Map<string, number>();
         const previous = new Map<string, { id: string, weight: number }>();
@@ -1401,28 +1447,39 @@ export class StreetGraph {
         const queue = new MinHeap<{ id: string; weight: number }>();
 
         for (const src of fromIds) {
-            queue.push({ id: src, weight: 0 }, 0);
-            distances.set(src, 0);
+            const cost = extraCost?.from.get(src) ?? 0;
+            queue.push({ id: src, weight: cost }, cost);
+            distances.set(src, cost);
             sourceOf.set(src, src);
         }
 
+        const arrive = (targetId: string) => {
+            const sourceId = sourceOf.get(targetId)!;
+            const path: { id: string, idNext: string, weight: number }[] = [];
+            let curr = targetId;
+            while (curr !== sourceId) {
+                const prev = previous.get(curr)!;
+                path.unshift({ id: prev.id, idNext: curr, weight: prev.weight });
+                curr = prev.id;
+            }
+            return { path, sourceId, targetId };
+        };
+        let bestTarget: string | null = null;
+        let bestTotal = Infinity;
+
         while (queue.size() > 0) {
             const { id: u, weight: distU } = queue.pop()!;
+            if (distU >= bestTotal) break;
 
             const known = distances.get(u);
             if (known !== undefined && known < distU) continue;
 
-            // First popped target outside the source set is the shortest bridge.
-            if (targetIds.has(u) && !fromIds.has(u)) {
-                const sourceId = sourceOf.get(u)!;
-                const p: { id: string, idNext: string, weight: number }[] = [];
-                let curr = u;
-                while (curr !== sourceId) {
-                    const prev = previous.get(curr)!;
-                    p.unshift({ id: prev.id, idNext: curr, weight: prev.weight });
-                    curr = prev.id;
-                }
-                return { path: p, sourceId, targetId: u };
+            if (extraCost) {
+                const total = distU + (extraCost.to.get(u) ?? 0);
+                if (targetIds.has(u) && total < bestTotal) { bestTarget = u; bestTotal = total; }
+            } else if (targetIds.has(u) && !fromIds.has(u)) {
+                // First popped target outside the source set is the shortest bridge.
+                return arrive(u);
             }
 
             const node = this.graph.getNode(u);
@@ -1446,7 +1503,7 @@ export class StreetGraph {
             });
         }
 
-        return null;
+        return bestTarget === null ? null : arrive(bestTarget);
     }
 
     /** Returns a penalty map (10×) for all ridden edges, for use when bridging disconnected components. */
@@ -2291,6 +2348,10 @@ export class StreetGraph {
                     if (p1OnNode && p2OnNode) {
                         continue;
                     }
+                    // The route starts or ends partway along this block. Requiring all of it would
+                    // send the rider on to the next corner and back (#364); the exact start and end
+                    // are added to the finished route below.
+                    if (i === 0 || i === manualRoute.length - 2) continue;
 
                     // Identify the edge each endpoint actually lies on, then
                     // mark it mandatory only when both agree. Falling back to
@@ -2446,6 +2507,11 @@ export class StreetGraph {
                 unriddenNodes.add(re.u);
                 unriddenNodes.add(re.v);
             }
+        }
+
+        // The whole route is within one block, so there is nothing to optimize.
+        if (manualRoute && manualRoute.length > 1 && requiredEdges.length <= 1) {
+            return manualRoute.map(p => ({ lon: p[0], lat: p[1] }));
         }
 
         if (requiredEdges.length === 0) {
@@ -2797,7 +2863,7 @@ export class StreetGraph {
             }
             trail = this.repairOnewayViolations(this.fillTrailGaps(trail), requiredOneways);
 
-            const coords: { lat: number; lon: number; hasConstruction?: boolean }[] = [];
+            let coords: { lat: number; lon: number; hasConstruction?: boolean }[] = [];
 
             for (let i = 0; i < trail.length; i++) {
                 const id = trail[i];
@@ -2827,6 +2893,16 @@ export class StreetGraph {
                     lon: n.data.lon,
                     ...(hasConstruction && { hasConstruction: true })
                 });
+            }
+
+            // The same, in reverse, for a start point partway along a block (#364).
+            if (manualRoute && startPoint && coords.length > 1) {
+                const snap = this.findClosestPointOnEdge(startPoint.lat, startPoint.lon);
+                const u = snap && this.graph.getNode(snap.u)?.data, v = snap && this.graph.getNode(snap.v)?.data;
+                if (snap && u && v) {
+                    coords = applyEndpointSnap([...coords].reverse(), startPoint, snap, u, v,
+                        !!this.graph.getLink(snap.v, snap.u), !!this.graph.getLink(snap.u, snap.v)).reverse();
+                }
             }
 
             // If the user's endpoint click landed mid-edge (not at an

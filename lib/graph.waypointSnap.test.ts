@@ -50,6 +50,77 @@ describe('a waypoint in the middle of a block (#361)', () => {
     });
 });
 
+describe('a route that starts or ends partway along a block (#364)', () => {
+    beforeEach(() => { for (const k of ['log', 'warn', 'error'] as const) jest.spyOn(console, k).mockImplementation(() => {}); });
+    afterEach(() => jest.restoreAllMocks());
+    const along = (a: number, b: number, t: number): [number, number] => [NODES[a][1] + (NODES[b][1] - NODES[a][1]) * t, NODES[a][0] + (NODES[b][0] - NODES[a][0]) * t];
+
+    test.each([0.2, 0.8])('it starts and ends exactly there (%d of the way)', t => {
+        const start = along(1, 2, t), end = along(3, 4, t);
+        const manual = [start, lonLat(2), lonLat(3), end];
+        const route = town().solveCPP(point(start), point(end), manual);
+        expect(route[0].lon).toBeCloseTo(start[0], 6);
+        expect(route[route.length - 1].lat).toBeCloseTo(end[1], 6);
+        expect(miles(route)).toBeCloseTo(miles(manual.map(point)), 4);
+    });
+
+    test('a route within one block is returned as drawn', () => {
+        const a = along(1, 2, 0.3), b = along(1, 2, 0.7);
+        expect(town().solveCPP(point(a), point(b), [a, b])).toEqual([point(a), point(b)]);
+    });
+});
+
+describe('one-way streets between unmatched corners (#361)', () => {
+    test('corners only connected in one direction are still paired', () => {
+        const g = new StreetGraph() as unknown as { matchOddNodes: (n: string[], d: Map<string, Map<string, number>>) => { matching: { u: string; v: string }[] } };
+        const d = new Map(Object.entries({ a: { d: 1 }, b: {}, c: { b: 5 }, d: { a: 1 } }).map(([k, v]) => [k, new Map(Object.entries(v))]));
+        const { matching } = g.matchOddNodes(['a', 'b', 'c', 'd'], d as Map<string, Map<string, number>>);
+        expect(matching.map(m => `${m.u}${m.v}`).sort()).toEqual(['ad', 'cb']);
+    });
+});
+
+describe('choosing which corner to arrive by', () => {
+    beforeEach(() => { for (const k of ['log', 'warn', 'error'] as const) jest.spyOn(console, k).mockImplementation(() => {}); });
+    afterEach(() => jest.restoreAllMocks());
+    // Block 1-2-3 along Main St, with a parallel street 4-5-6 to the north.
+    const N: Record<number, [number, number]> = { 1: [0, 0], 2: [0, 0.002], 3: [0, 0.004], 4: [0.001, 0], 5: [0.001, 0.002], 6: [0.001, 0.004] };
+    const grid = (options = {}) => {
+        const g = new StreetGraph();
+        const w = (id: number, nodes: number[], tags = {}) => ({ type: 'way' as const, id, nodes, tags: { highway: 'residential', ...tags } });
+        g.buildFromOSM({ version: 0.6, generator: 'test', osm3s: { timestamp_osm_base: '', copyright: '' }, elements: [
+            ...Object.entries(N).map(([id, [lat, lon]]) => ({ type: 'node' as const, id: +id, lat, lon })),
+            w(1, [1, 2, 3]), w(2, [4, 5, 6]), w(3, [1, 4]), w(4, [2, 5]), w(5, [3, 6]),
+        ] } as OverpassResponse, null, options);
+        return g;
+    };
+
+    test('an avoided road is not used for the last block just because its first corner is nearer', () => {
+        const g = grid({ avoidedRoads: [[[0, 0], [0, 0.002], [0, 0.004]]] });
+        const from = g.findClosestPointOnEdge(0.0005, 0)!, to = g.findClosestPointOnEdge(0, 0.0039)!;
+        const found = g.findPathBetweenSnaps(from, to, undefined)!;
+        expect(found.targetId).toBe('3');
+        expect(found.path.map(p => p.idNext)).toEqual(['5', '6', '3']);
+    });
+
+    test('the shorter way in total wins, counting the stretch from the corner', () => {
+        const g = grid();
+        const from = g.findClosestPointOnEdge(0, 0.0018)!, to = g.findClosestPointOnEdge(0.001, 0.0022)!;
+        const found = g.findPathBetweenSnaps(from, to, undefined)!;
+        expect([found.startId, found.targetId]).toEqual(['2', '5']);
+    });
+
+    test('a bike lane is still found when it is the better way', () => {
+        const g = new StreetGraph();
+        const at: Record<number, [number, number]> = { 1: [0, 0], 2: [0, 0.01], 3: [0.0016, 0.005] };
+        g.buildFromOSM({ version: 0.6, generator: 'test', osm3s: { timestamp_osm_base: '', copyright: '' }, elements: [
+            ...Object.entries(at).map(([id, [lat, lon]]) => ({ type: 'node' as const, id: +id, lat, lon })),
+            { type: 'way' as const, id: 1, nodes: [1, 2], tags: { highway: 'residential' } },
+            { type: 'way' as const, id: 2, nodes: [1, 3, 2], tags: { highway: 'cycleway' } },
+        ] } as OverpassResponse);
+        expect(g.findPath('1', '2').map(p => p.idNext)).toEqual(['3', '2']);
+    });
+});
+
 describe('when the solver falls back to stitching edges together (#361)', () => {
     beforeEach(() => { for (const k of ['log', 'warn', 'error'] as const) jest.spyOn(console, k).mockImplementation(() => {}); });
     afterEach(() => jest.restoreAllMocks());

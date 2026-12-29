@@ -389,13 +389,8 @@ describe('StreetGraph', () => {
 
         const result = graph.solveCPP(undefined, undefined, manualRoute);
 
-        // Without the fix, requiredEdges is empty and solveCPP returns just
-        // the raw manualRoute points (length 2). The circuit must reach
-        // node 2 at lon=0.01 to prove edge 1-2 was traversed.
-        const reachesNode2 = result.some(p =>
-            Math.abs(p.lon - 0.01) < 1e-9 && Math.abs(p.lat) < 1e-9
-        );
-        expect(reachesNode2).toBe(true);
+        // Exactly the clicked stretch of edge 1-2, not all the way to node 2 and back (#364).
+        expect(result).toEqual([{ lat: 0, lon: 0.001 }, { lat: 0, lon: 0.002 }]);
 
         // Side street 1-3 must NOT be traversed — it was not part of either
         // waypoint's snapped edge.

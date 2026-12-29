@@ -6,7 +6,7 @@ import { fetchOSMData } from '@/lib/overpass';
 import { StreetGraph, filterRiddenRoadsToBbox } from '@/lib/graph';
 import { z } from 'zod';
 import { LatLon, BBox, PolylineList, RiddenRoads, RoutingOptions, parseBody } from '@/lib/validation';
-import { buildStepPathCoords, legalSnapEnds, sameOnewayEdgePath, stepFetchBbox } from '@/lib/stepPath';
+import { buildStepPathCoords, legalSnapEnds, sameEdgePath, stepFetchBbox } from '@/lib/stepPath';
 import { RIDES_BODY_BYTES } from '@/lib/requestBody';
 import { isDenseView, withMapBudget } from '@/lib/mapBudget';
 import { polylineSetFingerprint } from '@/lib/riddenRoads';
@@ -88,48 +88,30 @@ async function handlePOST(req: NextRequest) {
         if (lastPoint) {
             const prevSnappedData = graph.findClosestPointOnEdge(lastPoint.lat, lastPoint.lon);
             if (prevSnappedData) {
-                // Try all combinations of start/end snap-edge endpoints to find any valid path.
-                // Sorting by proximity to the click points means we try the "natural" pair first
-                // and fall back to alternatives only when the graph is disconnected at those nodes.
                 const hasLink = (a: string, b: string) => !!graph.graph.getLink(a, b);
-                const startOptions = legalSnapEnds(prevSnappedData, hasLink).exits.sort((a, b) => {
-                    const na = graph.graph.getNode(a);
-                    const nb = graph.graph.getNode(b);
-                    if (!na || !nb) return 0;
-                    const da = (na.data.lat - lastPoint.lat) ** 2 + (na.data.lon - lastPoint.lon) ** 2;
-                    const db = (nb.data.lat - lastPoint.lat) ** 2 + (nb.data.lon - lastPoint.lon) ** 2;
-                    return da - db;
-                });
-                const endTargets = new Set(legalSnapEnds(snappedData, hasLink).entries);
 
-                // Two clicks on the same one-way edge join directly instead of via its endpoints.
-                const direct = sameOnewayEdgePath(prevSnappedData, snappedData, id => graph.graph.getNode(id)?.data, hasLink);
+                // Two clicks on the same block join directly instead of via its corners.
+                const direct = sameEdgePath(prevSnappedData, snappedData, id => graph.graph.getNode(id)?.data, hasLink);
                 if (direct) {
                     pathCoords = direct;
                 } else {
-                    let pathResult: { path: { id: string, idNext: string, weight: number }[], targetId: string } | null = null;
-                    let usedStartId: string | null = null;
-
-                    for (const sid of startOptions) {
-                        const r = graph.findClosestTargetCapped(sid, endTargets, penalizedLinks);
-                        if (r) { pathResult = r; usedStartId = sid; break; }
-                    }
+                    let found = graph.findPathBetweenSnaps(prevSnappedData, snappedData, penalizedLinks);
 
                     // Fallback: the click's snap edge is disconnected from the start, so move
                     // the waypoint onto the closest street within ~550m that the start can reach.
-                    if (!pathResult) {
-                        for (const sid of startOptions) {
-                            const reachableSnap = graph.findClosestReachablePointOnEdge(sid, point.lat, point.lon, 10);
+                    if (!found) {
+                        for (const startId of legalSnapEnds(prevSnappedData, hasLink).exits) {
+                            const reachableSnap = graph.findClosestReachablePointOnEdge(startId, point.lat, point.lon, 10);
                             if (!reachableSnap) continue;
-                            const r = graph.findClosestTargetCapped(sid, new Set(legalSnapEnds(reachableSnap, hasLink).entries), penalizedLinks);
-                            if (r) { pathResult = r; usedStartId = sid; endSnap = reachableSnap; break; }
+                            found = graph.findPathBetweenSnaps(prevSnappedData, reachableSnap, penalizedLinks);
+                            if (found) { endSnap = reachableSnap; break; }
                         }
                     }
 
-                    if (!pathResult || !usedStartId) {
-                        console.warn(`[Step] No path found from [${startOptions.join(',')}] to [${[...endTargets].join(',')}] — graph may be disconnected here.`);
+                    if (!found) {
+                        console.warn(`[Step] No path found from edge ${prevSnappedData.u}-${prevSnappedData.v} to ${snappedData.u}-${snappedData.v} — graph may be disconnected here.`);
                     } else {
-                        pathCoords = buildStepPathCoords(prevSnappedData, endSnap, usedStartId, pathResult.targetId, pathResult.path, id => graph.graph.getNode(id)?.data);
+                        pathCoords = buildStepPathCoords(prevSnappedData, endSnap, found.startId, found.targetId, found.path, id => graph.graph.getNode(id)?.data);
                     }
                 }
             }
