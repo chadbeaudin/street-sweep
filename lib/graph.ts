@@ -1106,6 +1106,20 @@ export class StreetGraph {
         return count;
     }
 
+    // Consecutive stops with no street between them would be drawn as a straight line (#361).
+    public fillTrailGaps(trail: string[]): string[] {
+        const filled = trail.slice(0, 1);
+        for (let i = 1; i < trail.length; i++) {
+            const from = trail[i - 1], to = trail[i];
+            if (from === to) continue;
+            const connected = this.graph.getLink(from, to) || this.graph.getLink(to, from);
+            const path = connected ? [] : this.findPath(from, to);
+            if (path.length === 0) filled.push(to);
+            else for (const seg of path) filled.push(seg.idNext);
+        }
+        return filled;
+    }
+
     // The Eulerian trail is built over an undirected multigraph, so it can still walk a
     // one-way street backwards. Each such step becomes the shortest legal detour, and any
     // required one-way street that was only ever walked backwards gets a legal pass spliced
@@ -1667,6 +1681,22 @@ export class StreetGraph {
         return bestId;
     }
 
+    // A waypoint in the middle of a long block can be closer to a junction on a parallel
+    // street than to either end of its own block (#361), so keep it on its own street.
+    private findManualPointNode(lat: number, lon: number): string | null {
+        const ON_STREET_M = 5;
+        const nearest = this.findClosestNode(lat, lon);
+        if (!nearest) return null;
+        const metersTo = (id: string) => {
+            const { data } = this.graph.getNode(id)!;
+            return this.haversine(lat, lon, data.lat, data.lon);
+        };
+        if (metersTo(nearest) < ON_STREET_M) return nearest;
+        const snap = this.findClosestPointOnEdge(lat, lon);
+        if (!snap || this.haversine(lat, lon, snap.lat, snap.lon) > ON_STREET_M) return nearest;
+        return metersTo(snap.u) <= metersTo(snap.v) ? snap.u : snap.v;
+    }
+
     // Snaps to the closest point on an edge the route can actually reach from
     // fromId. Clicks on an isolated fragment (e.g. a footpath that isn't joined
     // to any street in OSM) otherwise have no path, and falling back to "any
@@ -2218,8 +2248,8 @@ export class StreetGraph {
                 // Skip duplicate points (segment boundaries in flattened manualRoute share an endpoint)
                 if (p1[0] === p2[0] && p1[1] === p2[1]) continue;
 
-                const u = this.findClosestNode(p1[1], p1[0]);
-                const v = this.findClosestNode(p2[1], p2[0]);
+                const u = this.findManualPointNode(p1[1], p1[0]);
+                const v = this.findManualPointNode(p2[1], p2[0]);
 
                 if (i === 0 && u) manualRouteStartNode = u;
                 if (i === manualRoute.length - 2 && v) manualRouteEndNode = v;
@@ -2736,6 +2766,7 @@ export class StreetGraph {
                             remainingEdges.delete(nextIdx);
                         }
                     }
+                    if (endNode) fallbackNodes.push(endNode);
                     trail = fallbackNodes;
                 }
             }
@@ -2764,7 +2795,7 @@ export class StreetGraph {
                 if (forward && !backward) requiredOneways.add(`${e.u}|${e.v}`);
                 if (backward && !forward) requiredOneways.add(`${e.v}|${e.u}`);
             }
-            trail = this.repairOnewayViolations(trail, requiredOneways);
+            trail = this.repairOnewayViolations(this.fillTrailGaps(trail), requiredOneways);
 
             const coords: { lat: number; lon: number; hasConstruction?: boolean }[] = [];
 
