@@ -38,7 +38,7 @@ import { useOfflineAwareSession } from '@/lib/useOfflineAwareSession';
 import { ROUTING_OPTIONS_KEY, START_POINT_KEY, signOutAndClear } from '@/lib/accountData';
 import { getAffectedSegmentIndices, applyMovedPoint, insertWaypointAtSegment, removeWaypoint, setSegment, Waypoint, loopTwinIndex } from '@/lib/pointMove';
 import { RouteSnapshot, undo, redo, pushSnapshot, shouldAddComputedEndpoint, dropStaleComputedEndpoint } from '@/lib/routeHistory';
-import { NO_ANCHORS, firstAnchor, lastAnchor, segmentCrossesArea, shiftAnchorsForDelete, shiftAnchorsForInsert, type AreaAnchors } from '@/lib/areaLegs';
+import { NO_ANCHORS, firstAnchor, lastAnchor, segmentCrossesArea, shiftAnchorsForDelete, shiftAnchorsForInsert, walk, type AreaAnchors } from '@/lib/areaLegs';
 import { polylineSetFingerprint } from '@/lib/riddenRoads';
 
 import type { MapProps } from '@/components/Map';
@@ -763,7 +763,9 @@ export default function Home() {
 
         try {
             const currentPoints = pointsRef.current;
-            const flatManualRoute = manualRouteRef.current.flat();
+            // A leg can be missing: its area was cleared, or it couldn't be routed when it was placed.
+            const hasAreas = selectionBoxesRef.current.length > 0 || selectionPolygonsRef.current.length > 0;
+            const flatManualRoute = hasAreas ? manualRouteRef.current.flat() : walk(currentPoints, manualRouteRef.current, 0, currentPoints.length - 1);
 
             // The server's own bbox for this request (app/api/generate/route.ts) is
             // currentBbox unioned with every selected point, manual-route point,
@@ -1310,6 +1312,17 @@ export default function Home() {
         });
     }, []);
 
+    // Whatever comes next supersedes the auto-added end of the last sweep (see
+    // dropStaleComputedEndpoint); its empty incoming segment goes with it.
+    const dropComputedEndpoint = useCallback(() => {
+        const trimmed = dropStaleComputedEndpoint(pointsRef.current);
+        if (trimmed === pointsRef.current) return;
+        pointsRef.current = trimmed;
+        manualRouteRef.current = manualRouteRef.current.slice(0, Math.max(0, trimmed.length - 1));
+        setSelectedPoints([...trimmed]);
+        setManualRoute(manualRouteRef.current);
+    }, []);
+
     const addPoint = useCallback((point: { lat: number; lon: number }, routingBbox?: { south: number; west: number; north: number; east: number }) => {
         if (isDraggingRef.current) return;
         suggestionActiveRef.current = false;
@@ -1325,6 +1338,9 @@ export default function Home() {
             const dist = Math.sqrt(Math.pow(last.lat - point.lat, 2) + Math.pow(last.lon - point.lon, 2));
             if (dist < 0.0001) return; // Roughly 10 meters
         }
+        // Where the last sweep happened to end is not somewhere the rider asked to go; the sweep
+        // now ends wherever suits the way to this point best.
+        dropComputedEndpoint();
 
         // 1. Optimistic Update: Add raw point immediately for "insta-drop" feel
         const newPoint = { ...point, id: Math.random().toString(36).substr(2, 9), status: 'pending' as const };
@@ -1415,7 +1431,7 @@ export default function Home() {
                 if (editEpochRef.current === epoch) setActiveSteps(prev => Math.max(0, prev - 1));
             }
         });
-    }, []);
+    }, [dropComputedEndpoint]);
 
     const handlePointAdd = useCallback((point: { lat: number; lon: number }) => {
         const home = homeToPrepend(
@@ -1825,20 +1841,9 @@ export default function Home() {
         if (selectionBoxes.length > 0 || selectionPolygons.length > 0) suggestionActiveRef.current = false;
     }, [selectionBoxes.length, selectionPolygons.length]);
 
-    // A new area supersedes the auto-added end of the previous sweep (see
-    // dropStaleComputedEndpoint); its empty incoming segment goes with it.
-    const dropComputedEndpointForNewArea = () => {
-        const trimmed = dropStaleComputedEndpoint(pointsRef.current);
-        if (trimmed === pointsRef.current) return;
-        pointsRef.current = trimmed;
-        manualRouteRef.current = manualRouteRef.current.slice(0, Math.max(0, trimmed.length - 1));
-        setSelectedPoints([...trimmed]);
-        setManualRoute(manualRouteRef.current);
-    };
-
     const handleClearAreas = () => {
         cancelPendingEdits();
-        dropComputedEndpointForNewArea();
+        dropComputedEndpoint();
         selectionBoxesRef.current = [];
         selectionPolygonsRef.current = [];
         setSelectionBoxes([]);
@@ -2858,7 +2863,7 @@ export default function Home() {
                             setSelectionBoxes(newBoxes);
                             // See the lasso handler: a prior sweep's auto-computed endpoint
                             // is superseded by this new area rather than backtracked to.
-                            dropComputedEndpointForNewArea();
+                            dropComputedEndpoint();
                             showModeHint('Area added — back to Point mode');
                             // Remember where in the point sequence this area was drawn (#52).
                             setAreaAnchors({ ...areaAnchorsRef.current, boxes: [...areaAnchorsRef.current.boxes, pointsRef.current.length] });
@@ -2883,7 +2888,7 @@ export default function Home() {
                             // A previous sweep's auto-computed endpoint isn't a destination
                             // the user picked — this new area supersedes it, so the route
                             // ends here instead of backtracking to where the last one did.
-                            dropComputedEndpointForNewArea();
+                            dropComputedEndpoint();
                             showModeHint('Lasso added — back to Point mode');
                             // Remember where in the point sequence this area was drawn (#52).
                             setAreaAnchors({ ...areaAnchorsRef.current, polygons: [...areaAnchorsRef.current.polygons, pointsRef.current.length] });

@@ -20,6 +20,9 @@ import { StreetGraph } from '@/lib/graph';
 import { calculateElevationProfile } from '@/lib/elevation';
 import { fetchElevationData } from '@/lib/elevationFetch';
 import * as metrics from '@/lib/metrics';
+import { resetRateLimits } from '@/lib/rateLimit';
+
+beforeEach(() => resetRateLimits());
 
 const mockedFetchOSM = fetchOSMData as jest.MockedFunction<typeof fetchOSMData>;
 const mockedGetCachedGraph = StreetGraph.getCachedGraphAsync as jest.MockedFunction<typeof StreetGraph.getCachedGraphAsync>;
@@ -240,9 +243,29 @@ describe('POST /api/generate draw order (#52)', () => {
         expect(legs[1]).toMatchObject({ approachStart: selectedPoints[1], boxes: [boxB], endPoint: selectedPoints[2] });
     });
 
-    it('keeps the single pass for areas drawn back to back', async () => {
+    it('sweeps areas drawn back to back together', async () => {
         const graph = graphMock();
         await POST(makeRequest({ ...body, areaAnchors: { boxes: [1, 1], polygons: [] } }));
+        const [legs] = graph.solveOrderedLegsAsync.mock.calls[0];
+        expect(legs).toHaveLength(1);
+        expect(legs[0]).toMatchObject({ approachStart: selectedPoints[0], boxes: [boxA, boxB], endPoint: selectedPoints[2] });
+    });
+
+    it('rides from a single point, or from home, to the area (#377)', async () => {
+        const areaAnchors = { boxes: [1], polygons: [] };
+        const fromPoint = graphMock();
+        await POST(makeRequest({ bbox: validBbox, selectedPoints: [selectedPoints[0]], selectionBoxes: [boxA], areaAnchors }));
+        expect(fromPoint.solveOrderedLegsAsync.mock.calls[0][0][0]).toMatchObject({ approachStart: selectedPoints[0], boxes: [boxA] });
+
+        const home = { lat: 39.015, lon: -104.71 };
+        const fromHome = graphMock();
+        await POST(makeRequest({ bbox: validBbox, selectedPoints: [], startPoint: home, selectionBoxes: [boxA], areaAnchors: { boxes: [0], polygons: [] } }));
+        expect(fromHome.solveOrderedLegsAsync.mock.calls[0][0][0]).toMatchObject({ approachStart: home, boxes: [boxA] });
+    });
+
+    it('only sweeps an area with nowhere to come from', async () => {
+        const graph = graphMock();
+        await POST(makeRequest({ bbox: validBbox, selectedPoints: [], selectionBoxes: [boxA], areaAnchors: { boxes: [0], polygons: [] } }));
         expect(graph.solveCPP).toHaveBeenCalled();
         expect(graph.solveOrderedLegsAsync).not.toHaveBeenCalled();
     });

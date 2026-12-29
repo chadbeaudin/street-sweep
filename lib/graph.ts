@@ -20,7 +20,7 @@ import {
     pointNearOrInAnyPolygon,
     filterRiddenRoadsToBbox,
     applyEndpointSnap,
-    trimBridgeOverlap,
+    dropRepeatedPasses,
 } from './graph/geometry';
 import { MinHeap } from './graph/minHeap';
 import { WeightSearch } from './graph/weightSearch';
@@ -34,7 +34,6 @@ export {
     pointNearOrInAnyPolygon,
     filterRiddenRoadsToBbox,
     applyEndpointSnap,
-    trimBridgeOverlap,
 };
 
 interface NodeData {
@@ -1738,20 +1737,66 @@ export class StreetGraph {
         return bestId;
     }
 
-    // A waypoint in the middle of a long block can be closer to a junction on a parallel
-    // street than to either end of its own block (#361), so keep it on its own street.
-    private findManualPointNode(lat: number, lon: number): string | null {
+    // Where a drawn point is on the street network: a corner, a spot partway along a block, or,
+    // for a GPS track beside the street, the nearest corner. A spot can be closer to a corner of
+    // a parallel street than to either end of its own block (#361), so it keeps its own block.
+    private locate(lat: number, lon: number): { lat: number, lon: number, corners: string[] } | null {
         const ON_STREET_M = 5;
         const nearest = this.findClosestNode(lat, lon);
         if (!nearest) return null;
-        const metersTo = (id: string) => {
-            const { data } = this.graph.getNode(id)!;
-            return this.haversine(lat, lon, data.lat, data.lon);
-        };
-        if (metersTo(nearest) < ON_STREET_M) return nearest;
+        const corner = this.graph.getNode(nearest)!.data;
+        const atCorner = { lat: corner.lat, lon: corner.lon, corners: [nearest] };
+        if (this.haversine(lat, lon, corner.lat, corner.lon) < 0.5) return atCorner;
         const snap = this.findClosestPointOnEdge(lat, lon);
-        if (!snap || this.haversine(lat, lon, snap.lat, snap.lon) > ON_STREET_M) return nearest;
-        return metersTo(snap.u) <= metersTo(snap.v) ? snap.u : snap.v;
+        if (!snap || this.haversine(lat, lon, snap.lat, snap.lon) > ON_STREET_M) return atCorner;
+        return { lat, lon, corners: [snap.u, snap.v] };
+    }
+
+    // A route made only of points is ridden as drawn: each leg was already routed when its point
+    // was placed, and working out a shorter tour of the same streets could visit the points in
+    // another order (#377). Points with no street straight between them, such as those of an
+    // imported track, are joined along streets.
+    private walkManualRoute(manualRoute: [number, number][]): { lat: number, lon: number, hasConstruction?: boolean }[] {
+        const route: { lat: number, lon: number, hasConstruction?: boolean }[] = [];
+        const link = (a: string, b: string) => this.graph.getLink(a, b) ?? this.graph.getLink(b, a);
+        const push = (p: { lat: number, lon: number }, along?: { data: EdgeData } | null) => {
+            const last = route[route.length - 1];
+            if (last && last.lat === p.lat && last.lon === p.lon) return;
+            if (last && along?.data.hasConstruction) last.hasConstruction = true;
+            route.push({ lat: p.lat, lon: p.lon });
+        };
+        // The one street two neighbouring points are both on, if any.
+        const streetBetween = (a: string[], b: string[]) => {
+            if (a.length === 1 && b.length === 1) return this.graph.getLink(a[0], b[0]);
+            const [block, other] = a.length === 2 ? [a, b] : [b, a];
+            return other.every(id => block.includes(id)) ? link(block[0], block[1]) : undefined;
+        };
+
+        let from: { lat: number, lon: number, corners: string[] } | null = null;
+        for (const [lon, lat] of manualRoute) {
+            const to = this.locate(lat, lon);
+            if (!to) return manualRoute.map(p => ({ lon: p[0], lat: p[1] }));
+            if (!from) { push(to); from = to; continue; }
+            if (from.lat === to.lat && from.lon === to.lon) continue;
+            const direct = streetBetween(from.corners, to.corners);
+            if (!direct) {
+                const path = this.shortestBetween(from, to);
+                if (!path) console.warn(`${ts()} No legal way from ${from.lat},${from.lon} to ${to.lat},${to.lon}; the route has a gap there.`);
+                for (const [i, id] of (path ?? []).entries()) push(this.graph.getNode(id)!.data, i > 0 ? link(path![i - 1], id) : null);
+            }
+            push(to, direct);
+            from = to;
+        }
+        return route;
+    }
+
+    private shortestBetween(from: { lat: number, lon: number, corners: string[] }, to: { lat: number, lon: number, corners: string[] }): string[] | null {
+        const toCorner = (p: { lat: number, lon: number }, id: string) => { const n = this.graph.getNode(id)!.data; return this.haversine(p.lat, p.lon, n.lat, n.lon); };
+        const found = this.findClosestTargetMultiSource(new Set(from.corners), new Set(to.corners), undefined, undefined, {
+            from: new Map(from.corners.map(id => [id, toCorner(from, id)])),
+            to: new Map(to.corners.map(id => [id, toCorner(to, id)])),
+        });
+        return found && [found.sourceId, ...found.path.map(seg => seg.idNext)];
     }
 
     // Snaps to the closest point on an edge the route can actually reach from
@@ -1938,7 +1983,7 @@ export class StreetGraph {
         const entryStartCandidates = entryEdgeSnap
             ? legalSnapEnds(entryEdgeSnap, hasLink).exits
             : (bridgeSource ? [this.findClosestNode(bridgeSource.lat, bridgeSource.lon)] : []).filter((id): id is string => !!id);
-        let entryBridge: { lat: number; lon: number }[] = [];
+        const entryBridge: { lat: number; lon: number }[] = [];
         if (areaEntryNodeId && entryStartCandidates.length > 0) {
             let bridgePath: { id: string, idNext: string, weight: number }[] = [];
             let usedEntryStartId: string | null = null;
@@ -1982,14 +2027,6 @@ export class StreetGraph {
                 }
             }
         }
-        // The bridge carries no coverage guarantee (only areaPath does — see #64),
-        // so any edge it shares with areaPath's own leading edges is pure redundant
-        // mileage: trim it from the bridge's tail, walking backward only as long as
-        // it exactly mirrors areaPath's start. Never touches areaPath itself, so
-        // this can never drop required coverage — it only removes a bridge detour
-        // that immediately retraces ground the coverage trail is about to walk anyway.
-        entryBridge = trimBridgeOverlap(entryBridge, areaPath);
-
         // Exit bridge: area end → first post-area point (road bridge), then follow
         // pre-computed exit segments between subsequent post-area waypoints.
         // Only built when endPoint is a genuine post-area destination (caller's responsibility).
@@ -2051,13 +2088,6 @@ export class StreetGraph {
                     }
                 }
             }
-            // Unlike the entry bridge, trimming the exit bridge's overlap with
-            // areaPath's own tail isn't a safe no-op: areaPath already used that
-            // ground to legitimately reach its chosen terminus, so if the exit
-            // bridge needs to leave via a different edge, retracing part of the
-            // tail can be genuinely unavoidable (not a pure duplicate-point
-            // artifact like the entry case). Left untrimmed pending a real fix.
-
             // Append pre-computed road segments between post-area points (C→D, D→E, ...)
             if (hasExitRoute) {
                 for (const p of exitRoute!) {
@@ -2068,9 +2098,7 @@ export class StreetGraph {
 
         const assembled = [...(approachStart ? [{ lat: approachStart.lat, lon: approachStart.lon }] : []), ...entryWalk, ...entryBridge, ...areaPath, ...exitBridge];
         // Adjacent segments (approachStart/entryWalk/entryBridge/areaPath) are each
-        // built independently and can end up meeting at the exact same point —
-        // e.g. approachStart itself already IS the trimmed entry bridge's first
-        // point. A zero-distance consecutive duplicate carries no information, so
+        // built independently and can end up meeting at the exact same point. A zero-distance consecutive duplicate carries no information, so
         // it's always safe to collapse regardless of why it occurred.
         const deduped: { lat: number; lon: number; hasConstruction?: boolean }[] = [];
         for (const pt of assembled) {
@@ -2264,112 +2292,14 @@ export class StreetGraph {
                 ?? manualRoute.map(p => ({ lon: p[0], lat: p[1] }));
         }
 
+        if (manualRoute && manualRoute.length > 1) return this.walkManualRoute(manualRoute);
+
         const requiredEdges: { u: string, v: string, link: any }[] = [];
         const requiredEdgeKeys = new Set<string>();
         const unriddenNodes = new Set<string>();
         const allowedLinks = new Set<string>();
 
         const edgeKey = (a: string, b: string) => a < b ? `${a}|${b}` : `${b}|${a}`;
-
-        // The exact graph node the manual route's own first/last coordinate snaps to
-        // in THIS graph build. Captured here (rather than re-snapping startPoint/endPoint
-        // independently below) because a separately-built graph for this /api/generate
-        // call can pick a different nearest node for the "same" click coordinate than the
-        // one baked into the manual route's required-edge parity (dMap below) — e.g. near
-        // a dense intersection with several nodes a couple meters apart. That mismatch left
-        // the manual route's true odd endpoint un-toggled while flipping parity on a nearby
-        // node instead, so a plain two-click route with no unridden streets in between could
-        // still get "matched" into an unnecessary out-and-back detour.
-        let manualRouteStartNode: string | null = null;
-        let manualRouteEndNode: string | null = null;
-
-        if (manualRoute && manualRoute.length > 1) {
-            console.log(`${ts()} Identifying mandatory segments from ${manualRoute.length} manual points.`);
-
-            const addRequiredEdge = (fromId: string, toId: string, link: any) => {
-                if (!link) return;
-                allowedLinks.add(link.id);
-                const key = edgeKey(fromId, toId);
-                if (!requiredEdgeKeys.has(key)) {
-                    requiredEdgeKeys.add(key);
-                    requiredEdges.push({ u: fromId, v: toId, link });
-                }
-                unriddenNodes.add(fromId);
-                unriddenNodes.add(toId);
-            };
-
-            for (let i = 0; i < manualRoute.length - 1; i++) {
-                const p1 = manualRoute[i];
-                const p2 = manualRoute[i + 1];
-
-                // Skip duplicate points (segment boundaries in flattened manualRoute share an endpoint)
-                if (p1[0] === p2[0] && p1[1] === p2[1]) continue;
-
-                const u = this.findManualPointNode(p1[1], p1[0]);
-                const v = this.findManualPointNode(p2[1], p2[0]);
-
-                if (i === 0 && u) manualRouteStartNode = u;
-                if (i === manualRoute.length - 2 && v) manualRouteEndNode = v;
-
-                if (u && v && u !== v) {
-                    const directLink = this.graph.getLink(u, v);
-                    if (directLink) {
-                        addRequiredEdge(u, v, directLink);
-                    } else {
-                        // Fallback: If no direct link between manual points, find the path
-                        // and add those edges as mandatory. This is critical for sparse manual routes.
-                        const path = this.findPath(u, v);
-                        path.forEach(seg => {
-                            const link = this.graph.getLink(seg.id, seg.idNext);
-                            if (link) addRequiredEdge(seg.id, seg.idNext, link);
-                        });
-                    }
-                } else if (u && v && u === v) {
-                    // Both endpoints snap to the same node. This happens when the
-                    // user's clicked waypoints both fell mid-edge near the same
-                    // intersection: the half-edge between the intersection and
-                    // the snapped click points would otherwise be skipped, so
-                    // the CPP solver never visits that street.
-                    //
-                    // But when the shared node IS itself the actual intersection —
-                    // i.e. p1/p2 aren't really "a bit short of it" but sit right on
-                    // top of it (the common case at the very start/end of a manual
-                    // route, where the click IS the intersection) — there's no real
-                    // half-edge to rescue. findClosestPointOnEdge is ambiguous right
-                    // at a node with several edges meeting it, and can lock onto the
-                    // wrong one (e.g. a crossing street continuing past the
-                    // intersection instead of the direction actually travelled),
-                    // wrongly marking that street mandatory. Skip in that case.
-                    const nodeCoord = this.graph.getNode(u)?.data;
-                    const ON_NODE_THRESHOLD_M = 5;
-                    const p1OnNode = nodeCoord && this.haversine(p1[1], p1[0], nodeCoord.lat, nodeCoord.lon) < ON_NODE_THRESHOLD_M;
-                    const p2OnNode = nodeCoord && this.haversine(p2[1], p2[0], nodeCoord.lat, nodeCoord.lon) < ON_NODE_THRESHOLD_M;
-
-                    if (p1OnNode && p2OnNode) {
-                        continue;
-                    }
-                    // The route starts or ends partway along this block. Requiring all of it would
-                    // send the rider on to the next corner and back (#364); the exact start and end
-                    // are added to the finished route below.
-                    if (i === 0 || i === manualRoute.length - 2) continue;
-
-                    // Identify the edge each endpoint actually lies on, then
-                    // mark it mandatory only when both agree. Falling back to
-                    // the midpoint (as a previous version did) can snap to a
-                    // parallel/crossing road and pin the wrong edge.
-                    const snap1 = this.findClosestPointOnEdge(p1[1], p1[0]);
-                    const snap2 = this.findClosestPointOnEdge(p2[1], p2[0]);
-                    const sameEdge =
-                        snap1 && snap2 &&
-                        ((snap1.u === snap2.u && snap1.v === snap2.v) ||
-                         (snap1.u === snap2.v && snap1.v === snap2.u));
-                    if (sameEdge && snap1.u !== snap1.v) {
-                        const link = this.graph.getLink(snap1.u, snap1.v) || this.graph.getLink(snap1.v, snap1.u);
-                        if (link) addRequiredEdge(snap1.u, snap1.v, link);
-                    }
-                }
-            }
-        }
 
         // Add all roads that fall within any of the selection boxes to required edges
         if (selectionBoxes && selectionBoxes.length > 0) {
@@ -2509,11 +2439,6 @@ export class StreetGraph {
             }
         }
 
-        // The whole route is within one block, so there is nothing to optimize.
-        if (manualRoute && manualRoute.length > 1 && requiredEdges.length <= 1) {
-            return manualRoute.map(p => ({ lon: p[0], lat: p[1] }));
-        }
-
         if (requiredEdges.length === 0) {
             console.log(`${ts()} No unridden roads or mandatory segments found in this area.`);
             return manualRoute ? manualRoute.map(p => ({ lon: p[0], lat: p[1] })) : [];
@@ -2602,13 +2527,8 @@ export class StreetGraph {
         const nodesToFlip = new Set<string>();
         for (const [n, d] of dMap.entries()) if (d % 2 !== 0) nodesToFlip.add(n);
 
-        // Prefer the node the manual route's own endpoint already snapped to (see
-        // manualRouteStartNode/manualRouteEndNode above) over an independent re-snap of
-        // startPoint/endPoint, so the parity toggle below always cancels the manual
-        // route's actual odd endpoint instead of a nearby node that happens to be
-        // literal-nearest to the raw click coordinate.
-        const startNode = manualRouteStartNode ?? (startPoint ? this.findClosestNode(startPoint.lat, startPoint.lon, reachableNodes) : null);
-        const endNode = manualRouteEndNode ?? (endPoint ? this.findClosestNode(endPoint.lat, endPoint.lon, reachableNodes) : null);
+        const startNode = startPoint ? this.findClosestNode(startPoint.lat, startPoint.lon, reachableNodes) : null;
+        const endNode = endPoint ? this.findClosestNode(endPoint.lat, endPoint.lon, reachableNodes) : null;
 
         if (startNode && endNode && startNode !== endNode) {
             if (nodesToFlip.has(startNode)) nodesToFlip.delete(startNode); else nodesToFlip.add(startNode);
@@ -2861,9 +2781,9 @@ export class StreetGraph {
                 if (forward && !backward) requiredOneways.add(`${e.u}|${e.v}`);
                 if (backward && !forward) requiredOneways.add(`${e.v}|${e.u}`);
             }
-            trail = this.repairOnewayViolations(this.fillTrailGaps(trail), requiredOneways);
+            trail = dropRepeatedPasses(this.repairOnewayViolations(this.fillTrailGaps(trail), requiredOneways));
 
-            let coords: { lat: number; lon: number; hasConstruction?: boolean }[] = [];
+            const coords: { lat: number; lon: number; hasConstruction?: boolean }[] = [];
 
             for (let i = 0; i < trail.length; i++) {
                 const id = trail[i];
@@ -2893,16 +2813,6 @@ export class StreetGraph {
                     lon: n.data.lon,
                     ...(hasConstruction && { hasConstruction: true })
                 });
-            }
-
-            // The same, in reverse, for a start point partway along a block (#364).
-            if (manualRoute && startPoint && coords.length > 1) {
-                const snap = this.findClosestPointOnEdge(startPoint.lat, startPoint.lon);
-                const u = snap && this.graph.getNode(snap.u)?.data, v = snap && this.graph.getNode(snap.v)?.data;
-                if (snap && u && v) {
-                    coords = applyEndpointSnap([...coords].reverse(), startPoint, snap, u, v,
-                        !!this.graph.getLink(snap.v, snap.u), !!this.graph.getLink(snap.u, snap.v)).reverse();
-                }
             }
 
             // If the user's endpoint click landed mid-edge (not at an

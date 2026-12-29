@@ -44,7 +44,8 @@ describe('a waypoint in the middle of a block (#361)', () => {
         const manual = [lonLat(1), mid, mid, lonLat(2), lonLat(3), lonLat(4)];
         for (const g of [town(), town({ oneway: 'yes' })]) {
             const route = g.solveCPP(point(lonLat(1)), point(lonLat(4)), manual);
-            expect(route.map(nodeOf)).toEqual(['1', '2', '3', '4']);
+            expect(route.map(nodeOf).filter(Boolean)).toEqual(['1', '2', '3', '4']);
+            expect(route).toContainEqual(point(mid));
             expect(miles(route)).toBeCloseTo(miles(manual.map(point)), 5);
         }
     });
@@ -62,6 +63,31 @@ describe('a route that starts or ends partway along a block (#364)', () => {
         expect(route[0].lon).toBeCloseTo(start[0], 6);
         expect(route[route.length - 1].lat).toBeCloseTo(end[1], 6);
         expect(miles(route)).toBeCloseTo(miles(manual.map(point)), 4);
+    });
+
+    test('a point partway along a block is reached before turning back, and not overshot (#377)', () => {
+        const turn = along(1, 2, 0.3);
+        const manual = [lonLat(12), lonLat(1), turn, turn, lonLat(1), lonLat(12), lonLat(10)];
+        const route = town().solveCPP(point(lonLat(12)), point(lonLat(10)), manual);
+        expect(route).toContainEqual(point(turn));
+        expect(miles(route)).toBeCloseTo(miles(manual.map(point)), 4);
+    });
+
+    test('points are visited in the order they were placed, even when another order is shorter (#377)', () => {
+        const stops = [1, 3, 4, 3, 13, 3, 2, 1, 12].map(lonLat);
+        const route = town().solveCPP(point(stops[0]), point(lonLat(12)), stops);
+        expect(route.map(nodeOf)).toEqual(['1', '2', '3', '4', '3', '13', '3', '2', '1', '12']);
+    });
+
+    test('a street ridden twice on purpose stays ridden twice', () => {
+        const loop = [1, 2, 1, 2, 3].map(lonLat);
+        expect(town().solveCPP(point(loop[0]), point(lonLat(3)), loop).map(nodeOf)).toEqual(['1', '2', '1', '2', '3']);
+    });
+
+    test('a leg with no route of its own is filled in along streets', () => {
+        const route = town().solveCPP(point(lonLat(10)), point(lonLat(4)), [lonLat(10), lonLat(4)]);
+        expect(route.map(nodeOf)).toEqual(['10', '12', '1', '2', '3', '4']);
+        expect(jumps(town(), route)).toEqual([]);
     });
 
     test('a route within one block is returned as drawn', () => {
@@ -130,9 +156,8 @@ describe('when the solver falls back to stitching edges together (#361)', () => 
         // One-way streets can leave junctions that no legal path pairs up.
         jest.spyOn(g as unknown as { matchOddNodes: () => unknown }, 'matchOddNodes')
             .mockReturnValue({ matching: [], totalWeight: 0, attempts: 1 });
-        // Out to 4 with a side trip to 13, then back past the start and up Back St.
-        const manual = [1, 2, 3, 13, 3, 4, 3, 2, 1, 12, 10].map(lonLat);
-        const route = g.solveCPP(point(manual[0]), point(lonLat(10)), manual);
+        const everything = { north: LAT + 0.01, south: LAT - 0.01, west: LON - 0.01, east: LON + 0.01 };
+        const route = g.solveCPP(point(lonLat(1)), point(lonLat(10)), undefined, [everything]);
         expect(route.length).toBeGreaterThan(5);
         expect(jumps(g, route)).toEqual([]);
         expect(nodeOf(route[route.length - 1])).toBe('10');

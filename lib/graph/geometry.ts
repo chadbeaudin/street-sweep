@@ -111,20 +111,13 @@ export function applyEndpointSnap(
     return coords;
 }
 
-export function trimBridgeOverlap(
-    bridge: { lat: number; lon: number }[],
-    path: { lat: number; lon: number }[]
-): { lat: number; lon: number }[] {
-    if (bridge.length < 2 || path.length < 2) return bridge;
-    const key = (p: { lat: number; lon: number }) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
-    let trimCount = 0;
-    const maxTrim = Math.min(bridge.length - 1, path.length - 1);
-    while (trimCount < maxTrim) {
-        const bridgeNode = bridge[bridge.length - 2 - trimCount];
-        const pathNode = path[1 + trimCount];
-        if (key(bridgeNode) !== key(pathNode)) break;
-        trimCount++;
+// Riding a block back and forth (a, b, a, b) covers nothing that riding it once (a, b) doesn't.
+export function dropRepeatedPasses(trail: string[]): string[] {
+    const kept: string[] = [];
+    for (const id of trail) {
+        const n = kept.length;
+        if (n >= 3 && kept[n - 2] === id && kept[n - 1] === kept[n - 3]) kept.length = n - 1;
+        else kept.push(id);
     }
-    if (trimCount === 0) return bridge;
-    return bridge.slice(0, bridge.length - trimCount);
+    return kept;
 }

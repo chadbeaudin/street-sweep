@@ -37,5 +37,7 @@ export const E2E_ENV: Record<string, string> = {
     STRAVA_WEBHOOK_SUBSCRIPTION_ID: '77',
     E2E_STUB_PORT: String(E2E_STUB_PORT),
     OSM_CACHE_DIR: E2E_OSM_CACHE_DIR,
+    // The stand-in's elevations are made up, so they must not land in a dev server's cache.
+    ELEVATION_CACHE_DIR: `${E2E_OSM_CACHE_DIR}-elevation`,
     NEXT_DIST_DIR: '.next-e2e',
 };

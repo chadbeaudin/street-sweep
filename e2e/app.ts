@@ -1,9 +1,9 @@
 import fs from 'fs';
 import path from 'path';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Page, type Request } from '@playwright/test';
 import { haversineM } from '../lib/geometry';
 import { E2E_BASE_URL } from './env';
-import { seedRider, type Rider } from './seed';
+import { fixtureRides, seedRider, type Rider } from './seed';
 
 type LatLon = { lat: number; lon: number };
 type Coord = [number, number, ...(number | null)[]]; // [lon, lat, ...]
@@ -149,4 +149,88 @@ export function offStreetLegs(route: Coord[]): string[] {
         const strays = [0.25, 0.5, 0.75].some(t => metersFromStreet({ lon: from[0] + (to[0] - from[0]) * t, lat: from[1] + (to[1] - from[1]) * t }) > 8);
         return strays ? [`${from.slice(0, 2)} -> ${to.slice(0, 2)}`] : [];
     });
+}
+
+export const rect = (north: number, west: number, south: number, east: number): LatLon[] => [{ lat: north, lon: west }, { lat: south, lon: east }];
+
+export async function drawBox(page: Page, corners: LatLon[]) {
+    await page.getByTitle('Area Selection (A)').click();
+    await dragMap(page, corners);
+}
+export async function drawLasso(page: Page, outline: LatLon[]) {
+    await page.getByTitle('Lasso Selection (L)').click();
+    await dragMap(page, [...outline, outline[0]]);
+}
+
+// What the page last asked for and the route it got.
+export interface Plan {
+    selectedPoints: LatLon[];
+    selectionBoxes: { north: number; south: number; east: number; west: number }[];
+    selectionPolygons: [number, number][][];
+    route: Coord[];
+}
+
+// Keeps the latest plan, and waits for the page to finish working after an edit.
+export function trackPlans(page: Page) {
+    const busy = new Set<Request>();
+    let lastActivity = Date.now(), plan: Plan | null = null;
+    const errors: string[] = [];
+    const done = (r: Request) => { if (busy.delete(r)) lastActivity = Date.now(); };
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('request', r => { if (/\/api\/(step|generate)$/.test(r.url())) { busy.add(r); lastActivity = Date.now(); } });
+    page.on('requestfailed', done); // replaced by a newer request
+    page.on('requestfinished', async r => {
+        if (!busy.has(r)) return;
+        const response = (await r.response())!;
+        const body = await response.json().catch(() => null);
+        if (!response.ok()) errors.push(`${new URL(r.url()).pathname} ${response.status()}: ${body?.error}`);
+        else if (r.url().endsWith('/api/generate') && body) plan = { ...r.postDataJSON(), route: body.features[0].geometry.coordinates };
+        done(r);
+    });
+    return {
+        errors,
+        // The page waits 1.5 s after an edit before it asks for a route.
+        async settled(): Promise<Plan | null> {
+            lastActivity = Date.now();
+            await expect.poll(() => busy.size === 0 && Date.now() - lastActivity > 1900, { timeout: 30_000, intervals: [100] }).toBe(true);
+            return plan;
+        },
+    };
+}
+
+const STREETS = new Set(['residential', 'tertiary', 'unclassified', 'secondary', 'primary']);
+const inPolygon = (p: LatLon, polygon: [number, number][]) => polygon.reduce((inside, [lat, lon], i) => {
+    const [prevLat, prevLon] = polygon[(i + polygon.length - 1) % polygon.length];
+    return (lon > p.lon) !== (prevLon > p.lon) && p.lat < (prevLat - lat) * (p.lon - lon) / (prevLon - lon) + lat ? !inside : inside;
+}, false);
+
+// Street corners inside the drawn areas that the route misses, other than streets already ridden.
+export function missedCorners({ selectionBoxes, selectionPolygons, route }: Plan): string[] {
+    const ridden = fixtureRides().map(r => r.poly.map(([lat, lon]) => [lon, lat] as Coord));
+    return fixtureWays.filter(w => STREETS.has(w.tags.highway)).flatMap(w => w.geometry)
+        .filter(p => selectionBoxes.some(b => p.lat < b.north && p.lat > b.south && p.lon > b.west && p.lon < b.east) || selectionPolygons.some(poly => inPolygon(p, poly)))
+        .filter(p => ridden.every(line => distanceTo(line, p) > 60))
+        .filter(p => distanceTo(route, p) > 10)
+        .map(p => `${p.lat},${p.lon}`);
+}
+
+// Checks everything that must hold for any mix of points and areas.
+export function expectGoodRoute(plan: Plan | null): asserts plan is Plan {
+    expect(plan, 'no route was built').not.toBeNull();
+    const { route, selectedPoints } = plan!;
+    expect(offStreetLegs(route), 'the route leaves the streets').toEqual([]);
+    expect(missedCorners(plan!), 'streets inside an area are missed').toEqual([]);
+    let at = 0;
+    for (const [i, p] of selectedPoints.entries()) {
+        const next = route.findIndex((c, j) => j >= at && (distanceTo([c], p) < 25 || (j > 0 && nearSegment(route[j - 1], c, p))));
+        expect(next, `point ${i + 1} is not reached in order`).toBeGreaterThanOrEqual(0);
+        at = next;
+    }
+    if (selectedPoints.length > 0) expect(endsNear(route, selectedPoints.at(-1)!), 'the route does not end at the last point').toBeLessThan(25);
+}
+
+function nearSegment(a: Coord, b: Coord, p: LatLon): boolean {
+    const bx = (b[0] - a[0]) * M_LON, by = (b[1] - a[1]) * M_LAT, px = (p.lon - a[0]) * M_LON, py = (p.lat - a[1]) * M_LAT;
+    const t = Math.max(0, Math.min(1, (px * bx + py * by) / (bx * bx + by * by || 1)));
+    return Math.hypot(px - t * bx, py - t * by) < 25;
 }

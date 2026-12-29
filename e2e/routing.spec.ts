@@ -1,18 +1,9 @@
-import { test, expect, openApp, addPoints, routeAfter, clickMap, dragMap, deleteWaypoint, waypoints, offStreetLegs, lengthM, distanceTo, endsNear, between, fixtureWays, CORNERS as C } from './app';
+import { test, expect, openApp, addPoints, routeAfter, clickMap, dragMap, drawBox, drawLasso, deleteWaypoint, waypoints, offStreetLegs, lengthM, distanceTo, endsNear, between, fixtureWays, pixelOf, CORNERS as C } from './app';
 
 const BOX = [{ lat: 47.65665, lon: -117.3861 }, { lat: 47.6549, lon: -117.3833 }];
-const LASSO = [{ lat: 47.6566, lon: -117.3816 }, { lat: 47.6567, lon: -117.3785 }, { lat: 47.6550, lon: -117.3782 }, { lat: 47.6549, lon: -117.3814 }, { lat: 47.6565, lon: -117.3816 }];
+const LASSO = [{ lat: 47.6566, lon: -117.3816 }, { lat: 47.6567, lon: -117.3785 }, { lat: 47.6550, lon: -117.3782 }, { lat: 47.6549, lon: -117.3814 }];
 
 test.beforeEach(async ({ page, rider }) => { void rider; await openApp(page); });
-
-async function drawBox(page: import('@playwright/test').Page) {
-    await page.getByTitle('Area Selection (A)').click();
-    await dragMap(page, BOX);
-}
-async function drawLasso(page: import('@playwright/test').Page) {
-    await page.getByTitle('Lasso Selection (L)').click();
-    await dragMap(page, LASSO);
-}
 
 test('three points make a route along streets, in order, ending at the last one', async ({ page }) => {
     const points = [C.firstAndHelena, C.pacificAndMagnolia, C.firstAndCrestline];
@@ -53,7 +44,7 @@ test('one-way streets are ridden in their direction', async ({ page }) => {
 });
 
 test('a box covers every street in it', async ({ page }) => {
-    const route = await routeAfter(page, () => drawBox(page));
+    const route = await routeAfter(page, () => drawBox(page, BOX));
     expect(offStreetLegs(route)).toEqual([]);
     const inside = (p: { lat: number; lon: number }) => p.lat < BOX[0].lat && p.lat > BOX[1].lat && p.lon > BOX[0].lon && p.lon < BOX[1].lon;
     const corners = fixtureWays.filter(w => ['residential', 'tertiary', 'unclassified'].includes(w.tags.highway)).flatMap(w => w.geometry).filter(inside);
@@ -64,10 +55,10 @@ test('a box covers every street in it', async ({ page }) => {
 test('point, box, point, lasso, point is ridden in that order without leaving the streets', async ({ page }) => {
     await clickMap(page, C.firstAndHelena);
     await expect(waypoints(page)).toHaveCount(1);
-    await routeAfter(page, () => drawBox(page));
+    await routeAfter(page, () => drawBox(page, BOX));
     const middle = C.pacificAndMagnolia;
     await routeAfter(page, () => clickMap(page, middle));
-    await routeAfter(page, () => drawLasso(page));
+    await routeAfter(page, () => drawLasso(page, LASSO));
     const end = C.pacificAndStone;
     const route = await routeAfter(page, () => clickMap(page, end));
     expect(offStreetLegs(route)).toEqual([]);
@@ -80,7 +71,7 @@ test('point, box, point, lasso, point is ridden in that order without leaving th
 });
 
 test('clearing the areas removes a route made only from them, and undo brings it back', async ({ page }) => {
-    await routeAfter(page, () => drawBox(page));
+    await routeAfter(page, () => drawBox(page, BOX));
     await expect(page.getByText(/^miles$/i)).toBeVisible();
     await page.getByTitle('Clear selection area').click();
     await expect(page.getByText(/^miles$/i)).toHaveCount(0);
@@ -94,6 +85,16 @@ test('dragging a point moves the route there', async ({ page }) => {
     const route = await routeAfter(page, () => dragMap(page, [C.firstAndMagnolia, C.pacificAndCrestline]));
     expect(endsNear(route, C.pacificAndCrestline)).toBeLessThan(20);
     expect(distanceTo([route[0]], C.firstAndHelena)).toBeLessThan(20);
+    expect(offStreetLegs(route)).toEqual([]);
+});
+
+test('a point dropped right on the route stays where it was dropped', async ({ page }) => {
+    await addPoints(page, [C.firstAndHelena, C.firstAndMagnolia, C.pacificAndCrestline]);
+    await page.waitForTimeout(600);
+    const onRoute = between(C.firstAndHelena, C.firstAndMagnolia, 0.5);
+    const route = await routeAfter(page, () => dragMap(page, [C.firstAndMagnolia, onRoute]));
+    const [from, to] = [await pixelOf(page, onRoute), (await waypoints(page).nth(1).boundingBox())!];
+    expect(Math.hypot(to.x + to.width / 2 - from.x, to.y + to.height / 2 - from.y)).toBeLessThan(8);
     expect(offStreetLegs(route)).toEqual([]);
 });
 

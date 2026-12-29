@@ -514,6 +514,10 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
     const [eraserPreview, setEraserPreview] = React.useState<[number, number][][] | null>(null);
     const displayedAvoidedRoads = eraserPreview ?? avoidedRoads;
 
+    // Kept between renders: react-leaflet moves a marker back to its position whenever it gets a new
+    // array, so hovering the route while dragging a point snapped the point back to where it was.
+    const pointPositions = React.useMemo(() => selectedPoints.map(p => [p.lat, p.lon] as [number, number]), [selectedPoints]);
+
     const handleMapClick = useCallback((latlng: L.LatLng) => {
         if (isPickingStart) { onStartPick?.(latlng.lat, latlng.lng); return; }
         if (isMarkingRoads) { onAvoidPointAdd?.({ lat: latlng.lat, lon: latlng.lng }); return; }
@@ -910,7 +914,7 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
                     return (
                         <Marker
                             key={point.id}
-                            position={[point.lat, point.lon]}
+                            position={pointPositions[idx]}
                             icon={markerIcon}
                             draggable={true}
                             zIndexOffset={500}
