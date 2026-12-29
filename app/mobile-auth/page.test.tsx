@@ -11,7 +11,7 @@ import StravaSignInRedirect from './StravaSignInRedirect';
 
 const CHALLENGE = 'a'.repeat(43);
 const COMPLETE_URL = `/api/auth/mobile/complete?challenge=${CHALLENGE}`;
-const render = (challenge?: string | string[]) => MobileAuthPage({ searchParams: Promise.resolve({ challenge }) });
+const render = (challenge?: string | string[], platform?: string) => MobileAuthPage({ searchParams: Promise.resolve({ challenge, platform }) });
 
 beforeEach(() => {
     mockRedirect.mockImplementation((url: string) => { throw new Error(`NEXT_REDIRECT ${url}`); });
@@ -29,6 +29,12 @@ describe('/mobile-auth page', () => {
         const el = (await render(CHALLENGE)) as ReactElement<{ callbackUrl: string }>;
         expect(el.type).toBe(StravaSignInRedirect);
         expect(el.props.callbackUrl).toBe(COMPLETE_URL);
+    });
+
+    it('carries the iOS platform through Strava sign-in to the handoff (#375)', async () => {
+        mockGetServerSession.mockResolvedValue(null);
+        const el = (await render(CHALLENGE, 'ios')) as ReactElement<{ callbackUrl: string }>;
+        expect(el.props.callbackUrl).toBe(`${COMPLETE_URL}&platform=ios`);
     });
 
     it.each([undefined, 'bad', [CHALLENGE, CHALLENGE]])('rejects challenge %p without touching the session', async (challenge) => {
