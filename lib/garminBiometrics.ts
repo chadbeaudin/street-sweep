@@ -192,6 +192,9 @@ export async function fetchGarminBiometrics(client: GarminBiometricsClient, now:
             : Promise.resolve(null),
     ]);
 
+    // One missing metric is normal; all of them failing means the session is dead, not that there's no data.
+    if (settingsRes.status === 'rejected' && weightRes.status === 'rejected' && hrRes.status === 'rejected') throw settingsRes.reason;
+
     if (settingsRes.status === 'fulfilled' && settingsRes.value?.userData) {
         const ud = settingsRes.value.userData;
         weightKg = normalizeGarminWeightKg(ud.weight);

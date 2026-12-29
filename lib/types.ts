@@ -28,6 +28,8 @@ export interface OverpassResponse {
     // safely send to the Overpass mirror — distinct from a genuine empty/failed
     // OSM response, so callers don't report it as a service outage.
     skippedTooLarge?: boolean;
+    // Set when some of the area could not be loaded, so this must not be cached.
+    partial?: boolean;
     // Set when no map server answered, so streets are missing rather than absent.
     unavailable?: boolean;
 }

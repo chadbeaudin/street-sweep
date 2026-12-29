@@ -165,13 +165,13 @@ export async function reverseGeocode(lat: number, lon: number): Promise<ReverseR
 
             if (!res.ok) {
                 // Don't cache 429 — we want to retry on the next request after backoff.
-                // Other 4xx/5xx are typically permanent (bad coord, etc) — cache empty.
-                if (res.status !== 429) {
+                // A 5xx is an outage, so it's retried too. Other 4xx are permanent (bad coord, etc) — cache empty.
+                if (res.status !== 429 && res.status < 500) {
                     const empty: ReverseResult = { city: null, county: null, state: null, country: null };
                     setBounded(REVERSE_CACHE, REVERSE_CACHE_MAX, key, empty);
                     return empty;
                 }
-                throw new Error(`Nominatim 429 (rate-limited)`);
+                throw new Error(res.status === 429 ? 'Nominatim 429 (rate-limited)' : `Nominatim ${res.status}`);
             }
             const data = await res.json();
             const addr = data.address || {};
@@ -208,6 +208,7 @@ export async function searchCityPolygon(name: string, state: string | null, coun
             if (!res) return null;
             if (!res.ok) {
                 if (res.status === 429) throw new Error('Nominatim 429 (rate-limited)');
+                if (res.status >= 500) throw new Error(`Nominatim ${res.status}`);
                 setBounded(POLYGON_CACHE, POLYGON_CACHE_MAX, cacheKey, null);
                 return null;
             }

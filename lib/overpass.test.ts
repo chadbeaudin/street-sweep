@@ -321,3 +321,38 @@ describe('fetchOSMData cell-level cache reuse (#263)', () => {
         expect(recovered.elements.map(e => e.id)).toEqual(expect.arrayContaining([301, 302]));
     });
 });
+
+describe('streets that must not go missing', () => {
+    beforeEach(() => { global.fetch = jest.fn(); resetCircuitBreakers(); clearOSMCache(); });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('finds a long straight road in a small area it only passes through', async () => {
+        const straight = { type: 'way', id: 701, nodes: [1, 2], geometry: [{ lat: 46.0525, lon: -118.0499 }, { lat: 46.0525, lon: -118.0001 }], tags: { highway: 'tertiary' } };
+        const other = { type: 'way', id: 702, nodes: [3, 4], geometry: [{ lat: 46.0512, lon: -118.0262 }, { lat: 46.0514, lon: -118.0268 }], tags: { highway: 'residential' } };
+        (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ elements: [straight, other] }) });
+        await fetchOSMData({ south: 46.051, west: -118.049, north: 46.054, east: -118.001 });
+        const middle = await fetchOSMData({ south: 46.051, west: -118.029, north: 46.054, east: -118.026 });
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(middle.elements.map(e => e.id).sort()).toEqual([701, 702]);
+    });
+
+    it('asks again after an answer that covered only part of the area', async () => {
+        jest.spyOn(console, 'warn').mockImplementation(() => {});
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+        const xml = '<osm><node id="1" lat="45.001" lon="-118.001"/><node id="2" lat="45.002" lon="-118.001"/><way id="801"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/></way></osm>';
+        let osmApiCalls = 0;
+        (global.fetch as jest.Mock).mockImplementation(async (url: string) => {
+            if (!String(url).includes('api.openstreetmap.org')) return { ok: false, status: 504, text: async () => '' };
+            osmApiCalls++;
+            // Whole area refused, first quarter answered, then rate limited.
+            if (osmApiCalls === 2) return { ok: true, status: 200, text: async () => xml };
+            return { ok: false, status: osmApiCalls === 1 ? 400 : 509, text: async () => '' };
+        });
+        const bbox = { south: 45.001, west: -118.004, north: 45.004, east: -118.001 };
+        const first = await fetchOSMData(bbox);
+        expect(first.partial).toBe(true);
+        const before = (global.fetch as jest.Mock).mock.calls.length;
+        await fetchOSMData(bbox);
+        expect((global.fetch as jest.Mock).mock.calls.length).toBeGreaterThan(before);
+    });
+});

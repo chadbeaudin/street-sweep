@@ -1,6 +1,6 @@
 jest.mock('./prisma', () => ({ prisma: {} }));
 
-import { reverseAddress, searchAddresses, reverseGeocode, clearNominatimCache } from './nominatim';
+import { reverseAddress, searchAddresses, reverseGeocode, searchCityPolygon, clearNominatimCache } from './nominatim';
 import * as metrics from './metrics';
 
 const fetchMock = jest.fn();
@@ -136,4 +136,20 @@ describe('self-hosted NOMINATIM_URL & in-flight deduplication (#266)', () => {
         expect(fetchMock.mock.calls[1][0]).toMatch(/^https:\/\/nominatim\.openstreetmap\.org\/reverse\?/);
         expect(breakers).toHaveBeenCalledWith('nominatim');
     }, 10000);
+});
+
+describe('a temporary outage', () => {
+    beforeEach(() => { clearNominatimCache(); fetchMock.mockReset(); process.env.NOMINATIM_URL = ''; });
+    it('is not remembered as "no city here"', async () => {
+        fetchMock.mockResolvedValueOnce({ ok: false, status: 503 });
+        await expect(reverseGeocode(46.1, -116.1)).rejects.toThrow('503');
+        fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ address: { city: 'Lewiston' } }) });
+        expect((await reverseGeocode(46.1, -116.1)).city).toBe('Lewiston');
+    });
+    it('is not remembered as "no such city"', async () => {
+        fetchMock.mockResolvedValueOnce({ ok: false, status: 502 });
+        await expect(searchCityPolygon('Lewiston', 'Idaho', null)).rejects.toThrow('502');
+        fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => [{ boundingbox: ['46', '47', '-117', '-116'] }] });
+        expect(await searchCityPolygon('Lewiston', 'Idaho', null)).not.toBeNull();
+    });
 });
