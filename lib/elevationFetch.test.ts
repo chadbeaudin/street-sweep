@@ -58,6 +58,7 @@ describe('fetchElevationData circuit breaker and cache keys (#253)', () => {
         const fs = await import('fs');
         const os = await import('os');
         const path = await import('path');
+        const zlib = await import('zlib');
         const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ele-cache-test-'));
         process.env.ELEVATION_CACHE_DIR = tmpDir;
         process.env.OPEN_TOPO_BATCH_SIZE = '250';
@@ -81,8 +82,11 @@ describe('fetchElevationData circuit breaker and cache keys (#253)', () => {
             expect(first.elevations[0]).toBe(615);
             expect(postCalls).toBe(2); // 300 / 250 = 2 batches instead of 3
 
-            // Let fire-and-forget shard write flush
-            await new Promise(r => setTimeout(r, 50));
+            // The disk write runs in the background, so wait for every point to land.
+            const pointsOnDisk = () => fs.readdirSync(tmpDir).filter(f => f.endsWith('.json.gz'))
+                .reduce((n, f) => n + Object.keys(JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(tmpDir, f))).toString())).length, 0);
+            const deadline = Date.now() + 4000;
+            while (pointsOnDisk() < first.sampledCoords.length && Date.now() < deadline) await new Promise(r => setTimeout(r, 10));
 
             // Clear RAM cache (simulate Fly machine restart) — should read from disk with 0 HTTP calls
             clearElevationCache();
