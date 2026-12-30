@@ -104,8 +104,8 @@ describe('tickAthleteSyncWorker (#118)', () => {
         const saved = p.stravaActivityCache.update.mock.calls[0][0].data.activities;
         expect(saved.map((a: { id: number }) => a.id)).toEqual([2, 1]);
         expect(p.stravaActivityDetail.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { activityId: '2' } }));
-        expect(recomputeStats).toHaveBeenCalledWith('42', { refreshToken: 'dec:enc' }, 'cycling');
-        expect(refreshRiddenRoadsInBackground).toHaveBeenCalledWith('42', { refreshToken: 'dec:enc' }, 'cycling', [existingTile]);
+        expect(recomputeStats).toHaveBeenCalledWith('42', { refreshToken: 'dec:enc', athleteId: '42' }, 'cycling');
+        expect(refreshRiddenRoadsInBackground).toHaveBeenCalledWith('42', { refreshToken: 'dec:enc', athleteId: '42' }, 'cycling', [existingTile]);
         expect(p.stravaSyncEvent.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [7] } } });
     });
 
@@ -221,7 +221,7 @@ describe('tickAthleteSyncWorker (#118)', () => {
 
         expect(p.account.findFirst).not.toHaveBeenCalled();
         expect(recomputeStats).toHaveBeenCalledTimes(1);
-        expect(recomputeStats).toHaveBeenCalledWith('42', { refreshToken: 'queued' }, 'running');
+        expect(recomputeStats).toHaveBeenCalledWith('42', { refreshToken: 'queued', athleteId: '42' }, 'running');
     });
 
     it('runs a catch-up resync and recomputes only if the list changed', async () => {

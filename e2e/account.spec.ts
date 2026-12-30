@@ -1,6 +1,6 @@
 import { test, expect, openApp, addPoints, CORNERS as C } from './app';
 import { E2E_WEBHOOK_SECRET, E2E_WORKER_SECRET } from './env';
-import { fixtureRides, outdateStats } from './seed';
+import { fixtureRides, giveReplacedToken, outdateStats } from './seed';
 
 test('signed out: a rider is asked to sign in, and nothing about anyone is shown', async ({ page }) => {
     await page.goto('/');
@@ -131,4 +131,23 @@ test('a ride that Strava announces shows up without a sync', async ({ page, ride
     expect((await announce()).status()).toBe(200);
     await expect.poll(async () => { await tick(); return (await rides()).length; }, { timeout: 60_000, intervals: [1500] }).toBe(3);
     expect((await rides())[0]).toMatchObject({ id, name: 'Fresh ride' });
+});
+
+test('a rider stays connected when Strava replaces their sign-in on every use (#372)', async ({ page, rider }) => {
+    test.setTimeout(90_000);
+    await giveReplacedToken(rider);
+    await openApp(page);
+    const sync = async () => (await page.request.post('/api/strava/activities', { data: { forceSync: true } })).status();
+    expect(await sync()).toBe(200);
+    expect(await sync()).toBe(200);
+    expect(await Promise.all([sync(), sync(), sync()])).toEqual([200, 200, 200]);
+
+    // The syncs left the worker a job holding a sign-in that has been replaced since.
+    const tick = () => page.request.post('/api/internal/ridden-roads-tick', { headers: { 'x-internal-secret': E2E_WORKER_SECRET } });
+    const rides = async () => (await (await page.request.post('/api/stats/range', { data: { startDate: '2026-01-01', endDate: '2100-01-01' } })).json()).activities as { name: string }[];
+    expect(await rides()).toEqual([]);
+    const event = { object_type: 'activity', object_id: 7_000_000_001, aspect_type: 'create', owner_id: Number(rider.athleteId), subscription_id: 77 };
+    expect((await page.request.post(`/api/strava/webhook/${E2E_WEBHOOK_SECRET}`, { data: event })).status()).toBe(200);
+    await expect.poll(async () => { await tick(); return (await rides()).map(r => r.name); }, { timeout: 60_000, intervals: [1500] }).toEqual(['Fresh ride']);
+    expect(await sync()).toBe(200);
 });

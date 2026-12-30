@@ -42,7 +42,7 @@ function setup({
     description = 'Morning loop',
 }: { credit?: boolean; scope?: string; activities?: ReturnType<typeof activity>[]; description?: string | null } = {}) {
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({ id: 'user-1', athleteId: '42', creditRoutesOnStrava: credit });
-    (prisma.account.findFirst as jest.Mock).mockResolvedValue({ refresh_token: 'enc', scope });
+    (prisma.account.findFirst as jest.Mock).mockResolvedValue({ refresh_token: 'enc', scope, providerAccountId: '42' });
     (prisma.exportedRoute.findMany as jest.Mock).mockImplementation(({ where }) =>
         Promise.resolve(where.creditedActivityId === null ? [{ id: 'r1', polyline: polyline.encode(street), createdAt: exportedAt }] : []));
     (prisma.stravaActivityCache.findUnique as jest.Mock).mockResolvedValue({ activities });
@@ -113,7 +113,7 @@ describe('creditMatchingActivities', () => {
         const [url, init] = putCalls()[0];
         expect(url).toBe('https://www.strava.com/api/v3/activities/1');
         expect(JSON.parse(init.body)).toEqual({ description: `Morning loop\n\n${CREDIT_LINE}` });
-        expect(getStravaAccessToken).toHaveBeenCalledWith({ refreshToken: 'refresh-123' });
+        expect(getStravaAccessToken).toHaveBeenCalledWith({ refreshToken: 'refresh-123', athleteId: '42' });
         expect(prisma.exportedRoute.update).toHaveBeenCalledWith({ where: { id: 'r1' }, data: { creditedActivityId: '1' } });
     });
 

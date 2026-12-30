@@ -104,7 +104,7 @@ export function tileBbox(tile: string): BBox {
     return { south: ty * TILE, north: (ty + 1) * TILE, west: tx * TILE, east: (tx + 1) * TILE };
 }
 
-export interface Creds { clientId?: string; clientSecret?: string; refreshToken?: string }
+export interface Creds { clientId?: string; clientSecret?: string; refreshToken?: string; athleteId?: string }
 export type ActivityMode = 'cycling' | 'running';
 
 // Cycling stays on the bare athleteId key so existing cached rows keep
