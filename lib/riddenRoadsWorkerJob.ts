@@ -89,7 +89,7 @@ async function processJob(job: Job) {
     const pending: string[] = Array.isArray(job.tiles) ? (job.tiles as any) : [];
     console.log(`${ts()} RiddenRoads worker: starting ${key} (${pending.length} tiles pending)`);
     if (pending.length > 0) {
-        const creds = decryptJobCreds(job.credsEncrypted);
+        const creds = { ...decryptJobCreds(job.credsEncrypted), athleteId };
 
         // Fetched once per tick, not per tile -- this is proportional to one
         // rider's own ride count, which is bounded regardless of how many tiles

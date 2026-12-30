@@ -73,6 +73,17 @@ export async function outdateStats({ athleteId }: Rider) {
     }
 }
 
+// Gives a rider a token Strava replaces on every use (e2e/stub-server.mjs). The time keeps reruns from reusing one.
+export async function giveReplacedToken({ athleteId }: Rider) {
+    const db = new Client({ connectionString: E2E_ENV.DATABASE_URL });
+    await db.connect();
+    try {
+        await db.query(`UPDATE accounts SET refresh_token = $1 WHERE provider = 'strava' AND "providerAccountId" = $2`, [encryptToken(`replaced-${athleteId}-${Date.now()}`), athleteId]);
+    } finally {
+        await db.end();
+    }
+}
+
 export const seed = () => seedRider(SHARED_RIDER);
 
 export async function seedRider(rider: Rider, rides = fixtureRides()) {

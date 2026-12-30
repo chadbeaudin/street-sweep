@@ -8,10 +8,10 @@ import { incrementMetric } from './metrics';
 // Revokes this app's Strava access for the athlete. Must only ever run with the
 // user's own refresh token: getStravaAccessToken falls back to the server's
 // STRAVA_REFRESH_TOKEN when none is given, which would deauthorize the shared one.
-async function revokeStravaAccess(encryptedRefreshToken: string): Promise<void> {
+async function revokeStravaAccess(encryptedRefreshToken: string, athleteId: string): Promise<void> {
     const refreshToken = decryptToken(encryptedRefreshToken);
     if (!refreshToken) return;
-    const accessToken = await getStravaAccessToken({ refreshToken });
+    const accessToken = await getStravaAccessToken({ refreshToken, athleteId });
     await stravaFetch('https://www.strava.com/oauth/deauthorize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -39,7 +39,7 @@ export async function deleteAccount(userId: string): Promise<void> {
     const strava = user.accounts.find(a => a.provider === 'strava');
     if (strava?.refresh_token && !(await isSharedServerAthlete(user.athleteId))) {
         // Best effort: the user's data is deleted either way, and they can still revoke from Strava's settings.
-        await revokeStravaAccess(strava.refresh_token).catch(e => console.warn(`[AccountDeletion] Strava deauthorize failed: ${e.message}`));
+        await revokeStravaAccess(strava.refresh_token, strava.providerAccountId).catch(e => console.warn(`[AccountDeletion] Strava deauthorize failed: ${e.message}`));
     }
 
     const athleteId = user.athleteId;
