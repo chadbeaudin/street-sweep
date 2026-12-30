@@ -12,6 +12,7 @@ final class ShellViewController: UIViewController {
     private(set) var authSession: ASWebAuthenticationSession?
     private var downloads: [WKDownload: URL] = [:]
     private var reloads = ReloadLimiter(maxReloads: 2, window: 60)
+    private var pendingDialog: (alert: UIAlertController, answer: (Bool) -> Void)?
 
     init(baseURL: URL) {
         self.baseURL = baseURL
@@ -80,6 +81,8 @@ final class ShellViewController: UIViewController {
     // MARK: Strava sign-in
 
     private func startStravaSignIn() {
+        guard view.window != nil else { return }
+        authSession?.cancel()
         let verifier = MobileAuth.newVerifier()
         let session = ASWebAuthenticationSession(
             url: MobileAuth.signInURL(base: baseURL, verifier: verifier),
@@ -129,22 +132,54 @@ final class ShellViewController: UIViewController {
         presentOnTop(alert)
     }
 
-    private func presentOnTop(_ controller: UIViewController) {
+    private func presentOnTop(_ controller: UIViewController, attemptsLeft: Int = 5, onDrop: (() -> Void)? = nil) {
+        guard view.window != nil else {
+            onDrop?()
+            return
+        }
         var top: UIViewController = self
         while let presented = top.presentedViewController {
-            // UIKit drops anything presented while another sheet is still closing.
-            if presented.isBeingDismissed, let closing = presented.transitionCoordinator {
-                closing.animate(alongsideTransition: nil) { _ in self.presentOnTop(controller) }
+            // UIKit drops anything presented while another sheet is still transitioning.
+            if presented.isBeingDismissed || presented.isBeingPresented {
+                guard attemptsLeft > 0 else {
+                    onDrop?()
+                    return
+                }
+                if let transition = presented.transitionCoordinator {
+                    transition.animate(alongsideTransition: nil) { [weak self] _ in
+                        guard let self else {
+                            onDrop?()
+                            return
+                        }
+                        self.presentOnTop(controller, attemptsLeft: attemptsLeft - 1, onDrop: onDrop)
+                    }
+                } else {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self else {
+                            onDrop?()
+                            return
+                        }
+                        self.presentOnTop(controller, attemptsLeft: attemptsLeft - 1, onDrop: onDrop)
+                    }
+                }
                 return
             }
             top = presented
         }
         top.present(controller, animated: true)
     }
+
+    func dismissPendingDialog(confirm: Bool = true) {
+        guard let dialog = pendingDialog else { return }
+        dialog.alert.dismiss(animated: false)
+        dialog.answer(confirm)
+    }
 }
 
 extension ShellViewController: ASWebAuthenticationPresentationContextProviding {
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { view.window! }
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        view.window ?? ASPresentationAnchor()
+    }
 }
 
 extension ShellViewController: WKNavigationDelegate {
@@ -241,19 +276,28 @@ extension ShellViewController: WKUIDelegate {
 
     private func ask(_ message: String, canCancel: Bool) async -> Bool {
         guard view.window != nil else { return false }
-        return await withCheckedContinuation { answer in
+        return await withCheckedContinuation { continuation in
+            var answered = false
+            let finish: (Bool) -> Void = { [weak self] result in
+                guard !answered else { return }
+                answered = true
+                self?.pendingDialog = nil
+                continuation.resume(returning: result)
+            }
             let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
             if canCancel {
-                alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in answer.resume(returning: false) })
+                alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in finish(false) })
             }
-            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in answer.resume(returning: true) })
-            presentOnTop(alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in finish(true) })
+            pendingDialog = (alert, finish)
+            presentOnTop(alert, onDrop: { finish(false) })
         }
     }
 
     // iOS asks for the app's own location permission; this skips a second prompt for the site.
     @available(iOS 27.0, macCatalyst 27.0, *)
     func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
-        decisionHandler(origin.host == baseURL.host() && frame.isMainFrame ? .grant : .deny)
+        let sameSite = policy.isSameOrigin(scheme: origin.protocol, host: origin.host, port: origin.port)
+        decisionHandler(sameSite && frame.isMainFrame ? .grant : .deny)
     }
 }

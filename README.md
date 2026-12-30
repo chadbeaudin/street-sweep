@@ -68,7 +68,7 @@ The debug APK lands in `android/app/build/outputs/apk/debug/`. Every main build 
 
 `ios/` is the same kind of shell for iPhone and iPad (iOS 17.4+), written in Swift. Strava sign-in uses the system sign-in sheet and the same `/mobile-auth` handoff, exports open the share sheet, and the site's offline mode works inside the app.
 
-Requires Xcode 26 or later. Open `ios/StreetSweep.xcodeproj` and press Run, or test from the command line:
+Requires Xcode 27 or later. Open `ios/StreetSweep.xcodeproj` and press Run, or test from the command line:
 
 ```bash
 cd ios

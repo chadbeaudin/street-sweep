@@ -48,6 +48,7 @@ final class ShellWebViewTests {
     }
 
     @Test func `shares a file the page generates`() async throws {
+        defer { shell.dismiss(animated: false) }
         try await exportFile()
         let file = ExportFiles().directory.appending(path: "my_route.gpx")
         #expect(try String(contentsOf: file, encoding: .utf8) == "route")
@@ -62,6 +63,10 @@ final class ShellWebViewTests {
 
     @Test(arguments: [false, true])
     func `shows the page's alerts, even while the share sheet is closing`(sheetClosing: Bool) async throws {
+        defer {
+            shell.dismissPendingDialog()
+            shell.dismiss(animated: false)
+        }
         if sheetClosing {
             try await exportFile()
             try await waitUntil { self.shell.presentedViewController?.isBeingPresented == false }
@@ -70,6 +75,17 @@ final class ShellWebViewTests {
         // Late enough for this call to return before the alert pauses the page.
         _ = try await shell.webView.evaluateJavaScript("setTimeout(() => alert('Route uploaded'), 50); true")
         try await waitUntil { (self.shell.presentedViewController as? UIAlertController)?.message == "Route uploaded" }
+        shell.dismissPendingDialog()
+        try await waitUntil { self.shell.presentedViewController == nil }
+    }
+
+    @Test func `answers confirm dialogs with the user's choice`() async throws {
+        defer { shell.dismissPendingDialog(confirm: false) }
+        _ = try await shell.webView.evaluateJavaScript("window.__confirmed = null; setTimeout(() => { window.__confirmed = confirm('Delete route?'); }, 50); true")
+        try await waitUntil { (self.shell.presentedViewController as? UIAlertController)?.message == "Delete route?" }
+        shell.dismissPendingDialog(confirm: false)
+        try await waitUntil { self.shell.presentedViewController == nil }
+        #expect(try await shell.webView.evaluateJavaScript("window.__confirmed") as? Bool == false)
     }
 
     @Test func `offers Retry when the site can't be reached`() async throws {

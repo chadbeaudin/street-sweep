@@ -21,13 +21,19 @@ struct NavigationPolicy {
     }
 
     func isSameSite(_ url: URL) -> Bool {
-        url.scheme?.lowercased() == base.scheme?.lowercased()
-            && url.host()?.lowercased() == base.host()?.lowercased()
-            && Self.effectivePort(url) == Self.effectivePort(base)
+        guard let scheme = url.scheme, let host = url.host() else { return false }
+        return isSameOrigin(scheme: scheme, host: host, port: url.port ?? 0)
     }
 
-    private static func effectivePort(_ url: URL) -> Int {
-        url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80)
+    func isSameOrigin(scheme: String, host: String, port: Int) -> Bool {
+        scheme.lowercased() == base.scheme?.lowercased()
+            && host.lowercased() == base.host()?.lowercased()
+            && Self.effectivePort(port, scheme: scheme) == Self.effectivePort(base.port ?? 0, scheme: base.scheme)
+    }
+
+    private static func effectivePort(_ port: Int, scheme: String?) -> Int {
+        if port > 0 { return port }
+        return scheme?.lowercased() == "https" ? 443 : 80
     }
 
     private static func isHost(_ host: String, orSubdomainOf domain: String) -> Bool {

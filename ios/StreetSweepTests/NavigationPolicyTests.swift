@@ -48,4 +48,12 @@ struct NavigationPolicyTests {
         #expect(!local.isSameSite(URL(string: "http://localhost/")!))
         #expect(!local.isSameSite(URL(string: "https://localhost:3888/")!))
     }
+
+    @Test func `same-origin check matches WKSecurityOrigin defaults and rejects mismatches`() {
+        #expect(policy.isSameOrigin(scheme: "https", host: "streetsweep.fly.dev", port: 0))
+        #expect(policy.isSameOrigin(scheme: "HTTPS", host: "STREETSWEEP.fly.dev", port: 443))
+        #expect(!policy.isSameOrigin(scheme: "http", host: "streetsweep.fly.dev", port: 0))
+        #expect(!policy.isSameOrigin(scheme: "https", host: "streetsweep.fly.dev", port: 8443))
+        #expect(!policy.isSameOrigin(scheme: "https", host: "evil.example", port: 0))
+    }
 }
