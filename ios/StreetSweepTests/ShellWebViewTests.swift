@@ -12,6 +12,8 @@ final class ShellWebViewTests {
 
     init() async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        // The app's own window loads the live site, whose location prompt would block sign-in here.
+        scene.windows.forEach { $0.rootViewController = nil }
         window = UIWindow(windowScene: scene)
         window.rootViewController = shell
         window.makeKeyAndVisible()
@@ -54,9 +56,34 @@ final class ShellWebViewTests {
         #expect(try String(contentsOf: file, encoding: .utf8) == "route")
     }
 
+    @Test func `imports the route file picked in the file browser`() async throws {
+        defer { shell.dismiss(animated: false) }
+        _ = try await shell.webView.evaluateJavaScript("""
+            window.__picked = null;
+            const input = document.createElement('input');
+            input.type = 'file'; input.accept = '.gpx,.tcx,.fit';
+            input.onchange = async () => { window.__picked = input.files[0].name + ':' + await input.files[0].text(); };
+            document.body.appendChild(input); input.click(); true
+            """)
+        try await waitUntil { self.shell.presentedViewController is UIDocumentPickerViewController }
+        let picker = try #require(shell.presentedViewController as? UIDocumentPickerViewController)
+        let file = try ExportFiles().destination(for: "picked.gpx")
+        try "route".write(to: file, atomically: true, encoding: .utf8)
+        shell.documentPicker(picker, didPickDocumentsAt: [file])
+        var picked: String?
+        for _ in 0..<50 where picked == nil {
+            try await Task.sleep(for: .milliseconds(100))
+            picked = try await shell.webView.evaluateJavaScript("window.__picked") as? String
+        }
+        #expect(picked == "picked.gpx:route")
+    }
+
     @Test func `opens Strava sign-in outside the WebView`() async throws {
         _ = try await shell.webView.evaluateJavaScript("location.href = 'https://www.strava.com/api/v3/oauth/authorize?client_id=1'; true")
         try await waitUntil { self.shell.authSession != nil }
+        // A session iOS refuses to show is gone again right away.
+        try await Task.sleep(for: .seconds(1))
+        #expect(shell.authSession != nil)
         #expect(shell.webView.url?.host() == Bundle.main.baseURL.host())
         shell.authSession?.cancel()
     }

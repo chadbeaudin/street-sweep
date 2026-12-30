@@ -1,5 +1,6 @@
 import AuthenticationServices
 import UIKit
+import UniformTypeIdentifiers
 import WebKit
 
 final class ShellViewController: UIViewController {
@@ -13,6 +14,7 @@ final class ShellViewController: UIViewController {
     private var downloads: [WKDownload: URL] = [:]
     private var reloads = ReloadLimiter(maxReloads: 2, window: 60)
     private var pendingDialog: (alert: UIAlertController, answer: (Bool) -> Void)?
+    private var pendingImport: CheckedContinuation<[URL]?, Never>?
 
     init(baseURL: URL) {
         self.baseURL = baseURL
@@ -294,10 +296,37 @@ extension ShellViewController: WKUIDelegate {
         }
     }
 
+    // WebKit's own menu also offers photos and the camera, since it doesn't know route files.
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
+        let types = ["gpx", "tcx", "fit"].compactMap { UTType(filenameExtension: $0) }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        picker.delegate = self
+        finishImport(with: nil)
+        return await withCheckedContinuation { continuation in
+            pendingImport = continuation
+            presentOnTop(picker, onDrop: { [weak self] in self?.finishImport(with: nil) })
+        }
+    }
+
+    private func finishImport(with files: [URL]?) {
+        pendingImport?.resume(returning: files)
+        pendingImport = nil
+    }
+
     // iOS asks for the app's own location permission; this skips a second prompt for the site.
     @available(iOS 27.0, macCatalyst 27.0, *)
     func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
         let sameSite = policy.isSameOrigin(scheme: origin.protocol, host: origin.host, port: origin.port)
         decisionHandler(sameSite && frame.isMainFrame ? .grant : .deny)
+    }
+}
+
+extension ShellViewController: UIDocumentPickerDelegate {
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        finishImport(with: urls)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finishImport(with: nil)
     }
 }
