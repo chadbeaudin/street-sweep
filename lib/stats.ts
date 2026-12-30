@@ -104,7 +104,7 @@ const MOUNTAIN_BIKE_FRAME_TYPE = 1;
 export function isMountainBikeRide(type: string, gearId: string, gearFrameTypes: Map<string, number>): boolean {
     const frameType = gearFrameTypes.get(gearId);
     if (frameType !== undefined) return frameType === MOUNTAIN_BIKE_FRAME_TYPE;
-    return type?.toLowerCase() === 'mountainbikeride';
+    return ['mountainbikeride', 'emountainbikeride'].includes(type?.toLowerCase());
 }
 
 // Splits real-world rides into mountain bike vs everything else (road and
@@ -306,6 +306,7 @@ const BIKING_TYPES = new Set([
     'ebikeride',
     'gravelride',
     'mountainbikeride',
+    'emountainbikeride',
     'velomobile',
     'handcycle'
 ]);

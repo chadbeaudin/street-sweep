@@ -1,4 +1,4 @@
-import { StreetGraph, pointInPolygon, pointInAnyPolygon, pointNearOrInPolygon, getPolygonBounds, trimBridgeOverlap, applyEndpointSnap, filterRiddenRoadsToBbox, graphCacheSize } from './graph';
+import { StreetGraph, pointInPolygon, pointInAnyPolygon, pointNearOrInPolygon, getPolygonBounds, applyEndpointSnap, filterRiddenRoadsToBbox, graphCacheSize } from './graph';
 import { isRoutableHighway } from './highwayFilter';
 import { OverpassResponse } from './types';
 import { polylineSetFingerprint } from './riddenRoads';
@@ -307,10 +307,8 @@ describe('StreetGraph', () => {
 
         // No backtrack: just the 5 manual-route points, not a detour doubling
         // back over the node4-node5 edge to "fix" a phantom parity mismatch.
-        expect(circuit.length).toBe(5);
-        // Ends at the endpoint's own mid-edge click position (existing
-        // endpoint-truncation behavior), not doubled back past it to node 5.
-        expect(circuit[circuit.length - 1].lon).toBeCloseTo(0.0031, 9);
+        // The route ends where it was drawn to, whatever else is sent as its end (#377).
+        expect(circuit.map(p => p.lon)).toEqual([0, 0.001, 0.002, 0.003, 0.004]);
     });
 
     test('regression: does not mark a crossing street mandatory when a manual route starts exactly at an intersection', () => {
@@ -389,13 +387,8 @@ describe('StreetGraph', () => {
 
         const result = graph.solveCPP(undefined, undefined, manualRoute);
 
-        // Without the fix, requiredEdges is empty and solveCPP returns just
-        // the raw manualRoute points (length 2). The circuit must reach
-        // node 2 at lon=0.01 to prove edge 1-2 was traversed.
-        const reachesNode2 = result.some(p =>
-            Math.abs(p.lon - 0.01) < 1e-9 && Math.abs(p.lat) < 1e-9
-        );
-        expect(reachesNode2).toBe(true);
+        // Exactly the clicked stretch of edge 1-2, not all the way to node 2 and back (#364).
+        expect(result).toEqual([{ lat: 0, lon: 0.001 }, { lat: 0, lon: 0.002 }]);
 
         // Side street 1-3 must NOT be traversed — it was not part of either
         // waypoint's snapped edge.
@@ -644,16 +637,15 @@ describe('StreetGraph', () => {
         expect(distFromEntry).toBeGreaterThan(0.001);
     });
 
-    test('#64 (entry side): mixed-mode area entry also prefers a natural odd-degree node, with the redundant bridge overlap trimmed', () => {
+    test('#64 (entry side): mixed-mode area entry also prefers a natural odd-degree node, without repeating it', () => {
         // Straight line D-E-F: D and F are naturally odd (dead-end-ish, degree 1),
         // interior E is naturally even (degree 2). The manual approach arrives right
         // at E. E is a true cut vertex here (D is only reachable via E), so the rider
         // must still physically pass through E twice no matter which node the CPP
         // treats as its abstract start — that part is unavoidable. What IS fixable is
-        // the pure algorithmic artifact: without trimming, the entry bridge and the
-        // area path each independently produce a point at D, so D appears twice
-        // consecutively (D, D) with zero distance between — a no-op duplicate that
-        // trimBridgeOverlap should remove.
+        // the pure algorithmic artifact: the entry bridge and the area path each
+        // independently produce a point at D, so D would appear twice consecutively
+        // (D, D) with zero distance between.
         const mockData: OverpassResponse = {
             version: 0.6,
             generator: 'test',
@@ -680,6 +672,25 @@ describe('StreetGraph', () => {
             const same = result[i].lat === result[i - 1].lat && result[i].lon === result[i - 1].lon;
             expect(same).toBe(false);
         }
+    });
+
+    test('riding in to a dead end and back out follows the street block by block (#377)', () => {
+        // The area is a dead-end street 1-2-3. Its closed end (1) is nearest to the start (5),
+        // but the only way there is round by 4 and 3, so it is ridden in and back out.
+        const at: Record<number, [number, number]> = { 1: [0, 0], 2: [0, 0.001], 3: [0, 0.002], 4: [0.001, 0.002], 5: [0.001, 0] };
+        graph.buildFromOSM({
+            version: 0.6, generator: 'test', osm3s: { timestamp_osm_base: '', copyright: '' },
+            elements: [
+                ...Object.entries(at).map(([id, [lat, lon]]) => ({ type: 'node' as const, id: +id, lat, lon })),
+                { type: 'way' as const, id: 20, nodes: [1, 2, 3, 4, 5], tags: { highway: 'residential' } },
+            ],
+        });
+        const route = graph.solveOrderedLegs([{
+            approachStart: { lat: 0.001, lon: 0 }, approachRoute: [], exitRoute: [], polygons: [],
+            boxes: [{ north: 0.0001, south: -0.0001, east: 0.002, west: 0 }],
+        }]);
+        const steps = route.map(p => Object.keys(at).find(id => at[+id][0] === p.lat && at[+id][1] === p.lon));
+        expect(steps).toEqual(['5', '4', '3', '2', '1', '2', '3', '4']);
     });
 
     test('#64 (exit side): mixed-mode area targets a real subsequent waypoint instead of an arbitrary geometric corner', () => {
@@ -782,30 +793,6 @@ describe('StreetGraph', () => {
             tailDist += dist(result[i], result[i + 1]);
         }
         expect(tailDist).toBeLessThan(50);
-    });
-
-    describe('trimBridgeOverlap', () => {
-        const p = (lat: number, lon: number) => ({ lat, lon });
-
-        it('trims a bridge that exactly retraces the path\'s leading edge', () => {
-            // Bridge arrives at D via E; path immediately leaves D back through E.
-            const bridge = [p(0, 0.001), p(0, 0)]; // E -> D
-            const path = [p(0, 0), p(0, 0.001), p(0, 0.002)]; // D -> E -> F
-            const result = trimBridgeOverlap(bridge, path);
-            expect(result).toEqual([p(0, 0.001)]); // just E; D dropped as redundant with path[0]
-        });
-
-        it('does not trim when the bridge does not overlap the path', () => {
-            const bridge = [p(1, 1), p(0, 0)];
-            const path = [p(0, 0), p(0, 0.001), p(0, 0.002)];
-            const result = trimBridgeOverlap(bridge, path);
-            expect(result).toEqual(bridge);
-        });
-
-        it('leaves short bridges/paths untouched', () => {
-            expect(trimBridgeOverlap([], [])).toEqual([]);
-            expect(trimBridgeOverlap([p(0, 0)], [p(0, 0), p(0, 1)])).toEqual([p(0, 0)]);
-        });
     });
 
     test('rotates circuit to start at startNode', () => {
@@ -2183,6 +2170,16 @@ describe('one-way streets (#82)', () => {
         const g = build(way(10, [1, 2, 5], { oneway: 'yes' }), way(11, [5, 6, 1]));
         const route = g.repairOnewayViolations(['5', '2', '1'], new Set(['1|2', '2|5']));
         expect(route).toEqual(['5', '6', '1', '2', '5', '6', '1']);
+    });
+
+    test('a one-way street is still ridden when the detour does not come near it (#379)', () => {
+        // As above, but with a shorter way back from 2 that leaves out 2 -> 5.
+        const g = build(way(10, [1, 2, 5], { oneway: 'yes' }), way(11, [5, 6, 1]), way(12, [2, 3, 4, 1]));
+        const route = g.repairOnewayViolations(['5', '2', '1'], new Set(['1|2', '2|5']));
+        const steps = route.slice(1).map((to, i) => `${route[i]}>${to}`);
+        expect(steps).toEqual(expect.arrayContaining(['1>2', '2>5']));
+        expect(steps.filter(s => { const [a, b] = s.split('>'); return !g.graph.getLink(a, b); })).toEqual([]);
+        expect([route[0], route.at(-1)]).toEqual(['5', '1']);
     });
 
     test('a two-way trail is left untouched', () => {

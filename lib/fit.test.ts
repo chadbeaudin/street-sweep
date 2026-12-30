@@ -232,3 +232,14 @@ describe('edge cases', () => {
         expect(msgs.lapMesgs[0].totalAscent).toBeCloseTo(10, 0);
     });
 });
+
+describe('route names', () => {
+    const courseName = (name: string) => decode(sampleRoute, name).courseMesgs[0].name;
+    it('keeps accents and emoji readable', () => {
+        expect(courseName('Café Über 🚲')).toBe('Café Über 🚲');
+    });
+    it('cuts a long name between characters', () => {
+        expect(courseName('A'.repeat(40))).toBe('A'.repeat(30));
+        expect(courseName('é'.repeat(29) + 'x')).toBe('é'.repeat(15));
+    });
+});

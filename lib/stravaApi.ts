@@ -21,10 +21,13 @@ export function describeRateLimit(headers: Headers | undefined): string | null {
 // Activity, gear and athlete ids become ":id" so lines for different rides read alike.
 const endpointOf = (url: string) => new URL(url).pathname.replace(/\/\d+(?=\/|$)/g, '/:id');
 
+const STRAVA_ORIGIN = 'https://www.strava.com';
+
 export async function stravaFetch(url: string, init?: RequestInit): Promise<Response> {
     let res: Response;
     try {
-        res = await fetch(url, init);
+        // STRAVA_URL points the browser tests at a stand-in, so they can never reach a real account.
+        res = await fetch(process.env.STRAVA_URL ? url.replace(STRAVA_ORIGIN, process.env.STRAVA_URL) : url, init);
     } catch (e) {
         recordExternalCall('strava', 'error');
         throw e;

@@ -5,9 +5,12 @@ import { Client } from 'pg';
 import { encryptToken } from '../lib/tokenCrypto';
 import { haversineM } from '../lib/geometry';
 import { computeRiderInsights } from '../lib/statsInsights';
-import { E2E_ATHLETE_ID, E2E_SESSION_TOKEN } from './env';
+import { E2E_ATHLETE_ID, E2E_ENV, E2E_SESSION_TOKEN } from './env';
 
-const USER_ID = 'e2e-user';
+export interface Rider { userId: string; athleteId: string; sessionToken: string; name: string; firstActivityId: number }
+
+// The rider the original smoke tests share. Other tests get one each from the `rider` fixture (e2e/app.ts).
+const SHARED_RIDER: Rider = { userId: 'e2e-user', athleteId: E2E_ATHLETE_ID, sessionToken: E2E_SESSION_TOKEN, name: 'E2E Rider', firstActivityId: 1000 };
 
 interface FixtureWay { id: number; tags?: { name?: string }; geometry: { lat: number; lon: number }[] }
 
@@ -21,10 +24,33 @@ export function fixtureRides(): { id: number; name: string; poly: [number, numbe
         .map((w, i) => ({ id: 1000 + i, name: w.tags?.name ?? `E2E ride ${i + 1}`, poly: w.geometry.map(g => [g.lat, g.lon] as [number, number]) }));
 }
 
+// One ride along each unbroken stretch of the named streets.
+export function ridesAlong(streets: string[]): ReturnType<typeof fixtureRides> {
+    const { elements } = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'osm.json'), 'utf8')) as { elements: FixtureWay[] };
+    return streets.flatMap(name => {
+        const left = elements.filter(w => w.tags?.name === name).map(w => w.geometry.map(g => [g.lat, g.lon] as [number, number]));
+        const stretches: [number, number][][] = [];
+        while (left.length > 0) {
+            let line = left.pop()!;
+            for (let i = 0; i < left.length; i++) {
+                const same = (p: [number, number], q: [number, number]) => p[0] === q[0] && p[1] === q[1];
+                const joins = [left[i], [...left[i]].reverse()].flatMap(part => same(line.at(-1)!, part[0]) ? [[...line, ...part.slice(1)]] : same(part.at(-1)!, line[0]) ? [[...part, ...line.slice(1)]] : []);
+                if (joins.length === 0) continue;
+                line = joins[0];
+                left.splice(i, 1);
+                i = -1; // the longer line may now reach one skipped before
+            }
+            stretches.push(line);
+        }
+        return stretches.map(poly => ({ name, poly }));
+    }).map((ride, i) => ({ id: 1000 + i, ...ride }));
+}
+
 // Enough of a stats payload for the Stats panel to render; the Eddington numbers are what the leaderboard reads.
 export function seededStats() {
     const e = (value: number) => ({ value, nextTarget: value + 1, daysNeeded: 1 });
     return {
+        version: CURRENT_STATS,
         totalActivities: 2,
         insights: {
             ...computeRiderInsights([]),
@@ -33,11 +59,27 @@ export function seededStats() {
     };
 }
 
-export async function seed() {
-    const rides = fixtureRides();
+// Newer than any real version, so the worker leaves these numbers alone.
+const CURRENT_STATS = 9999;
+
+// Marks a rider's stats as calculated by an older version, which queues a fresh calculation when they are next opened.
+export async function outdateStats({ athleteId }: Rider) {
+    const db = new Client({ connectionString: E2E_ENV.DATABASE_URL });
+    await db.connect();
+    try {
+        await db.query(`UPDATE stats_cache SET stats = jsonb_set(stats::jsonb, '{version}', '1') WHERE "athleteId" = $1`, [athleteId]);
+    } finally {
+        await db.end();
+    }
+}
+
+export const seed = () => seedRider(SHARED_RIDER);
+
+export async function seedRider(rider: Rider, rides = fixtureRides()) {
+    const { userId, athleteId, sessionToken, name, firstActivityId } = rider;
     // Rides older than the 14-day stream window and with detail rows already stored, so no Strava call is made.
-    const activities = rides.map(r => ({
-        id: r.id,
+    const activities = rides.map((r, i) => ({
+        id: firstActivityId + i,
         name: r.name,
         map: { summary_polyline: polyline.encode(r.poly) },
         start_date: '2026-01-15T16:00:00Z',
@@ -49,34 +91,38 @@ export async function seed() {
     }));
 
     // Plain SQL: the generated Prisma client is ESM-only and won't load in Playwright's runner.
-    const db = new Client({ connectionString: process.env.DATABASE_URL });
+    const db = new Client({ connectionString: E2E_ENV.DATABASE_URL });
     await db.connect();
     try {
-        await db.query('DELETE FROM users WHERE id = $1', [USER_ID]);
-        await db.query('INSERT INTO users (id, name, "athleteId") VALUES ($1, $2, $3)', [USER_ID, 'E2E Rider', E2E_ATHLETE_ID]);
+        await db.query('DELETE FROM users WHERE id = $1', [userId]);
+        // A local database keeps what the last run left behind.
+        await db.query('DELETE FROM ridden_roads_tiles WHERE "athleteKey" = $1', [athleteId]);
+        await db.query('DELETE FROM ridden_roads_jobs WHERE "athleteId" = $1', [athleteId]);
+        await db.query('DELETE FROM strava_sync_events WHERE "athleteId" = $1', [athleteId]);
+        await db.query('INSERT INTO users (id, name, "athleteId") VALUES ($1, $2, $3)', [userId, name, athleteId]);
         await db.query(
             'INSERT INTO accounts (id, "userId", type, provider, "providerAccountId", refresh_token, scope) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-            ['e2e-account', USER_ID, 'oauth', 'strava', E2E_ATHLETE_ID, encryptToken('e2e-refresh-token'), 'read,activity:read'],
+            [`${userId}-account`, userId, 'oauth', 'strava', athleteId, encryptToken(`refresh-${athleteId}`), 'read,activity:read'],
         );
         await db.query(
             'INSERT INTO sessions (id, "sessionToken", "userId", expires) VALUES ($1, $2, $3, $4)',
-            ['e2e-session', E2E_SESSION_TOKEN, USER_ID, new Date(Date.now() + 24 * 60 * 60 * 1000)],
+            [`${userId}-session`, sessionToken, userId, new Date(Date.now() + 24 * 60 * 60 * 1000)],
         );
         await db.query(
-            `INSERT INTO strava_activity_cache ("athleteId", activities, "syncedAt") VALUES ($1, $2, now())
-             ON CONFLICT ("athleteId") DO UPDATE SET activities = EXCLUDED.activities, "syncedAt" = now()`,
-            [E2E_ATHLETE_ID, JSON.stringify(activities)],
+            `INSERT INTO strava_activity_cache ("athleteId", activities, "syncedAt", "fullSyncedAt") VALUES ($1, $2, now(), now())
+             ON CONFLICT ("athleteId") DO UPDATE SET activities = EXCLUDED.activities, "syncedAt" = now(), "fullSyncedAt" = now()`,
+            [athleteId, JSON.stringify(activities)],
         );
         await db.query(
             `INSERT INTO stats_cache ("athleteId", stats) VALUES ($1, $2)
              ON CONFLICT ("athleteId") DO UPDATE SET stats = EXCLUDED.stats`,
-            [E2E_ATHLETE_ID, JSON.stringify(seededStats())],
+            [athleteId, JSON.stringify(seededStats())],
         );
         for (const a of activities) {
             await db.query(
                 `INSERT INTO strava_activity_detail ("activityId", "athleteId", polyline) VALUES ($1, $2, '')
                  ON CONFLICT ("activityId") DO UPDATE SET "athleteId" = EXCLUDED."athleteId", polyline = ''`,
-                [String(a.id), E2E_ATHLETE_ID],
+                [String(a.id), athleteId],
             );
         }
     } finally {

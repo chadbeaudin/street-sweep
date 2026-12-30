@@ -14,7 +14,7 @@ import { enqueueAthleteSync } from './athleteSyncQueue';
 import { creditMatchingActivities } from './routeCredit';
 import { forwardToBridge } from './bridgeForward';
 import { incrementMetric, recordJobRun } from './metrics';
-import { decryptJobCreds, refreshRiddenRoadsInBackground, riddenRoadsCacheKey, tilesForBbox, ActivityMode, Creds } from './riddenRoadsRefresh';
+import { decryptJobCreds, refreshRiddenRoadsInBackground, riddenRoadsCacheKey, tilesForBbox, TILE, ActivityMode, Creds } from './riddenRoadsRefresh';
 
 const ts = () => `[${new Date().toTimeString().slice(0, 8)}]`;
 
@@ -86,9 +86,16 @@ function modesOf(activity: StravaActivity): ActivityMode[] {
 
 function tilesOf(activity: StravaActivity): string[] {
     const tiles = new Set<string>();
-    for (const [lat, lon] of polyline.decode(activity.map.summary_polyline)) {
-        for (const t of tilesForBbox({ south: lat, north: lat, west: lon, east: lon })) tiles.add(t);
-    }
+    const track = polyline.decode(activity.map.summary_polyline) as [number, number][];
+    track.forEach(([lat, lon], i) => {
+        // Points can be miles apart on a straight road, so step along the line between them.
+        const [fromLat, fromLon] = track[Math.max(0, i - 1)];
+        const steps = Math.max(1, Math.ceil(Math.max(Math.abs(lat - fromLat), Math.abs(lon - fromLon)) / (TILE / 2)));
+        for (let s = 1; s <= steps; s++) {
+            const at = { lat: fromLat + (lat - fromLat) * s / steps, lon: fromLon + (lon - fromLon) * s / steps };
+            for (const t of tilesForBbox({ south: at.lat, north: at.lat, west: at.lon, east: at.lon })) tiles.add(t);
+        }
+    });
     return [...tiles];
 }
 

@@ -45,7 +45,7 @@ function makeMockGraph(overrides: Partial<Record<string, any>> = {}) {
         getTraversalPenalties: jest.fn().mockReturnValue(new Map<string, number>()),
         buildRiddenPenaltyMap: jest.fn().mockReturnValue(new Map<string, number>()),
         findClosestPointOnEdge: jest.fn(),
-        findClosestTargetCapped: jest.fn(),
+        findPathBetweenSnaps: jest.fn(),
         findClosestReachablePointOnEdge: jest.fn(),
         ...overrides,
     };
@@ -120,15 +120,12 @@ describe('POST /api/step', () => {
         const findClosestPointOnEdge = jest.fn()
             .mockReturnValueOnce({ lat: 47.6015, lon: -117.4, u: 'n2', v: 'n3', t: 0.5 })
             .mockReturnValueOnce({ lat: 47.6005, lon: -117.4, u: 'n1', v: 'n2', t: 0.5 });
-        const findClosestTargetCapped = jest.fn().mockReturnValue({
-            targetId: 'n2',
-            path: [{ id: 'n2', idNext: 'n2', weight: 0 }],
-        });
+        const findPathBetweenSnaps = jest.fn().mockReturnValue({ startId: 'n2', targetId: 'n2', path: [] });
         const mockGraph = makeMockGraph({
             getTraversalPenalties: jest.fn().mockReturnValue(new Map([['n1->n2', 5]])),
             buildRiddenPenaltyMap: jest.fn().mockReturnValue(new Map([['n1->n2', 4], ['n2->n3', 4]])),
             findClosestPointOnEdge,
-            findClosestTargetCapped,
+            findPathBetweenSnaps,
         });
         (StreetGraph.findCachedGraphCovering as jest.Mock).mockReturnValue(mockGraph);
 
@@ -141,8 +138,8 @@ describe('POST /api/step', () => {
         }));
 
         expect(res.status).toBe(200);
-        expect(findClosestTargetCapped).toHaveBeenCalled();
-        const passedPenalties = findClosestTargetCapped.mock.calls[0][2] as Map<string, number>;
+        expect(findPathBetweenSnaps).toHaveBeenCalled();
+        const passedPenalties = findPathBetweenSnaps.mock.calls[0][2] as Map<string, number>;
         expect(passedPenalties.get('n1->n2')).toBe(20);
         expect(passedPenalties.get('n2->n3')).toBe(4);
         const body = await res.json();
@@ -155,13 +152,12 @@ describe('POST /api/step', () => {
         const findClosestPointOnEdge = jest.fn()
             .mockReturnValueOnce(disconnectedSnap)
             .mockReturnValueOnce({ lat: 47.6002, lon: -117.4, u: 'n1', v: 'n2', t: 0.2 });
-        const findClosestTargetCapped = jest.fn()
+        const findPathBetweenSnaps = jest.fn()
             .mockReturnValueOnce(null)
-            .mockReturnValueOnce(null)
-            .mockReturnValueOnce({ targetId: 'n2', path: [{ id: 'n1', idNext: 'n2', weight: 100 }] });
+            .mockReturnValueOnce({ startId: 'n1', targetId: 'n2', path: [{ id: 'n1', idNext: 'n2', weight: 100 }] });
         const mockGraph = makeMockGraph({
             findClosestPointOnEdge,
-            findClosestTargetCapped,
+            findPathBetweenSnaps,
             findClosestReachablePointOnEdge: jest.fn().mockReturnValue(reachableSnap),
         });
         (StreetGraph.findCachedGraphCovering as jest.Mock).mockReturnValue(mockGraph);

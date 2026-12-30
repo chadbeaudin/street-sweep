@@ -137,6 +137,13 @@ describe('POST /api/export/garmin — elevation payload', () => {
         expect(payload.totalDescent).toBe(20);
     });
 
+    it('ignores tiny bumps, which are noise in the map data rather than climbing', async () => {
+        const route = Array.from({ length: 101 }, (_, i) => [-104.70 + i * 0.001, 39.02, 100 + i * 0.2 + (i % 2) * 2]);
+        const { payload } = await callAndCapture(route);
+        expect(payload.totalAscent).toBeGreaterThan(15);
+        expect(payload.totalAscent).toBeLessThan(25);
+    });
+
     it('correctly splits ascent and descent on a mixed route', async () => {
         // +20m up, -15m down
         const route = [[-104.70, 39.02, 100], [-104.71, 39.03, 120], [-104.72, 39.04, 105]];

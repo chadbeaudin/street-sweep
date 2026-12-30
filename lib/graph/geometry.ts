@@ -68,23 +68,7 @@ export function pointNearOrInAnyPolygon(point: [number, number], polygons: [numb
     return polygons.some(polygon => pointNearOrInPolygon(point, polygon, bufferMeters));
 }
 
-export function filterRiddenRoadsToBbox(
-    riddenRoads: [number, number][][] | null | undefined,
-    bbox: { north: number, south: number, east: number, west: number },
-    paddingMeters: number = 50
-): [number, number][][] | null {
-    if (!riddenRoads || riddenRoads.length === 0) return riddenRoads ?? null;
-    const padLat = paddingMeters / 111320;
-    const cosLat = Math.cos(((bbox.north + bbox.south) / 2) * Math.PI / 180);
-    const padLon = paddingMeters / (111320 * Math.max(cosLat, 0.01));
-    const minLat = bbox.south - padLat;
-    const maxLat = bbox.north + padLat;
-    const minLon = bbox.west - padLon;
-    const maxLon = bbox.east + padLon;
-    return riddenRoads.filter(activity => activity.some(([lat, lon]) =>
-        lat >= minLat && lat <= maxLat && lon >= minLon && lon <= maxLon
-    ));
-}
+export { filterRiddenRoadsToBbox } from '../riddenRoads';
 
 export function applyEndpointSnap(
     coords: { lat: number; lon: number; hasConstruction?: boolean }[],
@@ -125,22 +109,4 @@ export function applyEndpointSnap(
         return [...coords, { lat: snap.lat, lon: snap.lon }];
     }
     return coords;
-}
-
-export function trimBridgeOverlap(
-    bridge: { lat: number; lon: number }[],
-    path: { lat: number; lon: number }[]
-): { lat: number; lon: number }[] {
-    if (bridge.length < 2 || path.length < 2) return bridge;
-    const key = (p: { lat: number; lon: number }) => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
-    let trimCount = 0;
-    const maxTrim = Math.min(bridge.length - 1, path.length - 1);
-    while (trimCount < maxTrim) {
-        const bridgeNode = bridge[bridge.length - 2 - trimCount];
-        const pathNode = path[1 + trimCount];
-        if (key(bridgeNode) !== key(pathNode)) break;
-        trimCount++;
-    }
-    if (trimCount === 0) return bridge;
-    return bridge.slice(0, bridge.length - trimCount);
 }

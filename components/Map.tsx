@@ -229,6 +229,9 @@ function MapRefCapture({ mapRef, onZoomChange }: { mapRef: React.MutableRefObjec
     return null;
 }
 
+// A press that barely moves is a click, not an area: the box would be too small to see.
+const MIN_AREA_DRAG_PX = 8;
+
 const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stravaRoads, precomputedRidden, matchedRiddenTiles, startPoint, isPickingStart, onStartPick, selectedPoints, onPointAdd, onPointMove, onPointMoveStart, onPointMoveEnd, onPointDelete, onRouteSegmentInsert, manualRoute, allRoads, isSelectionMode = false, isLassoMode = false, selectionBoxes, selectionPolygons, onSelectionChange, onSelectionPolygonChange, onSelectionModeChange, onLassoModeChange, isEraserMode = false, onRouteUpdate, preAreaPointCount, isImportedRoute = false, importedOverlay, fitBoundsRequest, suggestStart, onRouteHover, isMarkingRoads = false, markKind, preferredRoads, onPreferredRoadDelete, onAvoidPointAdd, avoidedRoads, avoidDraftPath, avoidDraftPoints, onAvoidRoadDelete, isAvoidEraserMode = false, onAvoidedRoadsChange }) => {
     const [drawingBox, setDrawingBox] = React.useState<{ north: number; south: number; east: number; west: number } | null>(null);
     const [drawingLasso, setDrawingLasso] = React.useState<[number, number][] | null>(null);
@@ -405,11 +408,12 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
         const end = L.point(e.clientX - rect.left, e.clientY - rect.top);
         const startLatLng = mapRef.current.containerPointToLatLng(selectionStartRef.current);
         const endLatLng = mapRef.current.containerPointToLatLng(end);
-        const box = bboxFromLatLngs(startLatLng, endLatLng);
-        onSelectionChange(box);
+        const isClick = selectionStartRef.current.distanceTo(end) < MIN_AREA_DRAG_PX;
         setDrawingBox(null);
         selectionStartRef.current = null;
         mapRef.current?.dragging.enable();
+        if (isClick) return;
+        onSelectionChange(bboxFromLatLngs(startLatLng, endLatLng));
         setTimeout(() => onSelectionModeChange?.(false), 100);
     }, [onSelectionChange, onSelectionModeChange]);
 
@@ -509,6 +513,10 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
     // Avoid-road eraser (#204): strokes show here as a preview until committed on pointer-up.
     const [eraserPreview, setEraserPreview] = React.useState<[number, number][][] | null>(null);
     const displayedAvoidedRoads = eraserPreview ?? avoidedRoads;
+
+    // Kept between renders: react-leaflet moves a marker back to its position whenever it gets a new
+    // array, so hovering the route while dragging a point snapped the point back to where it was.
+    const pointPositions = React.useMemo(() => selectedPoints.map(p => [p.lat, p.lon] as [number, number]), [selectedPoints]);
 
     const handleMapClick = useCallback((latlng: L.LatLng) => {
         if (isPickingStart) { onStartPick?.(latlng.lat, latlng.lng); return; }
@@ -906,7 +914,7 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
                     return (
                         <Marker
                             key={point.id}
-                            position={[point.lat, point.lon]}
+                            position={pointPositions[idx]}
                             icon={markerIcon}
                             draggable={true}
                             zIndexOffset={500}
