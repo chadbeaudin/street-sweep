@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
+import { useThemedHex } from './ThemeContext';
 import { StatsBarChart } from './StatsBarChart';
 import { StatsTimelinePanel, type RangeStep } from './StatsTimelinePanel';
 import { formatShortRange, monthRange } from '@/lib/statsTimeline';
@@ -235,6 +236,7 @@ function MiniBarChart({
 
 export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiometrics, onOpenBiometrics, activityMode, onSelectYear }: StatsInsightsPanelProps) {
     const { units } = useUnits();
+    const hex = useThemedHex();
     const [tab, setTab] = useState<InsightsTab>('overview');
     const [timelineRange, setTimelineRange] = useState<RangeStep | null>(null);
     const [drill, setDrill] = useState<DrillStep[]>([]);
@@ -1206,14 +1208,14 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                         <div className="h-32">
                                             <ResponsiveContainer width="100%" height="100%">
                                                 <LineChart data={efSeries.map(p => ({ ...p, label: formatMonthLabel(p.month), efRounded: Number(p.ef.toFixed(2)) }))} margin={{ top: 6, right: 12, left: 0, bottom: 0 }}>
-                                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
+                                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={hex('border', 'gray-200')} />
                                                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} />
                                                     <YAxis tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} width={34} domain={['dataMin - 0.1', 'dataMax + 0.1']} />
                                                     <Tooltip
                                                         formatter={value => [`${Number(value ?? 0).toFixed(2)} W/bpm`, 'Efficiency']}
                                                         contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #E5E7EB' }}
                                                     />
-                                                    <Line type="monotone" dataKey="efRounded" stroke="#059669" strokeWidth={2.5} dot={{ r: 3, fill: '#059669', strokeWidth: 0 }} activeDot={{ r: 5 }} />
+                                                    <Line type="monotone" dataKey="efRounded" stroke={hex('text', 'emerald-600')} strokeWidth={2.5} dot={{ r: 3, fill: hex('text', 'emerald-600'), strokeWidth: 0 }} activeDot={{ r: 5 }} />
                                                 </LineChart>
                                             </ResponsiveContainer>
                                         </div>
@@ -1291,14 +1293,14 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                     <div className="h-36">
                                         <ResponsiveContainer width="100%" height="100%">
                                             <LineChart data={chartData} margin={{ top: 6, right: 12, left: 0, bottom: 0 }}>
-                                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
+                                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={hex('border', 'gray-200')} />
                                                 <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} />
                                                 <YAxis tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} width={34} domain={['dataMin - 10', 'dataMax + 10']} />
                                                 <Tooltip
                                                     formatter={value => [`${value ?? 0} W`, 'FTP']}
                                                     contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #E5E7EB' }}
                                                 />
-                                                <Line type="monotone" dataKey="value" stroke="#4F46E5" strokeWidth={2.5} dot={{ r: 3.5, fill: '#4F46E5', strokeWidth: 0 }} activeDot={{ r: 5 }} />
+                                                <Line type="monotone" dataKey="value" stroke={hex('text', 'indigo-600')} strokeWidth={2.5} dot={{ r: 3.5, fill: hex('text', 'indigo-600'), strokeWidth: 0 }} activeDot={{ r: 5 }} />
                                             </LineChart>
                                         </ResponsiveContainer>
                                     </div>

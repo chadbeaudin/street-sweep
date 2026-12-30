@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { DARK_QUERY, THEME_KEY, parseThemePreference, resolveTheme, type ThemePreference } from '@/lib/theme';
+import { resolvedHex, type ColorRole } from '@/lib/themePalette';
 
 const ThemeContext = createContext<{ preference: ThemePreference | null; setPreference: (preference: ThemePreference) => void }>({
     preference: null,
@@ -37,3 +38,22 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 }
 
 export const useTheme = () => useContext(ThemeContext);
+
+// Charts set SVG colors as attributes, which the CSS-variable palette can't reach, so they follow the `.dark` class here.
+export function useIsDark(): boolean {
+    const [dark, setDark] = useState(false);
+    useEffect(() => {
+        const html = document.documentElement;
+        const read = () => setDark(html.classList.contains('dark'));
+        read();
+        const observer = new MutationObserver(read);
+        observer.observe(html, { attributes: true, attributeFilter: ['class'] });
+        return () => observer.disconnect();
+    }, []);
+    return dark;
+}
+
+export function useThemedHex(): (role: ColorRole, color: Parameters<typeof resolvedHex>[1]) => string {
+    const dark = useIsDark();
+    return (role, color) => resolvedHex(role, color, dark);
+}

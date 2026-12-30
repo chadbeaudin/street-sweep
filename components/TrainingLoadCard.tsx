@@ -7,6 +7,7 @@ import {
     ReferenceLine, ResponsiveContainer,
 } from 'recharts';
 import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
+import { useThemedHex } from './ThemeContext';
 import type { DailyEffortEntry } from '@/lib/statsInsights';
 import { computeTrainingLoad, type FormZoneKey } from '@/lib/trainingLoad';
 
@@ -43,6 +44,7 @@ export function TrainingLoadCard({
     maxHr,
     restingHr,
 }: TrainingLoadCardProps) {
+    const hex = useThemedHex();
     const summary = useMemo(
         () => computeTrainingLoad(dailyEffort, { ftpWatts, maxHr, restingHr }),
         [dailyEffort, ftpWatts, maxHr, restingHr],
@@ -137,7 +139,7 @@ export function TrainingLoadCard({
                 <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
                     <span className="text-[11px] font-semibold text-gray-600">Fitness · Fatigue · Form</span>
                     <div className="flex items-center gap-3 text-[10px] text-gray-500">
-                        <span className="inline-flex items-center gap-1"><span className="w-2.5 h-0.5 bg-indigo-600 rounded" />Fitness</span>
+                        <span className="inline-flex items-center gap-1"><span className="w-2.5 h-0.5 bg-current text-indigo-600 rounded" />Fitness</span>
                         <span className="inline-flex items-center gap-1"><span className="w-2.5 h-0.5 bg-rose-500 rounded" />Fatigue</span>
                         <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2 bg-emerald-400/50 border border-emerald-500 rounded-sm" />Form</span>
                         <span className="inline-flex items-center gap-1"><span className="w-2 h-2 bg-indigo-200 rounded-sm" />Daily Load</span>
@@ -146,7 +148,7 @@ export function TrainingLoadCard({
                 <div className="h-48 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                         <ComposedChart data={summary.series} margin={{ top: 6, right: 6, left: -18, bottom: 0 }}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
+                            <CartesianGrid strokeDasharray="3 3" stroke={hex('border', 'gray-100')} />
                             <XAxis
                                 dataKey="date"
                                 tickFormatter={formatShortDate}
@@ -178,12 +180,12 @@ export function TrainingLoadCard({
                                     fontSize: '11px',
                                 }}
                             />
-                            <ReferenceLine yAxisId="form" y={0} stroke="#d1d5db" strokeDasharray="3 3" />
+                            <ReferenceLine yAxisId="form" y={0} stroke={hex('border', 'gray-300')} strokeDasharray="3 3" />
                             <Bar
                                 yAxisId="load"
                                 dataKey="load"
                                 name="Daily Load"
-                                fill="#c7d2fe"
+                                fill={hex('bg', 'indigo-200')}
                                 opacity={0.6}
                                 radius={[2, 2, 0, 0]}
                                 barSize={4}
@@ -204,7 +206,7 @@ export function TrainingLoadCard({
                                 type="monotone"
                                 dataKey="fitness"
                                 name="Fitness"
-                                stroke="#4f46e5"
+                                stroke={hex('text', 'indigo-600')}
                                 strokeWidth={2}
                                 dot={false}
                             />
