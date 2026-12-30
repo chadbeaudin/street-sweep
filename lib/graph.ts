@@ -6,7 +6,7 @@ import { OSMWay, OSMNode, OverpassResponse } from './types';
 import { isRoutableHighway, bicycleTravelDirection } from './highwayFilter';
 import { haversineM } from './geometry';
 import { polylineSetFingerprint } from './riddenRoads';
-import { legalSnapEnds, type EdgeSnap } from './stepPath';
+import { buildStepPathCoords, legalSnapEnds, sameEdgePath, type EdgeSnap } from './stepPath';
 import { recordCacheLookup } from './metrics';
 import { SizedCache } from './sizedCache';
 import { UserFacingError } from './apiErrors';
@@ -108,6 +108,8 @@ export function graphCacheSize(): number {
 
 // Default penalty for previously-ridden roads. Can be overridden per-request.
 const DEFAULT_RIDDEN_PENALTY = 15;
+// The same for going from one point to the next, which has no area to keep it close by.
+export const DEFAULT_POINT_ROUTE_PENALTY = 4;
 // Preferring unridden streets may make a leg this many times longer, no more.
 const PENALTY_DETOUR_CAP = 1.3;
 // A street with a bike lane counts as this much of its length.
@@ -704,14 +706,19 @@ export class StreetGraph {
                     // at an intersection is shared by all roads meeting there, so it
                     // cannot prove the rider actually traveled *this* segment.
                     let pX = point[1] * cosLat, pY = point[0];
-                    const alongEdge = () => lenSq === 0 ? 0 : Math.max(0, Math.min(1, ((pX - uX) * dx + (pY - uY) * dy) / lenSq));
-                    let t = alongEdge();
-                    for (let meters = 2; isShort && meters < point[3] && (t < tExclusion || t > 1 - tExclusion); meters += 2) {
+                    let along = lenSq === 0 ? 0 : ((pX - uX) * dx + (pY - uY) * dy) / lenSq;
+                    if (isShort && point[3] > 0 && (along < tExclusion || along > 1 - tExclusion)) {
+                        // Where the ride on from this point first comes between the exclusions, if it does.
                         const heading = point[2] * Math.PI / 180;
-                        pX = point[1] * cosLat + Math.sin(heading) * meters / 111320;
-                        pY = point[0] + Math.cos(heading) * meters / 111320;
-                        t = alongEdge();
+                        const stepX = Math.sin(heading) / 111320, stepY = Math.cos(heading) / 111320;
+                        const target = along < tExclusion ? tExclusion : 1 - tExclusion;
+                        const meters = (target - along) * lenSq / (stepX * dx + stepY * dy);
+                        if (!(meters > 0 && meters < point[3])) continue;
+                        pX += stepX * meters;
+                        pY += stepY * meters;
+                        along = target;
                     }
+                    const t = Math.max(0, Math.min(1, along));
                     if (t < tExclusion || t > 1 - tExclusion) continue;
                     const closestLat = uY + t * dy;
                     const closestLon = (uX + t * dx) / cosLat;
@@ -1421,10 +1428,26 @@ export class StreetGraph {
         const penalized = search(penalizedLinks);
         // As in findClosestTargetCapped: preferring new streets must not turn into a long loop.
         const direct = penalized && penalizedLinks ? search() : null;
-        const plainCost = (p: NonNullable<typeof penalized>) => p.path.reduce((sum, seg) => sum + cost(seg.id, seg.idNext, new Map()), 0);
+        // The stretches of block at either end count too, or a long way round to the far corner looks short.
+        const plain = new Map<string, number>();
+        const plainCost = (p: NonNullable<typeof penalized>) => share(from, p.sourceId) * cost(across(from, p.sourceId), p.sourceId, plain)
+            + p.path.reduce((sum, seg) => sum + cost(seg.id, seg.idNext, plain), 0)
+            + share(to, p.targetId) * cost(p.targetId, across(to, p.targetId), plain);
         const useDirect = penalized && direct && plainCost(direct) > 0 && plainCost(penalized) > plainCost(direct) * PENALTY_DETOUR_CAP;
         const chosen = useDirect ? direct : penalized;
         return chosen && { startId: chosen.sourceId, targetId: chosen.targetId, path: chosen.path };
+    }
+
+    // From one point to the next as when points are placed by hand: over unridden streets, unless
+    // that makes it much longer than going straight there.
+    private rideBetween(from: { lat: number, lon: number }, to: { lat: number, lon: number }, riddenPenalty: number): { lat: number, lon: number }[] {
+        const start = this.findClosestPointOnEdge(from.lat, from.lon), end = this.findClosestPointOnEdge(to.lat, to.lon);
+        if (!start || !end) return [];
+        const nodeAt = (id: string) => this.graph.getNode(id)?.data;
+        const sameBlock = sameEdgePath(start, end, nodeAt, (a, b) => !!this.graph.getLink(a, b));
+        const found = sameBlock ? null : this.findPathBetweenSnaps(start, end, this.buildRiddenPenaltyMap(riddenPenalty));
+        const path = sameBlock ?? (found ? buildStepPathCoords(start, end, found.startId, found.targetId, found.path, nodeAt) : []);
+        return path.map(([lon, lat]) => ({ lat, lon }));
     }
 
     public findClosestTarget(
@@ -1993,8 +2016,8 @@ export class StreetGraph {
     // One "walk the approach points, sweep the areas, walk on to the exit points"
     // leg. solveCPP's mixed mode is a single leg; solveOrderedLegs chains several so
     // points and areas are ridden in the order they were drawn (#52). Without an
-    // approachStart the leg begins at the sweep itself. Returns null when the areas
-    // can't be swept at all.
+    // approachStart the leg begins at the sweep itself. With nothing left to sweep it
+    // is only the ride between its points, if it has any.
     private *solveMixedLeg(
         approachStart: { lat: number, lon: number } | undefined,
         approachRoute: [number, number][] | undefined,
@@ -2004,7 +2027,9 @@ export class StreetGraph {
         selectionPolygons: [number, number][][] | null | undefined,
         riddenPenalty: number,
         boxElasticityMeters: number,
-    ): Generator<void, { lat: number, lon: number, hasConstruction?: boolean }[] | null, void> {
+        pointRoutePenalty: number = DEFAULT_POINT_ROUTE_PENALTY,
+        onNothingToSweep?: () => void,
+    ): Generator<void, { lat: number, lon: number, hasConstruction?: boolean }[], void> {
         // The point the route actually enters the area from: the last pre-area
         // waypoint if there were intermediate stops, otherwise approachStart
         // itself. Distinct from approachStart, which is the route's very FIRST
@@ -2034,13 +2059,15 @@ export class StreetGraph {
         const areaEnd = realExitTarget ?? undefined;
         const returnToward = realExitTarget ? undefined : approachStart;
         const toCover = new Set<string>();
-        let areaPath = yield* this.solveCPPSteps(areaEntryReference, areaEnd, undefined, selectionBoxes, undefined, undefined, false, riddenPenalty, selectionPolygons, boxElasticityMeters, returnToward, toCover);
+        const areaPath = yield* this.solveCPPSteps(areaEntryReference, areaEnd, undefined, selectionBoxes, undefined, undefined, false, riddenPenalty, selectionPolygons, boxElasticityMeters, returnToward, toCover);
         if (areaPath.length === 0) {
-            // All area streets already ridden — re-solve including ridden roads so the
-            // route still physically connects through the area rather than cutting off.
-            areaPath = yield* this.solveCPPSteps(areaEntryReference, areaEnd, undefined, selectionBoxes, undefined, undefined, true, riddenPenalty, selectionPolygons, boxElasticityMeters, returnToward, toCover);
+            // Nothing left to ride here, so only go where the rider put points (#381).
+            onNothingToSweep?.();
+            const before = [...(approachStart ? [approachStart] : []), ...(approachRoute ?? []).map(p => ({ lat: p[1], lon: p[0] }))];
+            const after = exitRoute && exitRoute.length > 0 ? exitRoute.map(p => ({ lat: p[1], lon: p[0] })) : endPoint ? [endPoint] : [];
+            const across = before.length > 0 && after.length > 0 ? this.rideBetween(before[before.length - 1], after[0], pointRoutePenalty) : [];
+            return [...before, ...across, ...after].filter((p, i, all) => i === 0 || p.lat !== all[i - 1].lat || p.lon !== all[i - 1].lon);
         }
-        if (areaPath.length === 0) return null;
 
         // Walk pre-computed approach segments through any intermediate pre-area waypoints,
         // then bridge from the last approach point to the area entry.
@@ -2325,29 +2352,24 @@ export class StreetGraph {
     // Rides each leg in turn: the approach points, then that leg's areas, ending
     // at the next leg's first point, so a route like point → area → point → area
     // keeps its drawn order instead of sweeping every area in one pass (#52).
-    public solveOrderedLegs(legs: AreaLeg[], riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, boxElasticityMeters = 0): { lat: number, lon: number, hasConstruction?: boolean }[] {
-        return runToEnd(this.solveOrderedLegsSteps(legs, riddenPenalty, boxElasticityMeters));
+    // `riddenLegs` collects the legs whose areas had nothing left to ride.
+    public solveOrderedLegs(legs: AreaLeg[], riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, boxElasticityMeters = 0, pointRoutePenalty = DEFAULT_POINT_ROUTE_PENALTY, riddenLegs = new Set<AreaLeg>()): { lat: number, lon: number, hasConstruction?: boolean }[] {
+        return runToEnd(this.solveOrderedLegsSteps(legs, riddenPenalty, boxElasticityMeters, pointRoutePenalty, riddenLegs));
     }
 
-    public solveOrderedLegsAsync(legs: AreaLeg[], riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, boxElasticityMeters = 0): Promise<{ lat: number, lon: number, hasConstruction?: boolean }[]> {
-        return runInSlices(this.solveOrderedLegsSteps(legs, riddenPenalty, boxElasticityMeters));
+    public solveOrderedLegsAsync(legs: AreaLeg[], riddenPenalty: number = DEFAULT_RIDDEN_PENALTY, boxElasticityMeters = 0, pointRoutePenalty = DEFAULT_POINT_ROUTE_PENALTY, riddenLegs = new Set<AreaLeg>()): Promise<{ lat: number, lon: number, hasConstruction?: boolean }[]> {
+        return runInSlices(this.solveOrderedLegsSteps(legs, riddenPenalty, boxElasticityMeters, pointRoutePenalty, riddenLegs));
     }
 
-    private *solveOrderedLegsSteps(legs: AreaLeg[], riddenPenalty: number, boxElasticityMeters: number): Generator<void, { lat: number, lon: number, hasConstruction?: boolean }[], void> {
+    private *solveOrderedLegsSteps(legs: AreaLeg[], riddenPenalty: number, boxElasticityMeters: number, pointRoutePenalty: number, riddenLegs: Set<AreaLeg>): Generator<void, { lat: number, lon: number, hasConstruction?: boolean }[], void> {
         const route: { lat: number, lon: number, hasConstruction?: boolean }[] = [];
         for (const leg of legs) {
             const solved = yield* this.solveMixedLeg(
                 leg.approachStart, leg.approachRoute, leg.endPoint, leg.exitRoute,
                 leg.boxes.length > 0 ? leg.boxes : null, leg.polygons.length > 0 ? leg.polygons : null,
-                riddenPenalty, boxElasticityMeters,
+                riddenPenalty, boxElasticityMeters, pointRoutePenalty, () => riddenLegs.add(leg),
             );
-            // An area that can't be swept is skipped: keep the walk to it and on to the next point.
-            const part = solved ?? [
-                ...(leg.approachStart ? [leg.approachStart] : []),
-                ...leg.approachRoute.map(p => ({ lat: p[1], lon: p[0] })),
-                ...leg.exitRoute.map(p => ({ lat: p[1], lon: p[0] })),
-            ];
-            for (const pt of part) {
+            for (const pt of solved) {
                 const prev = route[route.length - 1];
                 if (!prev || prev.lat !== pt.lat || prev.lon !== pt.lon) route.push(pt);
             }
@@ -2377,8 +2399,7 @@ export class StreetGraph {
             // waypoints (exitRoute). The full manualRoute is not used as-is because its final
             // approach→post-area segment would otherwise route around the area instead of through it.
             const approachStart = startPoint ?? { lat: manualRoute[0][1], lon: manualRoute[0][0] };
-            return (yield* this.solveMixedLeg(approachStart, approachRoute, endPoint, exitRoute, selectionBoxes, selectionPolygons, riddenPenalty, boxElasticityMeters))
-                ?? manualRoute.map(p => ({ lon: p[0], lat: p[1] }));
+            return yield* this.solveMixedLeg(approachStart, approachRoute, endPoint, exitRoute, selectionBoxes, selectionPolygons, riddenPenalty, boxElasticityMeters);
         }
 
         if (manualRoute && manualRoute.length > 1) return this.walkManualRoute(manualRoute);

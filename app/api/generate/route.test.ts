@@ -192,7 +192,7 @@ describe('POST /api/generate metrics (#117)', () => {
     it('records the route kind, its region, solve time and length', async () => {
         const recorded = jest.spyOn(metrics, 'recordGeneratedRoute');
         mockedFetchOSM.mockResolvedValueOnce({ elements: [{ type: 'node', id: 1 }] } as any);
-        mockedGetCachedGraph.mockResolvedValueOnce({ solveCPP: jest.fn().mockReturnValue([{ lat: 39.02, lon: -104.7 }]) } as any);
+        mockedGetCachedGraph.mockResolvedValueOnce({ solveCPP: jest.fn().mockReturnValue([{ lat: 39.02, lon: -104.7 }, { lat: 39.021, lon: -104.7 }]) } as any);
         mockedFetchElevation.mockResolvedValueOnce({ elevations: [0], sampledCoords: [[-104.7, 39.02]] } as any);
         mockedCalcElevationProfile.mockReturnValueOnce([{ distance: 7.5 } as any]);
 
@@ -261,6 +261,30 @@ describe('POST /api/generate draw order (#52)', () => {
         const fromHome = graphMock();
         await POST(makeRequest({ bbox: validBbox, selectedPoints: [], startPoint: home, selectionBoxes: [boxA], areaAnchors: { boxes: [0], polygons: [] } }));
         expect(fromHome.solveOrderedLegsAsync.mock.calls[0][0][0]).toMatchObject({ approachStart: home, boxes: [boxA] });
+    });
+
+    it('says when there is nothing left to ride and nowhere to go (#381)', async () => {
+        for (const circuit of [[], [{ lat: 39.02, lon: -104.71 }]]) {
+            graphMock().solveOrderedLegsAsync.mockResolvedValue(circuit);
+            await POST(makeRequest({ bbox: validBbox, selectedPoints: [selectedPoints[0]], selectionBoxes: [boxA], areaAnchors: { boxes: [1], polygons: [] } }));
+            expect(mockJson).toHaveBeenLastCalledWith(expect.objectContaining({ features: [], nothingToRide: true }));
+        }
+        mockedFetchElevation.mockReset();
+        mockedCalcElevationProfile.mockReset();
+    });
+
+    it('says when only the last area had nothing left to ride (#381)', async () => {
+        const graph = graphMock();
+        graph.solveOrderedLegsAsync.mockImplementation(async (legs: unknown[], _r: number, _b: number, _p: number, ridden: Set<unknown>) => { ridden.add(legs[1]); return [selectedPoints[0], selectedPoints[1]]; });
+        const areaAnchors = { boxes: [1, 2], polygons: [] };
+        await POST(makeRequest({ ...body, selectedPoints: selectedPoints.slice(0, 2), areaAnchors }));
+        expect(mockJson.mock.lastCall![0].lastAreaRidden).toBe(true);
+
+        const first = graphMock();
+        first.solveOrderedLegsAsync.mockImplementation(async (legs: unknown[], _r: number, _b: number, _p: number, ridden: Set<unknown>) => { ridden.add(legs[0]); return [selectedPoints[0], selectedPoints[1]]; });
+        await POST(makeRequest({ ...body, areaAnchors }));
+        expect(mockJson.mock.lastCall![0].features).toHaveLength(1);
+        expect(mockJson.mock.lastCall![0].lastAreaRidden).toBeUndefined();
     });
 
     it('only sweeps an area with nowhere to come from', async () => {
