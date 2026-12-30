@@ -19,6 +19,7 @@ import { StravaCreditToggle } from '@/components/StravaCreditToggle';
 import { MaintenanceNotice } from '@/components/MaintenanceNotice';
 
 const ErrorDialog = dynamic(() => import('@/components/ErrorDialog').then(m => m.ErrorDialog), { ssr: false });
+const AreaRiddenDialog = dynamic(() => import('@/components/AreaRiddenDialog').then(m => m.AreaRiddenDialog), { ssr: false });
 const GarminSettingsDialog = dynamic(() => import('@/components/GarminSettingsDialog').then(m => m.GarminSettingsDialog), { ssr: false });
 const RwgpsSettingsDialog = dynamic(() => import('@/components/RwgpsSettingsDialog').then(m => m.RwgpsSettingsDialog), { ssr: false });
 const RouteNameDialog = dynamic(() => import('@/components/RouteNameDialog').then(m => m.RouteNameDialog), { ssr: false });
@@ -742,6 +743,17 @@ export default function Home() {
         };
     }, [bbox]);
 
+    // Said once for the areas drawn, not every time the route is worked out again.
+    const [isAreaRiddenOpen, setIsAreaRiddenOpen] = useState(false);
+    const riddenAreaToldRef = useRef('');
+    const tellAreaIsRidden = useCallback(() => {
+        const areas = JSON.stringify([selectionBoxesRef.current, selectionPolygonsRef.current]);
+        if (riddenAreaToldRef.current === areas) return;
+        riddenAreaToldRef.current = areas;
+        setIsAreaRiddenOpen(true);
+    }, []);
+    const closeAreaRidden = useCallback(() => setIsAreaRiddenOpen(false), []);
+
     const handleGenerate = useCallback(async (isSilent = false, detourM?: number) => {
         // Don't auto-regenerate while the imported route is the active display
         if (isSilent && isImportedRouteRef.current) return;
@@ -844,7 +856,12 @@ export default function Home() {
             }
 
             if (data.degraded) setServiceWarning(true);
-            if (data.features && data.features.length > 0) {
+            if (data.nothingToRide) {
+                setRoute(null);
+                setElevationData(null);
+                setTotalDistance(null);
+                tellAreaIsRidden();
+            } else if (data.features && data.features.length > 0) {
                 const feature = data.features[0];
                 setRoute(feature.geometry.coordinates);
                 setElevationData(feature.properties.elevationProfile);
@@ -859,8 +876,10 @@ export default function Home() {
                 const hasArea = selectionBoxesRef.current.length > 0 || selectionPolygonsRef.current.length > 0;
                 if (shouldAddComputedEndpoint(lastAnchor(areaAnchorsRef.current), pointsRef.current.length, hasArea)) {
                     const coords = feature.geometry.coordinates;
-                    if (coords.length > 0) {
-                        const [lon, lat] = coords[coords.length - 1];
+                    const [lon, lat] = coords[coords.length - 1];
+                    if (data.lastAreaRidden) {
+                        tellAreaIsRidden();
+                    } else {
                         const newPoint = { lat, lon, id: Math.random().toString(36).substr(2, 9), status: 'snapped' as const, computed: true };
                         // The sweep lies between this point and the one before it, so their segment stays empty.
                         if (pointsRef.current.length > 0) {
@@ -911,7 +930,7 @@ export default function Home() {
             setIsAutoGenerating(false);
             generateAbortControllerRef.current = null;
         }
-    }, []);
+    }, [tellAreaIsRidden]);
 
     // Real-time route generation (Issue #12)
     useEffect(() => {
@@ -3015,6 +3034,8 @@ export default function Home() {
                         onClose={() => setError(null)}
                     />
                 )}
+
+                {isAreaRiddenOpen && <AreaRiddenDialog onClose={closeAreaRidden} />}
 
                 <HowToDialog isOpen={showHowTo} onClose={closeHowTo} activityMode={activityMode} />
 

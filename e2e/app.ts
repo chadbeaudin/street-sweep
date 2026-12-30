@@ -187,7 +187,7 @@ export function trackPlans(page: Page) {
         const response = (await r.response())!;
         const body = await response.json().catch(() => null);
         if (!response.ok()) errors.push(`${new URL(r.url()).pathname} ${response.status()}: ${body?.error}`);
-        else if (r.url().endsWith('/api/generate') && body) plan = { ...r.postDataJSON(), route: body.features[0].geometry.coordinates };
+        else if (r.url().endsWith('/api/generate') && body) plan = body.features.length > 0 ? { ...r.postDataJSON(), route: body.features[0].geometry.coordinates } : null;
         done(r);
     });
     return {

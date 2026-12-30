@@ -1,5 +1,6 @@
 import polyline from '@mapbox/polyline';
-import { test, expect, openApp, clickMap, drawBox, drawLasso, trackPlans, offStreetLegs, rect, fixtureWays, CORNERS as C } from './app';
+import type { Page } from '@playwright/test';
+import { test, expect, openApp, clickMap, drawBox, drawLasso, trackPlans, waypoints, offStreetLegs, distanceTo, endsNear, lengthM, rect, fixtureWays, CORNERS as C } from './app';
 import { checkRoute, type LatLon } from './coverage';
 
 // Areas where some streets are ridden already and some are not (#379): every unridden street gets
@@ -60,3 +61,62 @@ for (const [riddenName, riddenStreets] of Object.entries(RIDDEN)) {
         }
     });
 }
+
+test.describe('an area that is ridden already (#381)', () => {
+    // Everything between Magnolia, Crestline, 1st and Pacific.
+    test.use({ riddenStreets: ['East 1st Avenue', 'East Pacific Avenue', 'South Magnolia Street', 'South Napa Street', 'South Crestline Street'] });
+    const BLOCKS = { north: 47.65640, south: 47.65505, west: -117.38290, east: -117.37950 };
+    const miles = (page: Page) => page.getByText(/^miles$/i);
+
+    test('creates no route, and says so once', async ({ page, rider }) => {
+        void rider;
+        await openApp(page);
+        const plans = trackPlans(page);
+        await drawBox(page, rect(BLOCKS.north, BLOCKS.west, BLOCKS.south, BLOCKS.east));
+        const dialog = page.getByRole('alertdialog');
+        await expect(dialog).toContainText('All trails and roads in this area have already been ridden.');
+        await expect(waypoints(page)).toHaveCount(0);
+        await expect(miles(page)).toHaveCount(0);
+
+        // Escape closes the dialog, not the area.
+        await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Clear selection area' })).toBeVisible();
+
+        // One point has nowhere to go yet, and the rider has been told already.
+        await clickMap(page, C.pacificAndMagnolia);
+        await plans.settled();
+        await expect(waypoints(page)).toHaveCount(1);
+        await expect(miles(page)).toHaveCount(0);
+        await expect(dialog).toHaveCount(0);
+
+        // An area that isn't ridden is still swept.
+        await drawBox(page, rect(47.6566, -117.3790, 47.6549, -117.3760));
+        await expect(miles(page).first()).toBeVisible();
+        await expect(dialog).toHaveCount(0);
+        expect(plans.errors).toEqual([]);
+    });
+
+    test('a point placed in it is ridden to directly', async ({ page, rider }) => {
+        void rider;
+        await openApp(page);
+        const plans = trackPlans(page);
+        await clickMap(page, C.firstAndHelena);
+        await plans.settled();
+        const { north, south, west, east } = BLOCKS;
+        await drawLasso(page, [{ lat: north, lon: west }, { lat: north, lon: east }, { lat: south, lon: east }, { lat: south, lon: west }]);
+        await page.getByRole('button', { name: 'OK' }).click();
+        await expect(miles(page)).toHaveCount(0);
+        await clickMap(page, C.pacificAndCrestline);
+        const plan = (await plans.settled())!;
+        await expect(miles(page).first()).toBeVisible();
+        expect(offStreetLegs(plan.route)).toEqual([]);
+        expect(distanceTo([plan.route[0]], C.firstAndHelena)).toBeLessThan(25);
+        expect(endsNear(plan.route, C.pacificAndCrestline)).toBeLessThan(25);
+        // The shortest way is along the grid; new streets may add up to 1.3 times that.
+        const corner: [number, number] = [C.firstAndHelena.lon, C.pacificAndCrestline.lat];
+        const straight = distanceTo([corner], C.firstAndHelena) + distanceTo([corner], C.pacificAndCrestline);
+        expect(lengthM(plan.route)).toBeLessThan(straight * 1.35);
+        expect(plans.errors).toEqual([]);
+    });
+});

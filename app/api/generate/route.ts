@@ -13,7 +13,7 @@ import { calculateElevationProfile } from '@/lib/elevation';
 import { fetchElevationData } from '@/lib/elevationFetch';
 import { z } from 'zod';
 import { BBox, Polyline, PolylineList, RiddenRoads, LatLon, RoutingOptions, parseBody } from '@/lib/validation';
-import { buildAreaLegs, distinctAnchors, type AreaAnchors } from '@/lib/areaLegs';
+import { buildAreaLegs, distinctAnchors, type AreaAnchors, type AreaLeg } from '@/lib/areaLegs';
 import { polylineSetFingerprint } from '@/lib/riddenRoads';
 
 const ts = () => `[${new Date().toTimeString().slice(0, 8)}]`;
@@ -327,12 +327,14 @@ async function handlePOST(request: Request) {
             && anchors.boxes.length === (selectionBoxes?.length ?? 0)
             && anchors.polygons.length === selectionPolygons.length
             && (distinctAnchors(anchors).length > 1 || (hasAreaSelection && !!startPoint));
+        let legs: AreaLeg[] = [];
+        const riddenLegs = new Set<AreaLeg>();
         const circuit = importedRoute
             ? await graph.optimizeAlongPathAsync(importedRoute as [number, number][], detourToleranceM ?? 100, riddenPenalty)
             : ordered
             ? await graph.solveOrderedLegsAsync(
-                buildAreaLegs(selectedPoints ?? [], (manualSegments ?? []) as [number, number][][], selectionBoxes ?? [], selectionPolygons, anchors!, persistentStart && typeof persistentStart.lat === 'number' ? persistentStart : null),
-                riddenPenalty, boxElasticityMeters,
+                legs = buildAreaLegs(selectedPoints ?? [], (manualSegments ?? []) as [number, number][][], selectionBoxes ?? [], selectionPolygons, anchors!, persistentStart && typeof persistentStart.lat === 'number' ? persistentStart : null),
+                riddenPenalty, boxElasticityMeters, routingOptions?.pointRoutePenalty || undefined, riddenLegs,
             )
             : await (graph.solveCPPAsync
                 ? graph.solveCPPAsync(startPoint, endPoint, manualRoute as [number, number][] | undefined, combinedSelections.length > 0 ? combinedSelections : null, exitRoute as [number, number][] | undefined, approachRoute as [number, number][] | undefined, false, riddenPenalty, selectionPolygons.length > 0 ? selectionPolygons : null, boxElasticityMeters)
@@ -341,6 +343,10 @@ async function handlePOST(request: Request) {
         releaseMap?.();
         console.log(`${ts()} Generated circuit with ${circuit.length} points.`);
 
+        // Every street in the area is ridden already (or it has none), and there is no point to ride to.
+        if (circuit.length < 2 && hasAreaSelection && !importedRoute) {
+            return NextResponse.json({ type: 'FeatureCollection', features: [], nothingToRide: true, degraded: false });
+        }
         if (circuit.length === 0) {
             return NextResponse.json({ error: 'Failed to generate a valid route. The area might be disconnected or too complex.' }, { status: 500 });
         }
@@ -416,7 +422,8 @@ async function handlePOST(request: Request) {
         };
 
         const degraded = osmData ? osmData.elements.length === 0 : false;
-        return NextResponse.json({ ...geoJson, degraded });
+        const lastAreaRidden = legs.length > 0 && riddenLegs.has(legs[legs.length - 1]);
+        return NextResponse.json({ ...geoJson, degraded, ...(lastAreaRidden && { lastAreaRidden }) });
     } catch (error: any) {
         console.error('Error in generate route:', error);
         // Not flagged degraded — this catches routing/elevation/graph failures

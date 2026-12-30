@@ -14,7 +14,12 @@ const FRESH_WORTH = 1.3;
 
 const nodeKey = (p: LatLon) => `${p.lat},${p.lon}`;
 const pieceKey = (a: string, b: string) => a < b ? `${a}|${b}` : `${b}|${a}`;
-const at = (key: string): LatLon => { const [lat, lon] = key.split(',').map(Number); return { lat, lon }; };
+const places = new Map<string, LatLon>();
+const at = (key: string): LatLon => {
+    let place = places.get(key);
+    if (!place) { const [lat, lon] = key.split(',').map(Number); places.set(key, place = { lat, lon }); }
+    return place;
+};
 const meters = (a: string, b: string) => { const p = at(a), q = at(b); return haversineM(p.lat, p.lon, q.lat, q.lon); };
 
 export interface RouteCheck {
@@ -38,8 +43,8 @@ export function checkRoute({ ways, route, ridden, isInArea, stops = [] }: {
     // Everything the route may have come for, and the streets it must not leave out.
     const known = new Set<string>(), toRide = new Set<string>(), mustRide = new Map<string, string>();
     const riddenPieces = ridden.flatMap(ride => ride.slice(1).map((b, i) => [ride[i], b] as const));
-    const nearRide = (from: LatLon, to: LatLon, within: number) => [0.25, 0.5, 0.75].map(t => ({ lat: from.lat + (to.lat - from.lat) * t, lon: from.lon + (to.lon - from.lon) * t }))
-        .filter(p => riddenPieces.some(([a, b]) => metersFromPiece(p, a, b) < within)).length;
+    const nearRide = (from: LatLon, to: LatLon, within: number, pieces = riddenPieces.filter(([a, b]) => isAround(from, a, b) || isAround(to, a, b))) => [0.25, 0.5, 0.75].map(t => ({ lat: from.lat + (to.lat - from.lat) * t, lon: from.lon + (to.lon - from.lon) * t }))
+        .filter(p => pieces.some(([a, b]) => metersFromPiece(p, a, b) < within)).length;
     const link = (a: string, b: string) => { if (!next.has(a)) next.set(a, new Set()); next.get(a)!.add(b); };
     for (const way of ways) {
         const street = STREETS.has(way.tags.highway ?? '');
@@ -82,18 +87,24 @@ export function checkRoute({ ways, route, ridden, isInArea, stops = [] }: {
 }
 
 function distancesFrom(start: string, next: Map<string, Set<string>>, limit: number): Map<string, number> {
-    const best = new Map([[start, 0]]), done = new Set<string>();
-    while (true) {
-        let here: string | null = null;
-        for (const [k, d] of best) if (!done.has(k) && d <= limit && (here === null || d < best.get(here)!)) here = k;
-        if (here === null) return best;
-        done.add(here);
+    const best = new Map<string, number>(), open = new Map([[start, 0]]);
+    while (open.size > 0) {
+        let here = '', reached = Infinity;
+        for (const [k, d] of open) if (d < reached) { here = k; reached = d; }
+        if (reached > limit) break;
+        open.delete(here);
+        best.set(here, reached);
         for (const to of next.get(here) ?? []) {
-            const d = best.get(here)! + meters(here, to);
-            if (d < (best.get(to) ?? Infinity)) best.set(to, d);
+            const d = reached + meters(here, to);
+            if (!best.has(to) && d < (open.get(to) ?? Infinity)) open.set(to, d);
         }
     }
+    return best;
 }
+
+// A quick look before measuring: whether p is within about 300 ft of the piece's outline.
+const isAround = (p: LatLon, a: LatLon, b: LatLon) => p.lat > Math.min(a.lat, b.lat) - 0.001 && p.lat < Math.max(a.lat, b.lat) + 0.001
+    && p.lon > Math.min(a.lon, b.lon) - 0.0015 && p.lon < Math.max(a.lon, b.lon) + 0.0015;
 
 function metersFromPiece(p: LatLon, a: LatLon, b: LatLon): number {
     const mLat = 111_320, mLon = mLat * Math.cos(p.lat * Math.PI / 180);
