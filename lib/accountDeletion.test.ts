@@ -37,7 +37,7 @@ afterAll(() => {
 const stravaUser = {
     id: 'user-1',
     athleteId: '42',
-    accounts: [{ provider: 'strava', refresh_token: 'enc-refresh' }],
+    accounts: [{ provider: 'strava', providerAccountId: '42', refresh_token: 'enc-refresh' }],
 };
 
 beforeEach(() => {
@@ -88,7 +88,7 @@ describe('deleteAccount', () => {
         mockedFindUser.mockResolvedValue(stravaUser);
         await deleteAccount('user-1');
 
-        expect(mockedGetAccessToken).toHaveBeenCalledWith({ refreshToken: 'decrypted:enc-refresh' });
+        expect(mockedGetAccessToken).toHaveBeenCalledWith({ refreshToken: 'decrypted:enc-refresh', athleteId: '42' });
         expect(fetchMock).toHaveBeenCalledWith('https://www.strava.com/oauth/deauthorize', expect.objectContaining({ method: 'POST' }));
         const body = fetchMock.mock.calls[0][1].body as URLSearchParams;
         expect(body.get('access_token')).toBe('access-123');

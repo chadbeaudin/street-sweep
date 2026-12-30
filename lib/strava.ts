@@ -9,6 +9,7 @@ import { enqueueAthleteSync } from './athleteSyncQueue';
 import { stravaFetch } from './stravaApi';
 import { incrementMetric } from './metrics';
 import { UserFacingError } from './apiErrors';
+import { decryptToken, encryptToken } from './tokenCrypto';
 import type { RideTrack } from './suggestRoute';
 
 // Stationary/indoor-trainer rides imported into Strava keep a fixed GPS point,
@@ -317,7 +318,55 @@ export class StravaTokenRejectedError extends UserFacingError {
     }
 }
 
-export async function getStravaAccessToken(creds?: { clientId?: string; clientSecret?: string; refreshToken?: string }) {
+async function storedRefreshToken(athleteId: string): Promise<{ token: string; encrypted: string } | null> {
+    const account = await prisma.account.findFirst({ where: { provider: 'strava', providerAccountId: athleteId }, select: { refresh_token: true } });
+    return account?.refresh_token ? { token: decryptToken(account.refresh_token), encrypted: account.refresh_token } : null;
+}
+
+// Strava can replace the refresh token on any refresh, and the old one stops working at once (#372).
+async function saveReplacedRefreshToken(athleteId: string | undefined, used: string, issued: string): Promise<void> {
+    if (!athleteId) {
+        console.warn('[Strava] Strava replaced a refresh token that belongs to no account here; update STRAVA_REFRESH_TOKEN');
+        return;
+    }
+    const stored = await storedRefreshToken(athleteId);
+    // Anything else there was saved since, by a new sign-in.
+    if (stored?.token !== used) return;
+    await prisma.account.updateMany({
+        where: { provider: 'strava', providerAccountId: athleteId, refresh_token: stored.encrypted },
+        data: { refresh_token: encryptToken(issued) },
+    });
+    console.log(`[Strava] Saved a new refresh token for athlete ${athleteId}`);
+}
+
+type AccessTokenCreds = { clientId?: string; clientSecret?: string; refreshToken?: string; athleteId?: string };
+
+// Opening the app asks Strava for several things at once. Sharing one refresh stops the
+// others from sending a token that the first one has just had replaced.
+const TOKEN_REFRESHES = new Map<string, Promise<string>>();
+
+export async function getStravaAccessToken(creds?: AccessTokenCreds): Promise<string> {
+    const key = creds?.refreshToken?.trim() ?? '';
+    const inFlight = TOKEN_REFRESHES.get(key);
+    if (inFlight) return inFlight;
+    const refresh = refreshWithLatestToken(creds).finally(() => TOKEN_REFRESHES.delete(key));
+    TOKEN_REFRESHES.set(key, refresh);
+    return refresh;
+}
+
+async function refreshWithLatestToken(creds?: AccessTokenCreds): Promise<string> {
+    try {
+        return await exchangeRefreshToken(creds);
+    } catch (e) {
+        if (!(e instanceof StravaTokenRejectedError) || !creds?.refreshToken || !creds.athleteId) throw e;
+        // Queued jobs and requests already under way hold a copy that may have been replaced since.
+        const latest = await storedRefreshToken(creds.athleteId);
+        if (!latest || latest.token === creds.refreshToken.trim()) throw e;
+        return getStravaAccessToken({ ...creds, refreshToken: latest.token });
+    }
+}
+
+async function exchangeRefreshToken(creds?: AccessTokenCreds): Promise<string> {
     // Check if we received any non-empty credentials in the UI object
     const hasUICreds = !!(creds && (creds.clientId || creds.clientSecret || creds.refreshToken));
 
@@ -377,6 +426,12 @@ export async function getStravaAccessToken(creds?: { clientId?: string; clientSe
 
     if (!data.access_token) {
         throw new Error('Strava token refresh response did not contain an access_token');
+    }
+
+    if (data.refresh_token && data.refresh_token !== refreshToken) {
+        // The access token still works, so what was asked for can go ahead.
+        await saveReplacedRefreshToken(creds?.refreshToken ? creds.athleteId : undefined, refreshToken, data.refresh_token)
+            .catch(e => console.error(`[Strava] Couldn't save a new refresh token: ${e.message}`));
     }
 
     // Check for activity read permission in the scopes

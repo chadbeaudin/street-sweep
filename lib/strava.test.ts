@@ -15,6 +15,7 @@ jest.mock('./prisma', () => ({
         riddenRoadsTile: {
             deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
         },
+        account: { findFirst: jest.fn(), updateMany: jest.fn() },
     },
 }));
 
@@ -25,6 +26,7 @@ import { prisma } from './prisma';
 import { enqueueAthleteSync } from './athleteSyncQueue';
 import * as metrics from './metrics';
 import { syncActivities, riderUtcOffsetMs } from './strava';
+import { decryptToken, encryptToken } from './tokenCrypto';
 
 const creds = { clientId: 'id', clientSecret: 'secret', refreshToken: 'refresh' };
 
@@ -834,6 +836,116 @@ describe('rejected Strava tokens (#196)', () => {
         expect(error.message).toBe('Strava no longer accepts this sign-in. Sign in with Strava again.');
         expect(warn.mock.calls.flat().join(' ')).toContain('refresh_token');
         warn.mockRestore();
+    });
+});
+
+describe('refresh tokens Strava replaces (#372)', () => {
+    const rider = { clientId: 'id', clientSecret: 'secret', athleteId: '42' };
+    const savedKey = process.env.ACCOUNT_TOKEN_ENCRYPTION_KEY;
+    let stored: string | null;
+    let accepted: string;
+    let issued: number;
+
+    const exchanged = () => (global.fetch as jest.Mock).mock.calls.map(([, init]) => new URLSearchParams(init.body).get('refresh_token'));
+
+    beforeEach(() => {
+        process.env.ACCOUNT_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 1).toString('base64');
+        accepted = 'secret-0';
+        issued = 0;
+        stored = encryptToken(accepted);
+        (prisma.account.findFirst as jest.Mock).mockImplementation(async () => ({ refresh_token: stored }));
+        (prisma.account.updateMany as jest.Mock).mockImplementation(async ({ where, data }) => {
+            if (where.providerAccountId !== '42' || where.refresh_token !== stored) return { count: 0 };
+            stored = data.refresh_token;
+            return { count: 1 };
+        });
+        // Every refresh replaces the token, and only the newest one is accepted.
+        global.fetch = jest.fn(async (_url: string, init: RequestInit) => {
+            if (new URLSearchParams(init.body as string).get('refresh_token') !== accepted) {
+                return { ok: false, status: 400, statusText: 'Bad Request', text: async () => '{"message":"Bad Request"}' };
+            }
+            accepted = `secret-${++issued}`;
+            return { ok: true, status: 200, json: async () => ({ access_token: `access-${issued}`, refresh_token: accepted }) };
+        }) as any;
+    });
+
+    afterEach(() => {
+        if (savedKey === undefined) delete process.env.ACCOUNT_TOKEN_ENCRYPTION_KEY;
+        else process.env.ACCOUNT_TOKEN_ENCRYPTION_KEY = savedKey;
+        (prisma.account.findFirst as jest.Mock).mockReset();
+        (prisma.account.updateMany as jest.Mock).mockReset();
+    });
+
+    it('saves the new token, encrypted', async () => {
+        expect(await getStravaAccessToken({ ...rider, refreshToken: 'secret-0' })).toBe('access-1');
+        expect(stored).not.toContain('secret-1');
+        expect(decryptToken(stored!)).toBe('secret-1');
+    });
+
+    it('writes nothing when Strava sends the same token back', async () => {
+        global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ access_token: 'a', refresh_token: 'secret-0' }) })) as any;
+        await getStravaAccessToken({ ...rider, refreshToken: 'secret-0' });
+        expect(prisma.account.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('uses the saved token when handed a copy that has since been replaced', async () => {
+        const copy = { ...rider, refreshToken: 'secret-0' };
+        await getStravaAccessToken(copy);
+        expect(await getStravaAccessToken(copy)).toBe('access-2');
+        expect(await getStravaAccessToken(copy)).toBe('access-3');
+        expect(decryptToken(stored!)).toBe('secret-3');
+    });
+
+    it('shares one refresh between callers that ask at the same time', async () => {
+        const copy = { ...rider, refreshToken: 'secret-0' };
+        expect(await Promise.all([getStravaAccessToken(copy), getStravaAccessToken(copy), getStravaAccessToken(copy)])).toEqual(['access-1', 'access-1', 'access-1']);
+        expect(exchanged()).toEqual(['secret-0']);
+    });
+
+    it('still asks the rider to sign in again when the saved token is refused too', async () => {
+        accepted = 'revoked';
+        await expect(getStravaAccessToken({ ...rider, refreshToken: 'secret-0' })).rejects.toBeInstanceOf(StravaTokenRejectedError);
+        expect(exchanged()).toEqual(['secret-0']);
+        await expect(getStravaAccessToken({ ...rider, refreshToken: 'older' })).rejects.toBeInstanceOf(StravaTokenRejectedError);
+        expect(exchanged()).toEqual(['secret-0', 'older', 'secret-0']);
+    });
+
+    it('does not call a token refused when the saved one cannot be read', async () => {
+        accepted = 'secret-1';
+        (prisma.account.findFirst as jest.Mock).mockRejectedValue(new Error('database down'));
+        await expect(getStravaAccessToken({ ...rider, refreshToken: 'secret-0' })).rejects.toThrow('database down');
+    });
+
+    it('leaves a newer sign-in alone', async () => {
+        const exchange = global.fetch as jest.Mock;
+        global.fetch = jest.fn(async (...args: unknown[]) => {
+            stored = encryptToken('from-sign-in');
+            return exchange(...args);
+        }) as any;
+        await getStravaAccessToken({ ...rider, refreshToken: 'secret-0' });
+        expect(decryptToken(stored!)).toBe('from-sign-in');
+    });
+
+    it('carries on, without logging the token, when the new one cannot be saved', async () => {
+        const logged = (['log', 'warn', 'error'] as const).map(level => jest.spyOn(console, level).mockImplementation(() => {}));
+        (prisma.account.updateMany as jest.Mock).mockRejectedValue(new Error('database down'));
+        expect(await getStravaAccessToken({ ...rider, refreshToken: 'secret-0' })).toBe('access-1');
+        const lines = logged.flatMap(spy => spy.mock.calls.flat()).join(' ');
+        expect(lines).toContain("Couldn't save a new refresh token");
+        expect(lines).not.toContain('secret-');
+        logged.forEach(spy => spy.mockRestore());
+    });
+
+    it("says the server's own token needs updating, and touches no rider's account", async () => {
+        const saved = process.env.STRAVA_REFRESH_TOKEN;
+        process.env.STRAVA_REFRESH_TOKEN = 'secret-0';
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        await getStravaAccessToken({ clientId: 'id', clientSecret: 'secret' });
+        expect(warn.mock.calls.flat().join(' ')).toContain('update STRAVA_REFRESH_TOKEN');
+        expect(prisma.account.updateMany).not.toHaveBeenCalled();
+        warn.mockRestore();
+        if (saved === undefined) delete process.env.STRAVA_REFRESH_TOKEN;
+        else process.env.STRAVA_REFRESH_TOKEN = saved;
     });
 });
 

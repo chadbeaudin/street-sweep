@@ -7,6 +7,9 @@ import polyline from '@mapbox/polyline';
 const PORT = Number(process.env.E2E_STUB_PORT || 3898);
 const osm = fs.readFileSync(new URL('./fixtures/osm.json', import.meta.url));
 
+// Tokens good for one exchange, already used.
+const spent = new Set();
+
 http.createServer((req, res) => {
     const url = new URL(req.url, `http://localhost:${PORT}`);
     if (url.pathname === '/api/interpreter') {
@@ -32,12 +35,21 @@ http.createServer((req, res) => {
         return;
     }
     // Strava. Any activity asked for by id is a ride along South Napa Street, uploaded just now.
-    // Tokens carry the athlete id: refresh-<id> is exchanged for access-<id>.
+    // Tokens carry the athlete id: refresh-<id> is exchanged for access-<id>. replaced-<id>-<n> is too, but only
+    // once: it comes back as replaced-<id>-<n+1> and is refused from then on, as Strava does when it replaces one.
     if (url.pathname === '/oauth/token') {
         const chunks = [];
         req.on('data', c => chunks.push(c));
         req.on('end', () => {
             const refresh = new URLSearchParams(Buffer.concat(chunks).toString('utf8')).get('refresh_token') ?? '';
+            const once = /^replaced-(\d+)-(\d+)$/.exec(refresh);
+            if (once) {
+                const refused = spent.has(refresh);
+                spent.add(refresh);
+                res.writeHead(refused ? 400 : 200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify(refused ? { message: 'Bad Request' } : { access_token: `access-${once[1]}`, refresh_token: `replaced-${once[1]}-${Number(once[2]) + 1}` }));
+                return;
+            }
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ access_token: refresh.replace('refresh-', 'access-'), refresh_token: refresh }));
         });

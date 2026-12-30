@@ -138,7 +138,7 @@ export async function creditMatchingActivities(userId: string): Promise<number> 
         for (const activity of candidates) {
             const activityId = String(activity.id);
             if (routeCoverage(routeLine, await activityTrack(activity)) < MIN_COVERAGE) continue;
-            const token = (accessToken ??= await getStravaAccessToken({ refreshToken }));
+            const token = (accessToken ??= await getStravaAccessToken({ refreshToken, athleteId: account.providerAccountId }));
             if (!(await addCreditToActivity(token, activityId))) continue;
             await prisma.exportedRoute.update({ where: { id: route.id }, data: { creditedActivityId: activityId } });
             credited.add(activityId);

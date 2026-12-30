@@ -38,9 +38,9 @@ const MODES: ActivityMode[] = ['cycling', 'running'];
 // from "no way to act for this athlete" (null).
 async function credsFor(athleteId: string, events: StravaSyncEvent[]): Promise<{ creds?: Creds } | null> {
     const withCreds = [...events].reverse().find(e => e.credsEncrypted);
-    if (withCreds?.credsEncrypted) return { creds: decryptJobCreds(withCreds.credsEncrypted) };
+    if (withCreds?.credsEncrypted) return { creds: { ...decryptJobCreds(withCreds.credsEncrypted), athleteId } };
     const account = await prisma.account.findFirst({ where: { provider: 'strava', providerAccountId: athleteId, refresh_token: { not: null } } });
-    if (account?.refresh_token) return { creds: { refreshToken: decryptToken(account.refresh_token) } };
+    if (account?.refresh_token) return { creds: { refreshToken: decryptToken(account.refresh_token), athleteId } };
     if (process.env.STRAVA_REFRESH_TOKEN && await resolveAthleteId().catch(() => null) === athleteId) return {};
     return null;
 }

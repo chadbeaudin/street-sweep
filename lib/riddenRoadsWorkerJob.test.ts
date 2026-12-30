@@ -124,6 +124,13 @@ describe('tickRiddenRoadsWorker', () => {
         expect(sqlCalls(/DELETE FROM ridden_roads_jobs .* jsonb_array_length\(tiles\) = 0/)).toHaveLength(1);
     });
 
+    it("says whose rides it wants, so a token replaced since the job was queued can be looked up (#372)", async () => {
+        mockFindFirst.mockResolvedValue(baseJob);
+        mockFindUnique.mockResolvedValue({ ...baseJob, status: 'running' });
+        await tickRiddenRoadsWorker();
+        expect(mockFetchCyclingRiddenRoads).toHaveBeenCalledWith({ refreshToken: 'tok', athleteId: 'athlete1' }, 'cycling', { fullResolution: true });
+    });
+
     it('passes the tile bounds to matching so gap filling only trusts junctions inside the fetched area', async () => {
         mockFindFirst.mockResolvedValue(baseJob);
         mockFindUnique.mockResolvedValue({ ...baseJob, status: 'running' });
