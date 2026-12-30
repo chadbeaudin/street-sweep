@@ -151,3 +151,22 @@ test('a rider stays connected when Strava replaces their sign-in on every use (#
     await expect.poll(async () => { await tick(); return (await rides()).map(r => r.name); }, { timeout: 60_000, intervals: [1500] }).toEqual(['Fresh ride']);
     expect(await sync()).toBe(200);
 });
+
+test('an hour on a trainer with no GPS counts in the stats, but not on the map (#371)', async ({ page, rider }) => {
+    test.setTimeout(90_000);
+    const tick = () => page.request.post('/api/internal/ridden-roads-tick', { headers: { 'x-internal-secret': E2E_WORKER_SECRET } });
+    const event = { object_type: 'activity', object_id: 8_000_000_001, aspect_type: 'create', owner_id: Number(rider.athleteId), subscription_id: 77 };
+    expect((await page.request.post(`/api/strava/webhook/${E2E_WEBHOOK_SECRET}`, { data: event })).status()).toBe(200);
+    await outdateStats(rider);
+    const stats = async () => (await page.request.post('/api/stats', { data: {} })).json();
+    await expect.poll(async () => { await tick(); return (await stats()).split?.virtual.hours; }, { timeout: 60_000, intervals: [1500] }).toBe(1);
+    expect(await stats()).toMatchObject({ totalActivities: 3, split: { irl: { activities: 2 }, virtual: { activities: 1, distanceMiles: 0 } } });
+    expect((await (await page.request.post('/api/strava/activities', { data: {} })).json()).riddenRoads).toHaveLength(2);
+
+    await openApp(page);
+    await page.getByTitle('View coverage stats').click();
+    await page.getByRole('tab', { name: 'Timeline' }).click();
+    const row = page.getByRole('row').filter({ hasText: 'Trainer hour' });
+    await expect(row).toContainText('Virtual');
+    await expect(row).toContainText('1h');
+});

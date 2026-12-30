@@ -192,6 +192,30 @@ describe('tickAthleteSyncWorker (#118)', () => {
         expect(p.stravaActivityStream.deleteMany).toHaveBeenCalledWith({ where: { activityId: '2' } });
     });
 
+    it('adds a ride with no GPS track to the stats, with no streets to match (#371)', async () => {
+        queue(event({ aspect: 'create', activityId: '2' }));
+        p.stravaActivityCache.findUnique.mockResolvedValue({ athleteId: '42', activities: [ride(1, '2026-09-01T00:00:00Z')] });
+        (fetchStravaActivity as jest.Mock).mockResolvedValue({ activity: { ...ride(2), map: { summary_polyline: '' } } });
+
+        await tick();
+
+        expect(p.stravaActivityCache.update.mock.calls[0][0].data.activities.map((a: { id: number }) => a.id)).toEqual([2, 1]);
+        expect(recomputeStats).toHaveBeenCalled();
+        expect(refreshRiddenRoadsInBackground).not.toHaveBeenCalled();
+    });
+
+    it('drops the stored tracks of a ride whose GPS track was removed on Strava (#371)', async () => {
+        queue(event({ aspect: 'update', activityId: '2' }));
+        p.stravaActivityCache.findUnique.mockResolvedValue({ athleteId: '42', activities: [ride(2)] });
+        (fetchStravaActivity as jest.Mock).mockResolvedValue({ activity: { ...ride(2), map: { summary_polyline: '' } } });
+
+        await tick();
+
+        expect(p.stravaActivityCache.update.mock.calls[0][0].data.activities).toHaveLength(1);
+        expect(p.stravaActivityDetail.deleteMany).toHaveBeenCalledWith({ where: { activityId: '2' } });
+        expect(p.stravaActivityStream.deleteMany).toHaveBeenCalledWith({ where: { activityId: '2' } });
+    });
+
     it('keeps a ride a forged delete event names, since Strava still has it (#189)', async () => {
         queue(event({ aspect: 'delete', activityId: '2' }));
         p.stravaActivityCache.findUnique.mockResolvedValue({ athleteId: '42', activities: [ride(1), ride(2)] });

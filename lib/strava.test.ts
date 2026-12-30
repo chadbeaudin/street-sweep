@@ -25,7 +25,7 @@ import { fetchActivitiesForYear, fetchRideTracks, resolveAthleteId, fetchCycling
 import { prisma } from './prisma';
 import { enqueueAthleteSync } from './athleteSyncQueue';
 import * as metrics from './metrics';
-import { syncActivities, riderUtcOffsetMs } from './strava';
+import { fetchActivitiesForRange, syncActivities, riderUtcOffsetMs } from './strava';
 import { decryptToken, encryptToken } from './tokenCrypto';
 
 const creds = { clientId: 'id', clientSecret: 'secret', refreshToken: 'refresh' };
@@ -501,6 +501,47 @@ describe('activity cache contents (#308)', () => {
         expect((await syncWith(fromStrava(), [cached, { ...cached, id: 7, id_str: '7' }])).changed).toBe(true);
         expect((await syncWith(fromStrava(), null)).changed).toBe(true);
     });
+
+    it.each([
+        ['a trainer ride', 'Ride', { id: 'a5', summary_polyline: '' }],
+        ['a virtual ride', 'VirtualRide', null],
+        ['a treadmill run', 'Run', { summary_polyline: null }],
+    ])('keeps %s with no GPS track, and sees no change when it is synced again (#371)', async (_, type, map) => {
+        const indoor = fromStrava({ type, sport_type: type, map });
+        const { activities } = await syncWith(indoor, null);
+        expect(activities).toMatchObject([{ id: '5', moving_time: 600, map: { summary_polyline: '' } }]);
+        expect((await syncWith(indoor, [asStored(activities[0])])).changed).toBe(false);
+    });
+
+    it('still leaves out workouts that are neither a ride nor a run', async () => {
+        expect((await syncWith(fromStrava({ type: 'WeightTraining', sport_type: 'WeightTraining', map: { summary_polyline: '' } }), null)).activities).toEqual([]);
+    });
+});
+
+describe('rides with no GPS track (#371)', () => {
+    const known = { ...creds, athleteId: '42' };
+    const today = new Date().toISOString();
+    const trainer = mockActivity({ id: 2, name: 'Trainer', start_date: today, distance: 0, total_elevation_gain: 0, moving_time: 3600, map: { summary_polyline: '' }, average_heartrate: 140 });
+
+    beforeEach(() => {
+        (prisma.stravaActivityCache.findUnique as jest.Mock).mockResolvedValue({ athleteId: '42', syncedAt: new Date(), activities: [trainer] });
+        (prisma.stravaActivityDetail.findMany as jest.Mock).mockResolvedValue([]);
+        (prisma.stravaActivityStream.findMany as jest.Mock).mockResolvedValue([]);
+        global.fetch = jest.fn() as any;
+    });
+
+    it('count toward time and effort, but not the map, and cost no calls to look for a track', async () => {
+        const rides = await fetchCyclingRiddenRoads(known);
+        expect(rides).toMatchObject({ riddenRoads: [], totalCyclingActivities: 1, virtualIds: ['2'], virtualMovingTimes: [3600], virtualDistances: [0] });
+        expect(rides.virtualEffort![0].avgHr).toBe(140);
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('show up in the timeline as virtual, and are never offered as a typical route', async () => {
+        const day = today.slice(0, 10);
+        expect(await fetchActivitiesForRange(known, 'cycling', day, day)).toMatchObject([{ activity: { id: '2' }, isVirtual: true }]);
+        expect(await fetchRideTracks(known, 'cycling')).toEqual([]);
+    });
 });
 
 describe('fetchStravaActivity (#118)', () => {
@@ -516,13 +557,22 @@ describe('fetchStravaActivity (#118)', () => {
         });
     });
 
-    it('treats a missing or no-longer-visible activity, or one with no GPS track, as gone', async () => {
+    it('treats a missing or no-longer-visible activity, or a workout that is not kept, as gone', async () => {
         respond(404);
         expect(await fetchStravaActivity('token', '5')).toBeNull();
         respond(403);
         expect(await fetchStravaActivity('token', '5')).toBeNull();
-        respond(200, { id: 5, map: { summary_polyline: '' } });
+        respond(200, { id: 5, type: 'Yoga', sport_type: 'Yoga', map: { summary_polyline: '' } });
         expect(await fetchStravaActivity('token', '5')).toBeNull();
+    });
+
+    it('returns a ride with no GPS track (#371)', async () => {
+        for (const map of [{ id: 'a5', summary_polyline: '', polyline: '' }, null]) {
+            respond(200, { id: 5, name: 'Trainer', start_date: '2026-10-01T00:00:00Z', moving_time: 3600, type: 'Ride', sport_type: 'Ride', map });
+            const found = await fetchStravaActivity('token', '5');
+            expect(found).toMatchObject({ activity: { id: '5', moving_time: 3600, map: { summary_polyline: '' } } });
+            expect(found!.fullPolyline).toBeUndefined();
+        }
     });
 
     it('throws on rate limits and server errors so the event is retried', async () => {

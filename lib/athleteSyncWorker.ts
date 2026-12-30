@@ -131,6 +131,8 @@ async function applyActivityEvents(athleteId: string, accessToken: string, activ
             }
         } else {
             byId.delete(activityId);
+        }
+        if (!after?.activity.map.summary_polyline) {
             await prisma.stravaActivityDetail.deleteMany({ where: { activityId } });
             await prisma.stravaActivityStream.deleteMany({ where: { activityId } });
         }

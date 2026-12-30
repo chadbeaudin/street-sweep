@@ -34,7 +34,8 @@ http.createServer((req, res) => {
         });
         return;
     }
-    // Strava. Any activity asked for by id is a ride along South Napa Street, uploaded just now.
+    // Strava. Any activity asked for by id is a ride along South Napa Street, uploaded just now,
+    // except that ids starting with 8 are an hour on a trainer, with no GPS and no distance.
     // Tokens carry the athlete id: refresh-<id> is exchanged for access-<id>. replaced-<id>-<n> is too, but only
     // once: it comes back as replaced-<id>-<n+1> and is refused from then on, as Strava does when it replaces one.
     if (url.pathname === '/oauth/token') {
@@ -62,10 +63,12 @@ http.createServer((req, res) => {
     }
     const activity = /^\/api\/v3\/activities\/(\d+)$/.exec(url.pathname);
     if (activity) {
-        const line = polyline.encode([[47.65725, -117.38122], [47.65421, -117.38120]]);
+        const trainer = activity[1].startsWith('8');
+        const line = trainer ? '' : polyline.encode([[47.65725, -117.38122], [47.65421, -117.38120]]);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
-            id_str: activity[1], name: 'Fresh ride', type: 'Ride', sport_type: 'Ride', distance: 5000, moving_time: 1200, total_elevation_gain: 20,
+            id_str: activity[1], name: trainer ? 'Trainer hour' : 'Fresh ride', type: 'Ride', sport_type: 'Ride',
+            distance: trainer ? 0 : 5000, moving_time: trainer ? 3600 : 1200, total_elevation_gain: trainer ? 0 : 20,
             start_date: new Date().toISOString(), start_date_local: new Date().toISOString(), map: { summary_polyline: line, polyline: line },
         }));
         return;

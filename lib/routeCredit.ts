@@ -128,7 +128,7 @@ export async function creditMatchingActivities(userId: string): Promise<number> 
         const routeLine = polyline.decode(route.polyline) as LatLon[];
         const exportedAt = route.createdAt.getTime();
         const candidates = activities
-            .filter(a => !credited.has(String(a.id)))
+            .filter(a => a.map.summary_polyline && !credited.has(String(a.id)))
             .filter(a => {
                 const start = Date.parse(a.start_date);
                 return start >= exportedAt && start - exportedAt <= MATCH_WINDOW_MS;

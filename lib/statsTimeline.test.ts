@@ -110,6 +110,13 @@ describe('statsTimeline', () => {
         expect(sum.avgHr).toBeCloseTo((296 + 152 + 240) / 4.5, 4);
     });
 
+    it('leaves rides with no distance out of the average speed (#371)', () => {
+        const ridden = { ...sample[0], miles: 30, hours: 2 };
+        const trainer = { ...sample[1], miles: 0, hours: 1 };
+        expect(summarizeTimeline([ridden, trainer])).toMatchObject({ hours: 3, avgSpeedMph: 15 });
+        expect(summarizeTimeline([trainer]).avgSpeedMph).toBe(0);
+    });
+
     it('sorts by power, hours, and date', () => {
         expect(sortTimelineActivities(sample, 'power').map(a => a.id)).toEqual(['1', '2', '3']);
         expect(sortTimelineActivities(sample, 'hours').map(a => a.id)).toEqual(['1', '3', '2']);

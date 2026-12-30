@@ -405,6 +405,7 @@ export function computeRiderInsights(
 ): RiderInsights {
     let totalMiles = 0;
     let totalHours = 0;
+    let hoursWithDistance = 0; // a trainer without a speed sensor records time but no miles
     let totalElevationFeet = 0;
     let timedRides = 0;
     let longestRideHours = 0;
@@ -497,6 +498,7 @@ export function computeRiderInsights(
         totalMiles += miles;
         totalElevationFeet += elevFt;
         totalHours += hours;
+        if (miles > 0) hoursWithDistance += hours;
 
         if (miles > longestRideMiles) {
             longestRideMiles = miles;
@@ -828,7 +830,7 @@ export function computeRiderInsights(
         ...(longestRideHoursActivity ? { longestRideHoursActivity } : {}),
         ...(longestRideDistanceActivity ? { longestRideDistanceActivity } : {}),
         ...(biggestClimbActivity ? { biggestClimbActivity } : {}),
-        avgSpeedMph: totalHours > 0 ? totalMiles / totalHours : 0,
+        avgSpeedMph: hoursWithDistance > 0 ? totalMiles / hoursWithDistance : 0,
         climbingRateFtPerMi: totalMiles > 0 ? totalElevationFeet / totalMiles : 0,
         everests: totalElevationFeet / EVEREST_FEET,
         eddington: {
