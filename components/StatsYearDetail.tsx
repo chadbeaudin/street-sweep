@@ -6,6 +6,7 @@ import { useUnits } from './UnitsContext';
 import { StatsBarChart } from './StatsBarChart';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, ridesInMonth, summarizeRides, type YearDetail, type YearRide } from '@/lib/stats';
+import { formatPace, paceUnit, type RunKind } from '@/lib/running';
 import { reportClientError } from '@/lib/clientErrors';
 import { loadWithOfflineCopy } from '@/lib/offlineCopy';
 import { SavedCopyNote } from './SavedCopyNote';
@@ -22,6 +23,8 @@ interface StatsYearDetailProps {
 const BIGGEST_RIDES = 3;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+const KIND_COLORS: Record<RunKind, string> = { run: 'bg-indigo-400', trail: 'bg-emerald-500', walk: 'bg-sky-400' };
+
 function RideRow({ ride, showType }: { ride: YearRide; showType: boolean }) {
     const { units } = useUnits();
     return (
@@ -33,13 +36,14 @@ function RideRow({ ride, showType }: { ride: YearRide; showType: boolean }) {
             className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 transition-colors"
         >
             {showType && <span className={`w-2.5 h-2.5 rounded-sm flex-shrink-0 ${ride.mountainBike ? 'bg-emerald-500' : 'bg-indigo-400'}`} />}
+            {ride.kind && <span className={`w-2.5 h-2.5 rounded-sm flex-shrink-0 ${KIND_COLORS[ride.kind]}`} />}
             <span className="min-w-0 flex-1">
                 <span className="block font-medium text-gray-900 truncate">{ride.name}</span>
                 <span className="block text-xs text-gray-500">{new Date(ride.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
             </span>
             <span className="text-right flex-shrink-0 tabular-nums">
                 <span className="block font-semibold text-gray-900">{distanceFromMiles(ride.miles, units).toFixed(1)} {distanceUnit(units)}</span>
-                <span className="block text-xs text-gray-500">{Math.round(elevationFromFeet(ride.elevationFeet, units)).toLocaleString()} {elevationUnit(units)}{ride.hours > 0 && ` · ${formatDuration(ride.hours)}`}</span>
+                <span className="block text-xs text-gray-500">{Math.round(elevationFromFeet(ride.elevationFeet, units)).toLocaleString()} {elevationUnit(units)}{ride.hours > 0 && ` · ${formatDuration(ride.hours)}`}{ride.kind && ride.hours > 0 && ride.miles > 0 && ` · ${formatPace(ride.miles / ride.hours, units)} ${paceUnit(units)}`}</span>
             </span>
         </a>
     );
@@ -96,6 +100,7 @@ export function StatsYearDetail({ year, month, onSelectMonth, stravaCredentials,
         { label: activityNounPlural, value: totals.rides.toLocaleString(), unit: 'total' },
         { label: 'Climbed', value: Math.round(elevationFromFeet(totals.elevationFeet, units)).toLocaleString(), unit: elevationUnit(units) },
         { label: 'Active Days', value: totals.activeDays.toLocaleString(), unit: 'days' },
+        ...(activityMode === 'running' ? [{ label: 'Avg Run Pace', value: formatPace(totals.avgRunMph, units), unit: paceUnit(units) }] : []),
     ];
     const biggest = [...rides].sort((a, b) => b.miles - a.miles).slice(0, BIGGEST_RIDES);
 
@@ -125,6 +130,7 @@ export function StatsYearDetail({ year, month, onSelectMonth, stravaCredentials,
                         hours: m.mountainHours + m.roadGravelHours,
                         rides: m.rides,
                         type: showType ? m : undefined,
+                        onFoot: m.onFoot,
                     }))}
                 />
             )}

@@ -36,6 +36,20 @@ describe('getLeaderboard (#334)', () => {
         expect(grace).toEqual({ name: 'Grace H.', isYou: true, eddingtonMiles: null, eddingtonKm: null, eddingtonMinutes: null, eddingtonFeet100: null, eddingtonMeters100: null, routesExported: 0 });
     });
 
+    it('reads the running stats for the running board, for anyone who opted in (#389)', async () => {
+        queryRaw.mockResolvedValue([
+            { id: 'u1', name: 'Ada Lovelace', eddingtonMiles: 9, eddingtonKm: 14, eddingtonMinutes: 60, eddingtonFeet100: 5, eddingtonMeters100: 2 },
+            { id: 'u2', name: 'Grace Hopper', eddingtonMiles: null, eddingtonKm: null, eddingtonMinutes: null, eddingtonFeet100: null, eddingtonMeters100: null },
+            { id: 'u3', name: 'Alan Turing', eddingtonMiles: null, eddingtonKm: null, eddingtonMinutes: null, eddingtonFeet100: null, eddingtonMeters100: null },
+        ]);
+        const rows = await getLeaderboard('u2', 'running');
+        // Alan has never run; Grace hasn't either, but it's her own board.
+        expect(rows.map(r => r.name)).toEqual(['Ada L.', 'Grace H.']);
+        expect(queryRaw.mock.calls[0]).toContain('__running');
+        expect(queryRaw.mock.calls[0][0].join('')).toContain('WHERE u."showOnLeaderboard"');
+        expect(findRoutes).not.toHaveBeenCalled();
+    });
+
     it('reads the minutes and elevation Eddingtons from the cached stats (#337)', async () => {
         await getLeaderboard('u1');
         const sql = queryRaw.mock.calls[0][0].join('');

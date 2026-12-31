@@ -7,6 +7,9 @@ import polyline from '@mapbox/polyline';
 const PORT = Number(process.env.E2E_STUB_PORT || 3898);
 const osm = fs.readFileSync(new URL('./fixtures/osm.json', import.meta.url));
 
+// Strava writes the rider's own clock time with a Z on the end.
+const localIso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString();
+
 // Tokens good for one exchange, already used.
 const spent = new Set();
 
@@ -69,7 +72,7 @@ http.createServer((req, res) => {
         res.end(JSON.stringify({
             id_str: activity[1], name: trainer ? 'Trainer hour' : 'Fresh ride', type: 'Ride', sport_type: 'Ride',
             distance: trainer ? 0 : 5000, moving_time: trainer ? 3600 : 1200, total_elevation_gain: trainer ? 0 : 20,
-            start_date: new Date().toISOString(), start_date_local: new Date().toISOString(), map: { summary_polyline: line, polyline: line },
+            start_date: new Date().toISOString(), start_date_local: localIso(new Date()), map: { summary_polyline: line, polyline: line },
         }));
         return;
     }

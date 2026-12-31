@@ -13,7 +13,6 @@ import type { LeaderboardRow } from '@/lib/leaderboard';
 type Metric = 'eddington' | 'eddingtonMinutes' | 'eddingtonElevation' | 'routes';
 
 const EDDINGTON_METRICS: Metric[] = ['eddington', 'eddingtonMinutes', 'eddingtonElevation'];
-const METRICS: Metric[] = [...EDDINGTON_METRICS, 'routes'];
 
 // Eddington columns sit under one "Eddington" heading so the table fits a phone.
 function metricLabel(metric: Metric, units: UnitSystem): string {
@@ -40,7 +39,9 @@ export function rankRows(rows: LeaderboardRow[], metric: Metric, units: UnitSyst
     }));
 }
 
-export function LeaderboardPanel() {
+export function LeaderboardPanel({ activityMode = 'cycling' }: { activityMode?: 'cycling' | 'running' }) {
+    const isRunning = activityMode === 'running';
+    const metrics: Metric[] = isRunning ? EDDINGTON_METRICS : [...EDDINGTON_METRICS, 'routes'];
     const { units } = useUnits();
     const [rows, setRows] = useState<LeaderboardRow[] | null>(null);
     const [metric, setMetric] = useState<Metric>('eddington');
@@ -51,8 +52,8 @@ export function LeaderboardPanel() {
     const load = useCallback(async () => {
         setError(null);
         try {
-            const { data: { ok, body }, savedAt: saved } = await loadWithOfflineCopy('leaderboard', async () => {
-                const res = await fetch('/api/leaderboard');
+            const { data: { ok, body }, savedAt: saved } = await loadWithOfflineCopy(isRunning ? 'leaderboard:running' : 'leaderboard', async () => {
+                const res = await fetch(isRunning ? '/api/leaderboard?activityMode=running' : '/api/leaderboard');
                 return { ok: res.ok, body: await res.json() };
             }, r => r.ok);
             if (!ok) throw new Error(body.error);
@@ -62,7 +63,7 @@ export function LeaderboardPanel() {
             reportClientError('leaderboard');
             setError("Couldn't load the leaderboard. Try again in a moment.");
         }
-    }, []);
+    }, [isRunning]);
 
     useEffect(() => {
         load();
@@ -103,18 +104,18 @@ export function LeaderboardPanel() {
                 </div>
             )}
 
-            {rows?.length === 0 && <p className="py-8 text-center text-sm text-gray-500">No riders yet. Turn on the switch below to be the first.</p>}
+            {rows?.length === 0 && <p className="py-8 text-center text-sm text-gray-500">No {isRunning ? 'runners' : 'riders'} yet. Turn on the switch below to be the first.</p>}
 
             {rows && rows.length > 0 && (
                 <table className="w-full text-sm">
                     <thead>
                         <tr className="text-xs text-gray-500">
                             <th scope="col" rowSpan={2} className="py-2 pr-2 text-left align-bottom font-medium border-b border-gray-200">#</th>
-                            <th scope="col" rowSpan={2} className="py-2 pr-2 text-left align-bottom font-medium border-b border-gray-200">Rider</th>
+                            <th scope="col" rowSpan={2} className="py-2 pr-2 text-left align-bottom font-medium border-b border-gray-200">{isRunning ? 'Runner' : 'Rider'}</th>
                             <th scope="colgroup" colSpan={EDDINGTON_METRICS.length} className="pt-2 pl-2 text-center font-medium">
                                 <span className="block border-b border-gray-200 pb-1">Eddington</span>
                             </th>
-                            {sortHeading('routes', 2)}
+                            {!isRunning && sortHeading('routes', 2)}
                         </tr>
                         <tr className="border-b border-gray-200 text-xs text-gray-500">
                             {EDDINGTON_METRICS.map(m => sortHeading(m))}
@@ -125,7 +126,7 @@ export function LeaderboardPanel() {
                             <tr key={i} className={`border-b border-gray-100 ${row.isYou ? 'bg-indigo-50 font-semibold' : ''}`}>
                                 <td className="py-2.5 pr-2 pl-1 text-gray-500 tabular-nums">{rank ?? '–'}</td>
                                 <td className="py-2.5 pr-2 text-gray-900 break-words">{row.name}{row.isYou && ' (you)'}</td>
-                                {METRICS.map(m => (
+                                {metrics.map(m => (
                                     <td key={m} className="py-2.5 pl-2 pr-1 text-right text-gray-900 tabular-nums">
                                         {metricValue(row, m, units)?.toLocaleString() ?? '–'}
                                     </td>
@@ -137,14 +138,14 @@ export function LeaderboardPanel() {
             )}
 
             <p className="text-xs text-gray-500">
-                An Eddington number of 50 means 50 days of cycling at least 50 {units === 'metric' ? 'km' : 'miles'} each. The minutes column counts days with at least 50 minutes of moving time, and the elevation column days with at least 5,000 {units === 'metric' ? 'm' : 'ft'} of climbing.
+                An Eddington number of 50 means 50 days of {isRunning ? 'covering' : 'cycling'} at least 50 {units === 'metric' ? 'km' : 'miles'} each{isRunning && ' on foot'}. The minutes column counts days with at least 50 minutes of moving time, and the elevation column days with at least 5,000 {units === 'metric' ? 'm' : 'ft'} of climbing.
             </p>
 
             {rows && (
                 <fieldset disabled={saving} className="border-t border-gray-200 pt-3 disabled:opacity-60">
                     <SwitchRow label="Show me on the leaderboard" checked={rows.some(r => r.isYou)} onChange={setVisible} />
                     <p className="px-3 text-xs text-gray-500">
-                        Everyone signed in to StreetSweep will see your first name, last initial and these numbers. You can turn this off at any time.
+                        Everyone signed in to StreetSweep will see your first name, last initial and these numbers, for both cycling and running. You can turn this off at any time.
                     </p>
                 </fieldset>
             )}

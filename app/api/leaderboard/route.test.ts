@@ -10,7 +10,7 @@ import { GET } from './route';
 import { getServerSession } from 'next-auth';
 import { getLeaderboard } from '@/lib/leaderboard';
 
-const get = () => GET(new Request('http://localhost/api/leaderboard')) as unknown as Promise<{ status: number; _data: unknown }>;
+const get = (query = '') => GET(new Request(`http://localhost/api/leaderboard${query}`)) as unknown as Promise<{ status: number; _data: unknown }>;
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -28,8 +28,10 @@ describe('GET /api/leaderboard', () => {
         (getServerSession as jest.Mock).mockResolvedValue({ user: { id: 'user-1' } });
         (getLeaderboard as jest.Mock).mockResolvedValue([]);
         const res = await get();
-        expect(getLeaderboard).toHaveBeenCalledWith('user-1');
+        expect(getLeaderboard).toHaveBeenCalledWith('user-1', 'cycling');
         expect(res).toEqual({ status: 200, _data: { rows: [] } });
+        await get('?activityMode=running');
+        expect(getLeaderboard).toHaveBeenLastCalledWith('user-1', 'running');
     });
 
     it('hides internal details when loading fails', async () => {

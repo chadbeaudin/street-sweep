@@ -145,6 +145,7 @@ export interface RiddenActivities {
     // The broad set minus the real-world tracks above: VirtualRide/VirtualRun
     // plus indoor trainer and GPS-less rides.
     virtualDistances: number[]; // meters
+    virtualTypes?: string[];
     virtualElevations: number[];
     virtualStartDates: string[]; // ISO
     virtualMovingTimes: number[]; // seconds
@@ -247,6 +248,7 @@ export async function fetchCyclingRiddenRoads(creds?: { clientId?: string; clien
         totalCyclingActivities: allCycling.length,
         totalCyclingElevationGainMeters: allCycling.reduce((sum, a) => sum + (a.total_elevation_gain ?? 0), 0),
         virtualDistances: virtual.map(a => a.distance ?? 0),
+        virtualTypes: virtual.map(a => a.sport_type || a.type || ''),
         virtualElevations: virtual.map(a => a.total_elevation_gain ?? 0),
         virtualStartDates: virtual.map(a => activityLocalDate(a)),
         virtualMovingTimes: virtual.map(a => a.moving_time ?? 0),

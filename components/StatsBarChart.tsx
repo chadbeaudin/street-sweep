@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useUnits } from './UnitsContext';
 import { distanceFromMiles, distanceUnit } from '@/lib/units';
 import { formatHours } from '@/lib/stats';
+import type { RunTypeSplit } from '@/lib/running';
 
 export interface StatsBar {
     key: number;
@@ -13,12 +14,16 @@ export interface StatsBar {
     rides: number;
     hours?: number; // outdoor moving time; drawn as a line over the bars (#230)
     type?: { mountainMiles: number; roadGravelMiles: number; mountainHours?: number; roadGravelHours?: number };
+    onFoot?: RunTypeSplit;
     virtual?: { miles: number; rides: number; hours?: number };
 }
 
 const SERIES = {
     mountain: { label: 'Mountain Bike', color: 'bg-emerald-500' },
     roadGravel: { label: 'Road / Gravel', color: 'bg-indigo-400' },
+    run: { label: 'Road Run', color: 'bg-indigo-400' },
+    trail: { label: 'Trail Run', color: 'bg-emerald-500' },
+    walk: { label: 'Walk / Hike', color: 'bg-sky-400' },
     outdoor: { label: 'Outdoor', color: 'bg-indigo-400' },
     virtual: { label: 'Virtual', color: 'bg-orange-400' },
 };
@@ -27,7 +32,11 @@ const SERIES = {
 function segmentsOf(b: StatsBar) {
     const outdoor = b.type
         ? [{ series: SERIES.mountain, miles: b.type.mountainMiles, hours: b.type.mountainHours, testId: `mtb-bar-${b.key}` }, { series: SERIES.roadGravel, miles: b.type.roadGravelMiles, hours: b.type.roadGravelHours }]
-        : [{ series: SERIES.outdoor, miles: b.miles, hours: b.hours }];
+        : b.onFoot
+            ? (['walk', 'trail', 'run'] as const)
+                .map(kind => ({ series: SERIES[kind], miles: b.onFoot![`${kind}Miles`], hours: b.onFoot![`${kind}Hours`], testId: `${kind}-bar-${b.key}` }))
+                .filter(seg => seg.miles > 0 || seg.hours > 0)
+            : [{ series: SERIES.outdoor, miles: b.miles, hours: b.hours }];
     return b.virtual?.miles ? [{ series: SERIES.virtual, miles: b.virtual.miles, hours: b.virtual.hours, testId: `virtual-bar-${b.key}` }, ...outdoor] : outdoor;
 }
 
@@ -73,7 +82,11 @@ export function StatsBarChart({ title, bars, activityNounPlural, onSelect }: Sta
     // Bars are equal-width columns, so bar i is centred at (i + 0.5) / n of the width.
     const linePoints = bars.map((b, i) => ({ key: b.key, x: ((i + 0.5) / bars.length) * 100, y: ((lineValueOf(b) * barPerLine) / maxValue) * 100 }));
     const lineLabel = barsShowTime ? (units === 'metric' ? 'Kilometers' : 'Miles') : 'Hours';
-    const seriesLegend = bars.some(b => b.virtual?.miles) ? [SERIES.virtual, ...(bars.some(b => b.type) ? [SERIES.mountain, SERIES.roadGravel] : [SERIES.outdoor])] : [];
+    const hasVirtual = bars.some(b => b.virtual?.miles);
+    const kindsOnFoot = (['walk', 'trail', 'run'] as const).filter(kind => bars.some(b => b.onFoot && b.onFoot[`${kind}Miles`] > 0));
+    const seriesLegend = kindsOnFoot.length > 0
+        ? [...(hasVirtual ? [SERIES.virtual] : []), ...kindsOnFoot.map(kind => SERIES[kind])].filter((_, __, all) => all.length > 1)
+        : hasVirtual ? [SERIES.virtual, ...(bars.some(b => b.type) ? [SERIES.mountain, SERIES.roadGravel] : [SERIES.outdoor])] : [];
 
     return (
         <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
@@ -126,7 +139,7 @@ export function StatsBarChart({ title, bars, activityNounPlural, onSelect }: Sta
                                 <div role="tooltip" className={`absolute bottom-full mb-1 z-10 ${align} whitespace-nowrap rounded-lg bg-gray-900 text-white text-[11px] px-2.5 py-1.5 shadow-lg pointer-events-none`}>
                                     <div className="font-semibold">{b.tooltipTitle}</div>
                                     <div className="tabular-nums text-gray-300">{formatDist(total)}{showHours && ` · ${formatHours(hoursOf(b))}`} · {b.rides + (b.virtual?.rides ?? 0)} {activityNounPlural}</div>
-                                    {(b.type || b.virtual?.miles) && segmentsOf(b).map(seg => (
+                                    {(b.type || b.onFoot || b.virtual?.miles) && segmentsOf(b).map(seg => (
                                         <div key={seg.series.label} className="flex items-center gap-1.5 tabular-nums"><span className={`w-2 h-2 rounded-sm ${seg.series.color}`} />{seg.series.label} {formatDist(seg.miles)}{seg.hours !== undefined && ` · ${formatHours(seg.hours)}`}</div>
                                     ))}
                                 </div>

@@ -53,6 +53,16 @@ describe('LeaderboardPanel (#334)', () => {
         expect(screen.queryByText(/planned/i)).toBeNull();
     });
 
+    it('shows running numbers, without routes exported, in running mode (#389)', async () => {
+        global.fetch = jest.fn().mockResolvedValue(ok({ rows: [ada] })) as jest.Mock;
+        render(<LeaderboardPanel activityMode="running" />);
+        await screen.findByText('Ada L.');
+        expect(global.fetch).toHaveBeenCalledWith('/api/leaderboard?activityMode=running');
+        expect(screen.getAllByRole('columnheader').map(h => h.textContent)).toEqual(['#', 'Runner', 'Eddington', 'mi', 'min', '×100\u00a0ft']);
+        expect(within(bodyRows()[0]).getAllByRole('cell').map(c => c.textContent)).toEqual(['1', 'Ada L.', '50', '90', '25']);
+        expect(screen.getByText(/for both cycling and running/)).toBeTruthy();
+    });
+
     it('keeps a rider off until they turn the switch on, then shows them', async () => {
         let joined = false;
         global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {

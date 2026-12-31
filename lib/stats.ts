@@ -1,4 +1,5 @@
 import { haversineM } from './geometry';
+import { addToRunSplit, emptyRunSplit, runKind, type RunKind, type RunTypeSplit } from './running';
 
 const METERS_PER_MILE = 1609.344;
 
@@ -142,11 +143,12 @@ export interface YearRide {
     elevationFeet: number;
     hours: number;
     mountainBike: boolean;
+    kind?: RunKind; // running mode only
 }
 
 export interface YearDetail {
     year: number;
-    months: { month: number; rides: number; mountainMiles: number; roadGravelMiles: number; mountainHours: number; roadGravelHours: number }[];
+    months: { month: number; rides: number; mountainMiles: number; roadGravelMiles: number; mountainHours: number; roadGravelHours: number; onFoot?: RunTypeSplit }[];
     rides: YearRide[]; // newest first
 }
 
@@ -163,8 +165,8 @@ interface YearActivity {
     gear_id?: string | null;
 }
 
-export function computeYearDetail(year: number, activities: YearActivity[], gearFrameTypes: Map<string, number> = new Map()): YearDetail {
-    const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, rides: 0, mountainMiles: 0, roadGravelMiles: 0, mountainHours: 0, roadGravelHours: 0 }));
+export function computeYearDetail(year: number, activities: YearActivity[], gearFrameTypes: Map<string, number> = new Map(), mode: ActivityMode = 'cycling'): YearDetail {
+    const months = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, rides: 0, mountainMiles: 0, roadGravelMiles: 0, mountainHours: 0, roadGravelHours: 0, ...(mode === 'running' ? { onFoot: emptyRunSplit() } : {}) }));
     const rides = activities.map(a => {
         const date = a.start_date_local || a.start_date;
         const ride: YearRide = {
@@ -175,9 +177,11 @@ export function computeYearDetail(year: number, activities: YearActivity[], gear
             elevationFeet: (a.total_elevation_gain || 0) * METERS_TO_FEET,
             hours: (a.moving_time || 0) / SECONDS_PER_HOUR,
             mountainBike: isMountainBikeRide(a.sport_type || a.type, a.gear_id ?? '', gearFrameTypes),
+            ...(mode === 'running' ? { kind: runKind(a.sport_type || a.type) } : {}),
         };
         const month = months[Number(date.slice(5, 7)) - 1];
         month.rides += 1;
+        if (month.onFoot && ride.kind) addToRunSplit(month.onFoot, ride.kind, ride.miles, ride.hours);
         if (ride.mountainBike) { month.mountainMiles += ride.miles; month.mountainHours += ride.hours; } else { month.roadGravelMiles += ride.miles; month.roadGravelHours += ride.hours; }
         return ride;
     });
@@ -189,6 +193,13 @@ export function ridesInMonth(rides: YearRide[], month: number): YearRide[] {
     return rides.filter(r => Number(r.date.slice(5, 7)) === month);
 }
 
+// Runs only: walks and hikes would drag the pace down.
+function averageRunMph(rides: YearRide[]): number {
+    const runs = rides.filter(r => r.kind && r.kind !== 'walk' && r.miles > 0 && r.hours > 0);
+    const hours = runs.reduce((sum, r) => sum + r.hours, 0);
+    return hours > 0 ? runs.reduce((sum, r) => sum + r.miles, 0) / hours : 0;
+}
+
 export function summarizeRides(rides: YearRide[]) {
     return {
         rides: rides.length,
@@ -196,6 +207,7 @@ export function summarizeRides(rides: YearRide[]) {
         elevationFeet: rides.reduce((sum, r) => sum + r.elevationFeet, 0),
         hours: rides.reduce((sum, r) => sum + r.hours, 0),
         activeDays: new Set(rides.map(r => r.date.slice(0, 10))).size,
+        avgRunMph: averageRunMph(rides),
     };
 }
 

@@ -31,7 +31,7 @@ async function handlePOST(request: Request) {
                 return new Map<string, number>();
             })
             : new Map<string, number>();
-        return NextResponse.json(computeYearDetail(year, activities, gearFrameTypes));
+        return NextResponse.json(computeYearDetail(year, activities, gearFrameTypes, mode));
     } catch (error: any) {
         return errorResponse(error, 'Stats year route error:', "Couldn't load that year. Try again in a moment.");
     }

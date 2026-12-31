@@ -117,6 +117,13 @@ describe('statsTimeline', () => {
         expect(summarizeTimeline([trainer]).avgSpeedMph).toBe(0);
     });
 
+    it('leaves walks out of the average pace, and sorts by pace (#389)', () => {
+        const run = { ...sample[0], id: 'run', kind: 'run' as const, miles: 7, hours: 1 };
+        const walk = { ...sample[0], id: 'walk', kind: 'walk' as const, miles: 3, hours: 1 };
+        expect(summarizeTimeline([run, walk])).toMatchObject({ miles: 10, hours: 2, avgSpeedMph: 7 });
+        expect(sortTimelineActivities([walk, run], 'pace').map(a => a.id)).toEqual(['run', 'walk']);
+    });
+
     it('sorts by power, hours, and date', () => {
         expect(sortTimelineActivities(sample, 'power').map(a => a.id)).toEqual(['1', '2', '3']);
         expect(sortTimelineActivities(sample, 'hours').map(a => a.id)).toEqual(['1', '3', '2']);

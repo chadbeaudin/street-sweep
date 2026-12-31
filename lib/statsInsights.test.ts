@@ -17,6 +17,42 @@ describe('computeEddington', () => {
     });
 });
 
+describe('computeRiderInsights for running (#389)', () => {
+    const now = new Date('2026-06-15T12:00:00Z');
+    const run = { id: '1', name: 'Tempo', kind: 'run' as const, distanceM: 6 * MI, elevationM: 0, startDate: '2026-06-14T08:00:00Z', movingTimeS: 45 * 60, avgHr: 160 };
+    const noHr = { ...run, id: '2', name: 'Easy', distanceM: 3 * MI, startDate: '2026-06-13T08:00:00Z', movingTimeS: 30 * 60, avgHr: undefined };
+    const walk = { ...run, id: '3', name: 'Dog walk', kind: 'walk' as const, distanceM: 3 * MI, startDate: '2026-06-12T08:00:00Z', movingTimeS: 60 * 60, avgHr: 90 };
+
+    it('works out pace and efficiency from runs only, while walks still count toward the totals', () => {
+        const insights = computeRiderInsights([run, noHr, walk], now, 'running');
+        const { d7 } = insights.recentTrends!.windows;
+        expect(d7.rides).toBe(3);
+        expect(d7.avgRunMph).toBeCloseTo(9 / 1.25, 5);
+        expect(d7.avgEfficiency).toBeCloseTo(6 * MI / (45 * 160), 5);
+        expect(insights.recentTrends!.weekly12.at(-2)!.avgRunMph).toBeCloseTo(9 / 1.25, 5);
+        expect(insights.running!.runs).toBe(2);
+    });
+
+    it('records pace work only for runs with no heart rate', () => {
+        const byDay = Object.fromEntries(computeRiderInsights([run, noHr, walk], now, 'running').dailyEffort!.map(d => [d.date, d]));
+        expect(byDay['2026-06-13']).toMatchObject({ paceHours: 0.5, paceWork: expect.closeTo(0.5 * 36, 5) });
+        expect(byDay['2026-06-14'].paceHours).toBeUndefined();
+        expect(byDay['2026-06-12'].paceHours).toBeUndefined();
+    });
+
+    it('buckets durations to suit runs', () => {
+        const { durationBuckets } = computeRiderInsights([run, noHr, walk], now, 'running');
+        expect(durationBuckets.map(b => [b.label, b.rides])).toEqual([['< 30m', 0], ['30–60m', 2], ['1–1.5h', 1], ['1.5h+', 0]]);
+    });
+
+    it('adds nothing running-specific to cycling stats', () => {
+        const insights = computeRiderInsights([{ ...run, kind: undefined }], now);
+        expect(insights).not.toHaveProperty('running');
+        expect(insights.recentTrends!.windows.d7).not.toHaveProperty('avgRunMph');
+        expect(insights.durationBuckets.map(b => b.label)).toEqual(['< 1h', '1–2h', '2–4h', '4h+']);
+    });
+});
+
 describe('computeRiderInsights', () => {
     it('counts the time of a ride with no distance, but not in the average speed (#371)', () => {
         const insights = computeRiderInsights([

@@ -84,6 +84,38 @@ export async function giveReplacedToken({ athleteId }: Rider) {
     }
 }
 
+const MILE = 1609.344;
+
+// Turns a rider into a runner: two years of runs, with a race, trails, a hike and an hour on a treadmill. `daysAgo` keeps them in the recent trend.
+export async function seedRuns({ athleteId, firstActivityId }: Rider) {
+    const [track] = fixtureRides();
+    const activity = (i: number, name: string, type: string, daysAgo: number, miles: number, minutes: number, extra: object = {}) => {
+        const start = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
+        return {
+            id: String(firstActivityId + 50 + i), name, type, sport_type: type, start_date: start, start_date_local: start,
+            distance: miles * MILE, moving_time: minutes * 60, total_elevation_gain: 30, has_heartrate: true, average_heartrate: 150, max_heartrate: 172,
+            map: { summary_polyline: polyline.encode(track.poly) }, ...extra,
+        };
+    };
+    const activities = [
+        activity(0, 'Easy five', 'Run', 1, 5, 45),
+        activity(1, 'Parkrun', 'Run', 4, 5000 / MILE, 20, { average_heartrate: 178, max_heartrate: 190 }),
+        activity(2, 'Ridge trail', 'TrailRun', 6, 6, 72),
+        activity(3, 'Dog walk', 'Walk', 8, 3, 60, { average_heartrate: 95, max_heartrate: 110 }),
+        activity(4, 'Treadmill', 'Run', 10, 6, 50, { map: { summary_polyline: '' } }),
+        activity(5, 'Long run', 'Run', 40, 13.2, 118),
+        ...Array.from({ length: 12 }, (_, i) => activity(6 + i, `Month run ${i + 1}`, 'Run', 60 + i * 30, 4 + (i % 3), 36 + (i % 3) * 8)),
+    ];
+    const db = new Client({ connectionString: E2E_ENV.DATABASE_URL });
+    await db.connect();
+    try {
+        await db.query('DELETE FROM stats_cache WHERE "athleteId" = $1', [`${athleteId}__running`]);
+        await db.query('UPDATE strava_activity_cache SET activities = $1, "syncedAt" = now(), "fullSyncedAt" = now() WHERE "athleteId" = $2', [JSON.stringify(activities), athleteId]);
+    } finally {
+        await db.end();
+    }
+}
+
 export const seed = () => seedRider(SHARED_RIDER);
 
 export async function seedRider(rider: Rider, rides = fixtureRides()) {
