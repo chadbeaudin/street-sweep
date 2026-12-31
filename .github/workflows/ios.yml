@@ -26,6 +26,9 @@ jobs:
   build:
     runs-on: xcode-27
     timeout-minutes: 45
+    env:
+      # The runner's iOS 27.0 simulators hang (actions/runner-images#15553).
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app
     defaults:
       run:
         working-directory: ios
@@ -34,9 +37,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Tests on an iPhone simulator
+        timeout-minutes: 30
         run: |
           device=$(xcrun simctl list devices available --json |
-            jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+            jq -r '[.devices | to_entries[] | select(.key | endswith("iOS-27-2")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
           xcodebuild test -scheme StreetSweep -destination "id=$device" -resultBundlePath "$RUNNER_TEMP/tests.xcresult"
 
       - name: Release build for devices
