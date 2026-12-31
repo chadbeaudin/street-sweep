@@ -209,6 +209,15 @@ describe('StatsDialog time in the saddle (#230)', () => {
         expect(screen.getByTestId('virtual-bar-2016')).toHaveStyle({ height: '50%' });
     });
 
+    it('colors the hours line with a themed text color so it stays visible in dark mode (#385)', async () => {
+        renderStats('imperial', withHours);
+        await screen.findByText(/Miles & Saddle Hours per Year/);
+        const line = document.querySelector('polyline');
+        expect(line).toHaveAttribute('stroke', 'currentColor');
+        expect(line).toHaveClass('text-gray-800');
+        expect(screen.getByTestId('line-point-2016')).toHaveClass('bg-current', 'text-gray-800');
+    });
+
     it('swaps to hours as the bars and miles as the line, and remembers the choice', async () => {
         renderStats('imperial', withHours);
         fireEvent.click(await screen.findByRole('button', { name: 'Time' }));

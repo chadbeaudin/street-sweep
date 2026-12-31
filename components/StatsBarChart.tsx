@@ -98,7 +98,7 @@ export function StatsBarChart({ title, bars, activityNounPlural, onSelect }: Sta
             {(seriesLegend.length > 0 || showHours) && (
                 <div className="flex items-center justify-end gap-2.5 text-[10px] text-gray-500 mb-2">
                     {seriesLegend.map(s => <span key={s.label} className="inline-flex items-center gap-1"><span className={`w-2 h-2 rounded-sm ${s.color}`} />{s.label}</span>)}
-                    {showHours && <span className="inline-flex items-center gap-1" title={`Above a bar: more ${lineLabel.toLowerCase()} than usual for that bar. Below: fewer.`}><span className="w-3 h-0.5 bg-gray-800" />{lineLabel}</span>}
+                    {showHours && <span className="inline-flex items-center gap-1" title={`Above a bar: more ${lineLabel.toLowerCase()} than usual for that bar. Below: fewer.`}><span className="w-3 h-0.5 bg-current text-gray-800" />{lineLabel}</span>}
                 </div>
             )}
             <div className="relative flex h-24">
@@ -148,10 +148,10 @@ export function StatsBarChart({ title, bars, activityNounPlural, onSelect }: Sta
                 {showHours && (
                     <div className="absolute inset-x-0 top-0 bottom-4 pointer-events-none" aria-hidden="true">
                         <svg className="absolute inset-0 w-full h-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
-                            <polyline points={linePoints.map(p => `${p.x},${100 - p.y}`).join(' ')} fill="none" stroke="#1f2937" strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+                            <polyline points={linePoints.map(p => `${p.x},${100 - p.y}`).join(' ')} fill="none" stroke="currentColor" className="text-gray-800" strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
                         </svg>
                         {linePoints.map(p => (
-                            <span key={p.key} data-testid={`line-point-${p.key}`} className="absolute w-1.5 h-1.5 rounded-full bg-gray-800 ring-1 ring-white -translate-x-1/2 translate-y-1/2" style={{ left: `${p.x}%`, bottom: `${p.y}%` }} />
+                            <span key={p.key} data-testid={`line-point-${p.key}`} className="absolute w-1.5 h-1.5 rounded-full bg-current text-gray-800 ring-1 ring-white -translate-x-1/2 translate-y-1/2" style={{ left: `${p.x}%`, bottom: `${p.y}%` }} />
                         ))}
                     </div>
                 )}

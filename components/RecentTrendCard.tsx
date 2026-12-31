@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Activity, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
+import { useThemedHex } from './ThemeContext';
 import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration } from '@/lib/stats';
@@ -58,6 +59,7 @@ function formatWeekLabel(ymd: string): string {
 
 export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) {
     const { units } = useUnits();
+    const hex = useThemedHex();
     const [windowKey, setWindowKey] = useState<WindowKey>('d14');
     const [chartMode, setChartMode] = useState<ChartMode>('hours');
 
@@ -247,7 +249,7 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
                     <div className="h-36">
                         <ResponsiveContainer width="100%" height="100%">
                             <ComposedChart data={chartData} margin={{ top: 6, right: 10, left: 0, bottom: 0 }}>
-                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
+                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={hex('border', 'gray-200')} />
                                 <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} interval={1} />
                                 <YAxis tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} width={34} />
                                 <Tooltip
@@ -262,21 +264,21 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
                                 />
                                 {effectiveChartMode === 'hours' && (
                                     <>
-                                        <Bar dataKey="hours" fill="#A5B4FC" radius={[4, 4, 0, 0]} />
-                                        <Line type="monotone" dataKey="rollingHours" stroke="#4F46E5" strokeWidth={2.5} dot={{ r: 2.5, fill: '#4F46E5', strokeWidth: 0 }} />
+                                        <Bar dataKey="hours" fill={hex('bg', 'indigo-300')} radius={[4, 4, 0, 0]} />
+                                        <Line type="monotone" dataKey="rollingHours" stroke={hex('text', 'indigo-600')} strokeWidth={2.5} dot={{ r: 2.5, fill: hex('text', 'indigo-600'), strokeWidth: 0 }} />
                                     </>
                                 )}
                                 {effectiveChartMode === 'miles' && (
                                     <>
-                                        <Bar dataKey="miles" fill="#7DD3FC" radius={[4, 4, 0, 0]} />
-                                        <Line type="monotone" dataKey="rollingMiles" stroke="#0284C7" strokeWidth={2.5} dot={{ r: 2.5, fill: '#0284C7', strokeWidth: 0 }} />
+                                        <Bar dataKey="miles" fill={hex('bg', 'sky-300')} radius={[4, 4, 0, 0]} />
+                                        <Line type="monotone" dataKey="rollingMiles" stroke={hex('text', 'sky-600')} strokeWidth={2.5} dot={{ r: 2.5, fill: hex('text', 'sky-600'), strokeWidth: 0 }} />
                                     </>
                                 )}
                                 {effectiveChartMode === 'np' && (
-                                    <Line type="monotone" dataKey="np" stroke="#D97706" strokeWidth={2.5} connectNulls dot={{ r: 3, fill: '#D97706', strokeWidth: 0 }} />
+                                    <Line type="monotone" dataKey="np" stroke={hex('text', 'amber-600')} strokeWidth={2.5} connectNulls dot={{ r: 3, fill: hex('text', 'amber-600'), strokeWidth: 0 }} />
                                 )}
                                 {effectiveChartMode === 'ef' && (
-                                    <Line type="monotone" dataKey="ef" stroke="#059669" strokeWidth={2.5} connectNulls dot={{ r: 3, fill: '#059669', strokeWidth: 0 }} />
+                                    <Line type="monotone" dataKey="ef" stroke={hex('text', 'emerald-600')} strokeWidth={2.5} connectNulls dot={{ r: 3, fill: hex('text', 'emerald-600'), strokeWidth: 0 }} />
                                 )}
                             </ComposedChart>
                         </ResponsiveContainer>

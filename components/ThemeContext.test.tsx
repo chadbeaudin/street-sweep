@@ -4,7 +4,7 @@
 
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { ThemeProvider } from './ThemeContext';
+import { ThemeProvider, useThemedHex } from './ThemeContext';
 import { ThemeToggle } from './ThemeToggle';
 
 let systemDark = false;
@@ -80,5 +80,28 @@ describe('ThemeProvider + ThemeToggle', () => {
         const { unmount } = renderToggle();
         expect(isDark()).toBe(true);
         unmount();
+    });
+});
+
+describe('useThemedHex (#385)', () => {
+    function Swatch() {
+        const hex = useThemedHex();
+        return <span data-testid="swatch" data-line={hex('text', 'indigo-600')} data-grid={hex('border', 'gray-200')} />;
+    }
+
+    it('gives light-mode colors, then dark-mode ones once the page turns dark', async () => {
+        render(<Swatch />);
+        const swatch = screen.getByTestId('swatch');
+        expect(swatch).toHaveAttribute('data-line', '#4f46e5');
+        expect(swatch).toHaveAttribute('data-grid', '#e5e7eb');
+        await act(async () => { document.documentElement.classList.add('dark'); });
+        expect(swatch).toHaveAttribute('data-line', '#818cf8');
+        expect(swatch).toHaveAttribute('data-grid', '#374151');
+    });
+
+    it('starts dark when the page already is', () => {
+        document.documentElement.classList.add('dark');
+        render(<Swatch />);
+        expect(screen.getByTestId('swatch')).toHaveAttribute('data-line', '#818cf8');
     });
 });
