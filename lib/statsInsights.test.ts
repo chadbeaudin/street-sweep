@@ -18,6 +18,16 @@ describe('computeEddington', () => {
 });
 
 describe('computeRiderInsights', () => {
+    it('counts the time of a ride with no distance, but not in the average speed (#371)', () => {
+        const insights = computeRiderInsights([
+            { id: '1', name: 'Loop', distanceM: 30 * MI, elevationM: 0, startDate: '2026-06-10T08:00:00Z', movingTimeS: 7200 },
+            { id: '2', name: 'Trainer', distanceM: 0, elevationM: 0, startDate: '2026-06-11T08:00:00Z', movingTimeS: 3600, avgHr: 140 },
+        ], new Date('2026-06-15T12:00:00Z'));
+        expect(insights.avgSpeedMph).toBeCloseTo(15, 5);
+        expect(insights.avgRideHours).toBeCloseTo(1.5, 5);
+        expect(insights.dailyEffort!.map(d => d.hours)).toEqual([2, 1]);
+    });
+
     it('computes saddle time, Eddington by day, YTD pace, streaks, day-of-week, and seasonality', () => {
         const now = new Date('2026-06-15T12:00:00Z');
         const activities = [

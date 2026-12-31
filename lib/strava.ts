@@ -36,7 +36,7 @@ export interface StravaActivity {
     id: string;
     name: string;
     map: {
-        summary_polyline: string;
+        summary_polyline: string; // empty with no GPS track, as on a trainer
     };
     start_date: string;
     start_date_local?: string;
@@ -105,7 +105,14 @@ const STORED_FIELDS: Record<Exclude<keyof StravaActivity, 'id' | 'map'>, true> =
 function toStoredActivity(raw: Omit<StravaActivity, 'id'> & RawStravaIdObj): StravaActivity {
     const fields = raw as unknown as Record<string, unknown>;
     const kept = Object.fromEntries(Object.keys(STORED_FIELDS).filter(f => fields[f] !== undefined).map(f => [f, fields[f]]));
-    return { id: extractStravaId(raw), map: { summary_polyline: raw.map.summary_polyline }, ...kept } as StravaActivity;
+    return { id: extractStravaId(raw), map: { summary_polyline: raw.map?.summary_polyline || '' }, ...kept } as StravaActivity;
+}
+
+// Rides and runs count toward stats without a GPS track, as on a trainer or treadmill (#371).
+// Anything else is only worth keeping for its track.
+function isKept(a: { type: string; sport_type?: string; map?: { summary_polyline?: string } }): boolean {
+    const type = a.sport_type || a.type;
+    return !!a.map?.summary_polyline || isModeActivityBroad(type, 'cycling') || isModeActivityBroad(type, 'running');
 }
 
 // Compares only stored fields, in a fixed order: Postgres returns stored JSON with
@@ -172,7 +179,8 @@ function toEffortSample(a: StravaActivity): ActivityEffortSample {
 export async function fetchCyclingRiddenRoads(creds?: { clientId?: string; clientSecret?: string; refreshToken?: string }, mode: ActivityMode = 'cycling', { fullResolution = false, deferBackfill = false } = {}): Promise<RiddenActivities> {
     const athleteId = await resolveAthleteId(creds);
     const all = await getCachedOrFetchActivities(creds);
-    const realCandidates = all.filter(a => isModeActivity(a.sport_type || a.type, mode));
+    // No summary line means no GPS, so there's no track to ask Strava for either.
+    const realCandidates = all.filter(a => a.map.summary_polyline && isModeActivity(a.sport_type || a.type, mode));
 
     // Prefer the full-resolution polyline (StravaActivityDetail) when it's been
     // backfilled -- Strava's summary_polyline is decimated for map thumbnails
@@ -525,11 +533,7 @@ async function fetchAllStravaActivitiesWithToken(accessToken: string, after?: nu
         if (activities.length === 0) {
             hasMore = false;
         } else {
-            allActivities.push(
-                ...activities
-                    .filter(a => a.map && a.map.summary_polyline)
-                    .map(toStoredActivity),
-            );
+            allActivities.push(...activities.filter(isKept).map(toStoredActivity));
             page++;
         }
 
@@ -607,12 +611,12 @@ export async function fetchStravaActivity(accessToken: string, activityId: strin
     if (res.status === 404 || res.status === 403) return null;
     if (!res.ok) throw new Error(`Strava activity ${activityId} fetch failed: ${res.status}`);
     const d = await res.json() as Omit<StravaActivity, 'id'> & RawStravaIdObj & { map?: { summary_polyline?: string; polyline?: string } };
-    if (!d.map?.summary_polyline) return null; // no GPS track: excluded from the list like fetchAllStravaActivitiesWithToken does
+    if (!isKept(d)) return null; // left out of the list, as fetchAllStravaActivitiesWithToken does
     return {
         activity: {
             id: extractStravaId(d) || activityId,
             name: d.name,
-            map: { summary_polyline: d.map.summary_polyline },
+            map: { summary_polyline: d.map?.summary_polyline || '' },
             start_date: d.start_date,
             ...(d.start_date_local ? { start_date_local: d.start_date_local } : {}),
             distance: d.distance,
@@ -632,7 +636,7 @@ export async function fetchStravaActivity(accessToken: string, activityId: strin
             max_heartrate: d.max_heartrate,
             suffer_score: d.suffer_score,
         },
-        fullPolyline: d.map.polyline || undefined,
+        fullPolyline: d.map?.polyline || undefined,
     };
 }
 

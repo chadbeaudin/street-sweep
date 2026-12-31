@@ -141,6 +141,12 @@ describe('creditMatchingActivities', () => {
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it('skips a ride with no GPS track without looking for one (#371)', async () => {
+        setup({ activities: [activity(1, '2026-10-11T15:00:00Z', [])] });
+        expect(await creditMatchingActivities('user-1')).toBe(0);
+        expect(prisma.stravaActivityStream.findUnique).not.toHaveBeenCalled();
+    });
+
     it('ignores rides from before the export or more than a week after', async () => {
         setup({ activities: [activity(1, '2026-10-09T15:00:00Z', rideOverStreet), activity(2, '2026-10-18T15:00:00Z', rideOverStreet)] });
         expect(await creditMatchingActivities('user-1')).toBe(0);

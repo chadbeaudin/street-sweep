@@ -274,6 +274,7 @@ export function buildTimelineBuckets(
 export function summarizeTimeline(activities: TimelineActivity[]): TimelineSummary {
     let hours = 0;
     let miles = 0;
+    let hoursWithDistance = 0; // a trainer without a speed sensor records time but no miles
     let elevationFeet = 0;
     let outdoorHours = 0;
     let virtualHours = 0;
@@ -287,6 +288,7 @@ export function summarizeTimeline(activities: TimelineActivity[]): TimelineSumma
     for (const a of activities) {
         hours += a.hours;
         miles += a.miles;
+        if (a.miles > 0) hoursWithDistance += a.hours;
         elevationFeet += a.elevationFeet;
         if (a.isVirtual) virtualHours += a.hours;
         else outdoorHours += a.hours;
@@ -317,7 +319,7 @@ export function summarizeTimeline(activities: TimelineActivity[]): TimelineSumma
         miles,
         elevationFeet,
         activeDays: days.size,
-        avgSpeedMph: hours > 0 ? miles / hours : 0,
+        avgSpeedMph: hoursWithDistance > 0 ? miles / hoursWithDistance : 0,
         avgWeightedWatts: npWeight > 0 ? npWeighted / npWeight : null,
         totalKj,
         avgHr: hrWeight > 0 ? hrWeighted / hrWeight : null,
