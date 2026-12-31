@@ -6,6 +6,7 @@ import { useUnits } from './UnitsContext';
 import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, formatHours } from '@/lib/stats';
+import { formatPace, paceUnit } from '@/lib/running';
 import { loadWithOfflineCopy } from '@/lib/offlineCopy';
 import { SavedCopyNote } from './SavedCopyNote';
 import {
@@ -121,7 +122,7 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
                     setError(data.error || "Couldn't load that timeframe.");
                 } else if (saved && current.startDate < data.startDate) {
                     // Showing only the saved part would look like months without a ride.
-                    setError(`Offline, only rides since ${formatShortRange(data.startDate, data.startDate)} are saved.`);
+                    setError(`Offline, only ${activityNounPlural} since ${formatShortRange(data.startDate, data.startDate)} are saved.`);
                 } else {
                     // A saved span stands in for the whole window asked for, so it isn't asked for again.
                     setLoadedSpan({
@@ -139,7 +140,7 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
                 if (!cancelled) setLoading(false);
             });
         return () => { cancelled = true; };
-    }, [activityMode, current.startDate, current.endDate, loadedSpan]);
+    }, [activityMode, activityNounPlural, current.startDate, current.endDate, loadedSpan]);
 
     const allInWindow = useMemo(
         () => filterTimelineActivities(loadedSpan?.activities ?? [], current.startDate, current.endDate, 'all'),
@@ -151,7 +152,11 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
         [loadedSpan, current.startDate, current.endDate, filter],
     );
     const sorted = useMemo(() => sortTimelineActivities(filtered, sort), [filtered, sort]);
-    const summary = useMemo(() => summarizeTimeline(filtered), [filtered]);
+    // Watts are a cycling measure here; running shows pace and heart rate.
+    const summary = useMemo(() => {
+        const all = summarizeTimeline(filtered);
+        return isRunning ? { ...all, avgWeightedWatts: null, totalKj: 0 } : all;
+    }, [filtered, isRunning]);
     const granularity = useMemo(() => chooseGranularity(current.startDate, current.endDate), [current.startDate, current.endDate]);
     const buckets = useMemo(
         () => buildTimelineBuckets(filtered, current.startDate, current.endDate, granularity),
@@ -203,7 +208,7 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
         setDragCurrIdx(null);
     };
 
-    const hasPowerCol = filtered.some(a => a.deviceWatts && ((a.weightedWatts ?? 0) > 0 || (a.avgWatts ?? 0) > 0 || (a.kilojoules ?? 0) > 0));
+    const hasPowerCol = !isRunning && filtered.some(a => a.deviceWatts && ((a.weightedWatts ?? 0) > 0 || (a.avgWatts ?? 0) > 0 || (a.kilojoules ?? 0) > 0));
     const hasHrCol = filtered.some(a => (a.avgHr ?? 0) > 0);
 
     const dragLo = dragStartIdx !== null && dragCurrIdx !== null ? Math.min(dragStartIdx, dragCurrIdx) : null;
@@ -378,7 +383,7 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
                                 <span className="text-xs font-semibold text-gray-400 ml-1">{dUnit}</span>
                             </div>
                             <div className="text-[10px] text-gray-400 tabular-nums">
-                                {summary.avgSpeedMph > 0 ? `${distanceFromMiles(summary.avgSpeedMph, units).toFixed(1)} ${units === 'metric' ? 'km/h' : 'mph'} avg` : '—'}
+                                {summary.avgSpeedMph > 0 ? isRunning ? `${formatPace(summary.avgSpeedMph, units)} ${paceUnit(units)} avg run` : `${distanceFromMiles(summary.avgSpeedMph, units).toFixed(1)} ${units === 'metric' ? 'km/h' : 'mph'} avg` : '—'}
                             </div>
                         </div>
 
@@ -528,6 +533,7 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
                                         <option value="hours">Longest</option>
                                         <option value="miles">Distance</option>
                                         <option value="elevation">Climbing</option>
+                                        {isRunning && <option value="pace">Pace</option>}
                                         {hasPowerCol && <option value="power">Power (NP)</option>}
                                     </select>
                                 </label>
@@ -546,6 +552,7 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
                                             <th className="text-left px-3 py-2">Activity</th>
                                             <th className="text-right px-2.5 py-2 whitespace-nowrap">Time</th>
                                             <th className="text-right px-2.5 py-2 whitespace-nowrap">Dist</th>
+                                            {isRunning && <th className="text-right px-2.5 py-2 whitespace-nowrap">Pace</th>}
                                             <th className="text-right px-2.5 py-2 whitespace-nowrap">Climb</th>
                                             {hasPowerCol && (
                                                 <th className="text-right px-2.5 py-2 whitespace-nowrap" title={`${METRIC_HELP.np} ${METRIC_HELP.kj}`}>
@@ -575,10 +582,12 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
                                                         >
                                                             {a.name}
                                                         </a>
-                                                        <div className="flex items-center gap-1.5 text-[10px] text-gray-400 mt-0.5">
+                                                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 whitespace-nowrap text-[10px] text-gray-400 mt-0.5">
                                                             <span>{new Date(a.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
                                                             {a.isVirtual && <span className="px-1 py-px rounded bg-orange-50 text-orange-700 font-semibold">Virtual</span>}
                                                             {!a.isVirtual && a.mountainBike && <span className="px-1 py-px rounded bg-emerald-50 text-emerald-700 font-semibold">MTB</span>}
+                                                            {a.kind === 'trail' && <span className="px-1 py-px rounded bg-emerald-50 text-emerald-700 font-semibold">Trail</span>}
+                                                            {a.kind === 'walk' && <span className="px-1 py-px rounded bg-sky-50 text-sky-700 font-semibold">Walk / Hike</span>}
                                                         </div>
                                                     </td>
                                                     <td className="px-2.5 py-2 text-right font-semibold text-gray-900 tabular-nums whitespace-nowrap">
@@ -587,6 +596,11 @@ export function StatsTimelinePanel({ activityMode, initialYear = null, initialRa
                                                     <td className="px-2.5 py-2 text-right text-gray-700 tabular-nums whitespace-nowrap">
                                                         {distanceFromMiles(a.miles, units).toFixed(1)} {dUnit}
                                                     </td>
+                                                    {isRunning && (
+                                                        <td className="px-2.5 py-2 text-right text-gray-700 tabular-nums whitespace-nowrap">
+                                                            {a.miles > 0 && a.hours > 0 ? `${formatPace(a.miles / a.hours, units)} ${paceUnit(units)}` : <span className="text-gray-300">—</span>}
+                                                        </td>
+                                                    )}
                                                     <td className="px-2.5 py-2 text-right text-gray-600 tabular-nums whitespace-nowrap">
                                                         {Math.round(elevationFromFeet(a.elevationFeet, units)).toLocaleString()} {eUnit}
                                                     </td>

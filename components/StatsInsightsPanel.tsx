@@ -4,7 +4,7 @@ import { useState } from 'react';
 import {
     Clock, Route, Mountain, Award, Flame, Compass, TrendingUp, TrendingDown,
     Zap, Calendar, Globe, Map as MapIcon, Landmark, Building2, MapPin,
-    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale, Info, ExternalLink, Trophy,
+    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale, Info, Trophy, Footprints,
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
@@ -15,9 +15,12 @@ import { formatShortRange, monthRange } from '@/lib/statsTimeline';
 import { RecentTrendCard } from './RecentTrendCard';
 import { LeaderboardPanel } from './LeaderboardPanel';
 import { TrainingLoadCard } from './TrainingLoadCard';
+import { ActivityLink } from './ActivityLink';
+import { RunningPaceCard } from './RunningPaceCard';
 import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration, formatHours } from '@/lib/stats';
+import { formatPace, paceUnit, strideFromMeters, strideUnit, type RunTypeBreakdown } from '@/lib/running';
 import type { ActivityRef, RiderInsights } from '@/lib/statsInsights';
 import { computeWattsPerKg, kgToLbs, resolveEffectiveFtp, type ClientBiometrics } from '@/lib/garminBiometrics';
 
@@ -54,6 +57,7 @@ export interface InsightsStatsData {
     rideTypeBreakdown?: Record<'mountain' | 'roadGravel', RideTypeTotals> & {
         perYear?: { year: number; mountainMiles: number; roadGravelMiles: number; mountainHours?: number; roadGravelHours?: number }[];
     };
+    runTypeBreakdown?: RunTypeBreakdown;
     split?: { irl: ActivityTotals; virtual: ActivityTotals };
     cities?: CityStats[];
     bikingStats?: BikingGeographies;
@@ -114,44 +118,6 @@ function formatDaysAgo(dateIso: string): string {
     if (days <= 0) return 'today';
     if (days === 1) return '1 day ago';
     return `${days} days ago`;
-}
-
-function formatActivityTooltip(ref: ActivityRef): string {
-    const parts: string[] = [];
-    if (ref.name) parts.push(ref.name);
-    if (ref.date) {
-        const d = new Date(ref.date);
-        if (!Number.isNaN(d.getTime())) {
-            parts.push(d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }));
-        }
-    }
-    return parts.length > 0 ? `${parts.join(' · ')} — View on Strava` : 'View on Strava';
-}
-
-function ActivityLink({
-    activity,
-    className = '',
-    iconClassName = 'w-3 h-3 opacity-60 group-hover/link:opacity-100 shrink-0',
-    children,
-}: {
-    activity?: ActivityRef | null;
-    className?: string;
-    iconClassName?: string;
-    children: React.ReactNode;
-}) {
-    if (!activity?.id) return <>{children}</>;
-    return (
-        <a
-            href={`https://www.strava.com/activities/${activity.id}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={formatActivityTooltip(activity)}
-            className={`group/link inline-flex items-baseline gap-1 hover:text-indigo-600 hover:underline decoration-indigo-400/70 underline-offset-2 transition-colors ${className}`}
-        >
-            {children}
-            <ExternalLink className={`self-center ${iconClassName}`} aria-hidden="true" />
-        </a>
-    );
 }
 
 function DeltaBadge({ current, previous }: { current: number; previous: number }) {
@@ -273,6 +239,8 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
             ? `${Math.round(n / 1_000)}k`
             : Math.round(n).toLocaleString();
     const saddleDays = totalHours / 24;
+    // Runs are short enough that whole hours would round some away.
+    const shareHours = (hours: number) => isRunning && hours < 10 ? formatDuration(hours) : formatHours(hours);
 
     const hasMinutesEddington = !!insights?.eddington.minutes;
     const elevationEddington = insights
@@ -304,6 +272,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
     const avgSpeedDisplay = insights
         ? dist(insights.avgSpeedMph)
         : (totalHours > 0 ? dist(totalMiles / totalHours) : 0);
+    const avgRunMph = insights?.running?.avgMph ?? 0;
     const climbRateDisplay = insights
         ? (units === 'metric' ? elev(insights.climbingRateFtPerMi) / 1.609344 : insights.climbingRateFtPerMi)
         : (totalMiles > 0 ? elev(totalElevFeet) / dist(totalMiles) : 0);
@@ -313,8 +282,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
         { id: 'effort', label: isRunning ? 'Time & Effort' : 'Saddle & Effort', Icon: Clock },
         { id: 'timeline', label: 'Timeline', Icon: Calendar },
         { id: 'exploration', label: 'Exploration', Icon: Compass },
-        // The leaderboard compares cycling Eddington numbers, so it has no running view.
-        ...(isRunning ? [] : [{ id: 'leaderboard' as const, label: 'Leaderboard', Icon: Trophy }]),
+        { id: 'leaderboard', label: 'Leaderboard', Icon: Trophy },
     ];
 
     const years = (() => {
@@ -582,7 +550,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                         <div className="text-[11px] text-emerald-800/80 mt-1">days active</div>
                                     </div>
                                     <div className="mt-3 pt-2 border-t border-emerald-200/60 text-[10px] text-emerald-800 font-medium tabular-nums">
-                                        {avgSpeedDisplay.toFixed(1)} {speedUnit} avg
+                                        {isRunning ? `${formatPace(avgRunMph, units)} ${paceUnit(units)}` : `${avgSpeedDisplay.toFixed(1)} ${speedUnit}`} avg
                                     </div>
                                 </>
                             )}
@@ -662,11 +630,12 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                     {/* Yearly Volume & Saddle Time Chart */}
                     {years.length >= 2 && stats.ridesPerYear && (() => {
                         const typeByYear = new Map((!isRunning ? stats.rideTypeBreakdown?.perYear ?? [] : []).map(t => [t.year, t]));
+                        const onFootByYear = new Map((stats.runTypeBreakdown?.perYear ?? []).map(t => [t.year, t]));
                         const outdoorByYear = new Map(stats.ridesPerYear.map(y => [y.year, y]));
                         const virtualByYear = new Map((stats.virtualPerYear ?? []).map(y => [y.year, y]));
                         return (
                             <StatsBarChart
-                                title={`${units === 'metric' ? 'Kilometers' : 'Miles'}${stats.totalHours !== undefined ? ' & Saddle Hours' : ''} per Year · click any year`}
+                                title={`${units === 'metric' ? 'Kilometers' : 'Miles'}${stats.totalHours !== undefined ? (isRunning ? ' & Hours' : ' & Saddle Hours') : ''} per Year · click any year`}
                                 activityNounPlural={activityNounPlural}
                                 onSelect={onSelectYear}
                                 bars={years.map(year => ({
@@ -677,6 +646,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                     rides: outdoorByYear.get(year)?.rides ?? 0,
                                     hours: stats.totalHours !== undefined ? outdoorByYear.get(year)?.hours ?? 0 : undefined,
                                     type: typeByYear.get(year),
+                                    onFoot: onFootByYear.get(year),
                                     virtual: virtualByYear.get(year),
                                 }))}
                             />
@@ -692,7 +662,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                 <div className="bg-gray-50 border border-gray-100 rounded-xl p-4">
                                     <div className="flex items-center justify-between mb-3">
                                         <h4 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Duration Breakdown</h4>
-                                        <span className="text-[11px] text-gray-400">by saddle hours</span>
+                                        <span className="text-[11px] text-gray-400">by {isRunning ? '' : 'saddle '}hours</span>
                                     </div>
                                     <div className="space-y-2.5">
                                         {insights.durationBuckets.map((b, i) => (
@@ -700,7 +670,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                                 <div className="flex items-center justify-between text-xs mb-1">
                                                     <span className="font-semibold text-gray-700">{b.label}</span>
                                                     <span className="text-gray-500 tabular-nums">
-                                                        <strong className="text-gray-900">{formatHours(b.hours)}</strong> · {b.rides.toLocaleString()} {b.rides === 1 ? activityNoun : activityNounPlural}
+                                                        <strong className="text-gray-900">{shareHours(b.hours)}</strong> · {b.rides.toLocaleString()} {b.rides === 1 ? activityNoun : activityNounPlural}
                                                     </span>
                                                 </div>
                                                 <div className="h-2 bg-gray-200/80 rounded-full overflow-hidden">
@@ -713,13 +683,21 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             );
                         })()}
 
-                        {!isRunning && stats.rideTypeBreakdown && (() => {
-                            const { mountain, roadGravel } = stats.rideTypeBreakdown;
+                        {(isRunning ? stats.runTypeBreakdown : stats.rideTypeBreakdown) && (() => {
+                            const row = (label: string, t: RideTypeTotals, swatch: string) => ({ label, rides: t.rides, miles: t.miles, hours: t.hours ?? 0, elev: t.elevationFeet, swatch });
                             const virt = stats.split?.virtual;
                             const rows = [
-                                { label: 'Road / Gravel', rides: roadGravel.rides, miles: roadGravel.miles, hours: roadGravel.hours ?? 0, elev: roadGravel.elevationFeet, swatch: 'bg-indigo-500' },
-                                { label: 'Mountain Bike', rides: mountain.rides, miles: mountain.miles, hours: mountain.hours ?? 0, elev: mountain.elevationFeet, swatch: 'bg-emerald-500' },
-                                ...(virt && virt.activities > 0 ? [{ label: 'Virtual / Indoor', rides: virt.activities, miles: virt.distanceMiles, hours: virt.hours ?? 0, elev: virt.elevationFeet, swatch: 'bg-orange-400' }] : []),
+                                ...(isRunning
+                                    ? [
+                                        row('Road Run', stats.runTypeBreakdown!.run, 'bg-indigo-500'),
+                                        row('Trail Run', stats.runTypeBreakdown!.trail, 'bg-emerald-500'),
+                                        row('Walk / Hike', stats.runTypeBreakdown!.walk, 'bg-sky-400'),
+                                    ]
+                                    : [
+                                        row('Road / Gravel', stats.rideTypeBreakdown!.roadGravel, 'bg-indigo-500'),
+                                        row('Mountain Bike', stats.rideTypeBreakdown!.mountain, 'bg-emerald-500'),
+                                    ]),
+                                ...(virt && virt.activities > 0 ? [{ label: isRunning ? 'Treadmill / Indoor' : 'Virtual / Indoor', rides: virt.activities, miles: virt.distanceMiles, hours: virt.hours ?? 0, elev: virt.elevationFeet, swatch: 'bg-orange-400' }] : []),
                             ].filter(r => r.rides > 0);
                             const sumHours = rows.reduce((s, r) => s + r.hours, 0);
                             const sumMiles = rows.reduce((s, r) => s + r.miles, 0);
@@ -727,8 +705,8 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                             return (
                                 <div className="bg-gray-50 border border-gray-100 rounded-xl p-4">
                                     <div className="flex items-center justify-between mb-3">
-                                        <h4 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">Discipline Mix</h4>
-                                        <Bike className="w-3.5 h-3.5 text-gray-400" />
+                                        <h4 className="text-xs font-semibold text-gray-700 uppercase tracking-wider">{isRunning ? 'Activity Mix' : 'Discipline Mix'}</h4>
+                                        {isRunning ? <Footprints className="w-3.5 h-3.5 text-gray-400" /> : <Bike className="w-3.5 h-3.5 text-gray-400" />}
                                     </div>
                                     <div className="flex h-2.5 rounded-full overflow-hidden bg-gray-200 mb-3">
                                         {rows.map(r => {
@@ -746,7 +724,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                                         <span className="truncate">{r.label}</span>
                                                     </span>
                                                     <span className="tabular-nums text-gray-600 flex-shrink-0">
-                                                        {r.hours > 0 && <strong className="text-gray-900 mr-1.5">{formatHours(r.hours)}</strong>}
+                                                        {r.hours > 0 && <strong className="text-gray-900 mr-1.5">{shareHours(r.hours)}</strong>}
                                                         {Math.round(dist(r.miles)).toLocaleString()} {dUnit}
                                                         <span className="text-gray-400 ml-1.5">{Math.round(share)}%</span>
                                                     </span>
@@ -784,6 +762,8 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                 ftpSource={resolvedFtp.source}
                                 maxHr={maxHr}
                                 restingHr={biometrics?.restingHr ?? null}
+                                thresholdMph={insights.running?.fitness?.thresholdMph ?? null}
+                                activityMode={activityMode}
                             />
                         );
                     })()}
@@ -817,9 +797,9 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                 tint: 'text-violet-500',
                             },
                             {
-                                label: 'Avg Moving Speed',
-                                value: avgSpeedDisplay > 0 ? `${avgSpeedDisplay.toFixed(1)}` : '—',
-                                sub: speedUnit,
+                                label: isRunning ? 'Avg Run Pace' : 'Avg Moving Speed',
+                                value: isRunning ? formatPace(avgRunMph, units) : avgSpeedDisplay > 0 ? `${avgSpeedDisplay.toFixed(1)}` : '—',
+                                sub: isRunning ? `${paceUnit(units)}, runs only` : speedUnit,
                                 Icon: Gauge,
                                 tint: 'text-sky-500',
                             },
@@ -912,7 +892,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <MiniBarChart
                                 title="Day of Week Rhythm"
-                                subtitle="total saddle hours"
+                                subtitle={isRunning ? 'total hours' : 'total saddle hours'}
                                 barColor="bg-indigo-300 hover:bg-indigo-400"
                                 peakColor="bg-indigo-600"
                                 formatValue={v => `${formatHours(v)}`}
@@ -938,12 +918,17 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                     )}
 
                     {/* Power & W/kg */}
-                    {!isRunning && (insights?.power || biometrics?.garminFtpWatts || (ftpReadings && ftpReadings.length > 0)) && (() => {
+                    {isRunning && insights?.running && <RunningPaceCard running={insights.running} />}
+
+                    {(insights?.power || (!isRunning && (biometrics?.garminFtpWatts || (ftpReadings && ftpReadings.length > 0)))) && (() => {
                         const power = insights?.power;
                         const weightKg = biometrics?.weightKg ?? null;
                         const latestStravaReading = ftpReadings && ftpReadings.length > 0 ? ftpReadings[ftpReadings.length - 1] : null;
                         const latestStravaFtp = latestStravaReading ? latestStravaReading.value : null;
-                        const resolvedFtp = resolveEffectiveFtp(biometrics?.ftpSource, biometrics?.garminFtpWatts, latestStravaFtp);
+                        // FTP is measured on a bike, so it says nothing about running power.
+                        const resolvedFtp = isRunning
+                            ? { watts: null, source: null }
+                            : resolveEffectiveFtp(biometrics?.ftpSource, biometrics?.garminFtpWatts, latestStravaFtp);
                         const effectiveFtp = resolvedFtp.watts;
                         const effectiveFtpActivity: ActivityRef | undefined = resolvedFtp.source === 'strava' && latestStravaReading?.activityId
                             ? { id: String(latestStravaReading.activityId), date: latestStravaReading.date }
@@ -959,7 +944,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                         <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wider">Power &amp; W/kg</h4>
                                         {power && (
                                             <span className="text-[11px] text-gray-400">
-                                                · {power.ridesWithPower.toLocaleString()} power-meter {power.ridesWithPower === 1 ? 'ride' : 'rides'}
+                                                · {power.ridesWithPower.toLocaleString()} {isRunning ? '' : 'power-meter '}{power.ridesWithPower === 1 ? activityNoun : activityNounPlural}{isRunning && ' with power'}
                                             </span>
                                         )}
                                     </div>
@@ -1006,7 +991,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                             </div>
                                         </div>
                                     )}
-                                    {power && power.totalKj > 0 && (
+                                    {!isRunning && power && power.totalKj > 0 && (
                                         <div className="bg-white border border-gray-100 rounded-xl p-3">
                                             <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
                                                 <span>Total Work</span>
@@ -1050,7 +1035,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                             </div>
                                         </div>
                                     )}
-                                    {power && power.avgVariabilityIndex !== null && (
+                                    {!isRunning && power && power.avgVariabilityIndex !== null && (
                                         <div className="bg-white border border-gray-100 rounded-xl p-3">
                                             <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
                                                 <span>Variability (VI)</span>
@@ -1075,7 +1060,11 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                         const vo2 = isRunning ? biometrics?.vo2MaxRunning : biometrics?.vo2MaxCycling;
                         const totalHrRides = hr ? hr.intensityBuckets.reduce((s, b) => s + b.rides, 0) : 0;
                         const bucketColors = ['bg-emerald-400', 'bg-amber-400', 'bg-rose-500'];
-                        const efSeries = !isRunning ? (insights?.power?.monthlyEfficiency ?? []) : [];
+                        const runEf = isRunning ? insights?.running?.metersPerBeat ?? null : null;
+                        const efUnit = isRunning ? strideUnit(units) : 'W/bpm';
+                        const efSeries: { month: string; ef: number }[] = isRunning
+                            ? (insights?.running?.monthlyEfficiency ?? []).map(p => ({ month: p.month, ef: strideFromMeters(p.metersPerBeat, units) }))
+                            : insights?.power?.monthlyEfficiency ?? [];
                         return (
                             <div className="bg-gray-50 border border-gray-100 rounded-xl p-4 space-y-3">
                                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1128,6 +1117,18 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                                     </ActivityLink>
                                                 ) : 'All-time peak'}
                                             </div>
+                                        </div>
+                                    )}
+                                    {runEf !== null && (
+                                        <div className="bg-white border border-gray-100 rounded-xl p-3">
+                                            <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
+                                                <span>Running Efficiency</span>
+                                                <MetricInfoTip label="What is Running Efficiency?" text={METRIC_HELP.runEf} />
+                                            </div>
+                                            <div className="text-lg font-black text-gray-900 mt-0.5 tabular-nums">
+                                                {strideFromMeters(runEf, units).toFixed(2)}<span className="text-xs font-semibold text-gray-400 ml-1">{efUnit}</span>
+                                            </div>
+                                            <div className="text-[10px] text-gray-400">Higher = fitter</div>
                                         </div>
                                     )}
                                     {!isRunning && hr && hr.avgAerobicEfficiency !== null && (
@@ -1201,9 +1202,9 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                         <div className="flex items-center justify-between mb-2">
                                             <div className="flex items-center gap-1.5">
                                                 <Activity className="w-3.5 h-3.5 text-emerald-600" />
-                                                <span className="text-[11px] font-semibold text-gray-700">Aerobic Efficiency Trend (W/bpm)</span>
+                                                <span className="text-[11px] font-semibold text-gray-700">{isRunning ? 'Running' : 'Aerobic'} Efficiency Trend ({efUnit})</span>
                                             </div>
-                                            <span className="text-[10px] text-gray-400">Monthly avg NP ÷ avg HR</span>
+                                            <span className="text-[10px] text-gray-400">{isRunning ? 'Monthly distance ÷ heartbeats' : 'Monthly avg NP ÷ avg HR'}</span>
                                         </div>
                                         <div className="h-32">
                                             <ResponsiveContainer width="100%" height="100%">
@@ -1212,7 +1213,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                                                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} />
                                                     <YAxis tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} width={34} domain={['dataMin - 0.1', 'dataMax + 0.1']} />
                                                     <Tooltip
-                                                        formatter={value => [`${Number(value ?? 0).toFixed(2)} W/bpm`, 'Efficiency']}
+                                                        formatter={value => [`${Number(value ?? 0).toFixed(2)} ${efUnit}`, 'Efficiency']}
                                                         contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #E5E7EB' }}
                                                     />
                                                     <Line type="monotone" dataKey="efRounded" stroke={hex('text', 'emerald-600')} strokeWidth={2.5} dot={{ r: 3, fill: hex('text', 'emerald-600'), strokeWidth: 0 }} activeDot={{ r: 5 }} />
@@ -1320,7 +1321,7 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                 />
             )}
 
-            {tab === 'leaderboard' && <LeaderboardPanel />}
+            {tab === 'leaderboard' && <LeaderboardPanel activityMode={activityMode} />}
 
             {/* ================= EXPLORATION TAB ================= */}
             {tab === 'exploration' && (

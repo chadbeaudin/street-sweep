@@ -9,6 +9,7 @@ import { isMountainBikeRide } from '@/lib/stats';
 import { resolveRequestStravaCredentials } from '@/lib/serverStravaCredentials';
 import type { ActivityMode } from '@/lib/riddenRoadsRefresh';
 import type { TimelineActivity } from '@/lib/statsTimeline';
+import { runKind } from '@/lib/running';
 
 const METERS_PER_MILE = 1609.344;
 const METERS_TO_FEET = 3.28084;
@@ -49,6 +50,7 @@ async function handlePOST(request: Request) {
                 hours: (a.moving_time || 0) / SECONDS_PER_HOUR,
                 mountainBike: !isVirtual && isMountainBikeRide(a.sport_type || a.type, a.gear_id ?? '', gearFrameTypes),
                 isVirtual,
+                ...(mode === 'running' ? { kind: runKind(a.sport_type || a.type) } : {}),
                 deviceWatts: a.device_watts,
                 avgWatts: a.average_watts,
                 weightedWatts: a.weighted_average_watts,
