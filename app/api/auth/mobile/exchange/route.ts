@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { configuredBaseUrl } from '@/lib/baseUrl';
 import { withApiMetrics } from '@/lib/metrics';
 import { withRateLimit } from '@/lib/rateLimit';
-import { isAndroidAppRequest, redeemHandoffCode, sessionCookieName } from '@/lib/mobileAuth';
+import { isAppRequest, redeemHandoffCode, sessionCookieName } from '@/lib/mobileAuth';
 
 // 303 so the WebView follows with a GET rather than posting the form again.
 const redirectTo = (url: string) => NextResponse.redirect(url, 303);
@@ -11,7 +11,7 @@ const redirectTo = (url: string) => NextResponse.redirect(url, 303);
 async function handlePOST(request: Request) {
     const baseUrl = configuredBaseUrl();
     // A form posted from an ordinary browser must never sign it in to whichever account minted the code.
-    if (!isAndroidAppRequest(request)) {
+    if (!isAppRequest(request)) {
         return redirectTo(`${baseUrl}/?mobileAuthError=1`);
     }
     const form = await request.formData().catch(() => null);

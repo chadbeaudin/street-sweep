@@ -64,6 +64,19 @@ cd android
 
 The debug APK lands in `android/app/build/outputs/apk/debug/`. Every main build that touches the app also publishes it to the [`android-latest` release](https://github.com/chadbeaudin/street-sweep/releases/tag/android-latest), signed with the key in the `ANDROID_DEBUG_KEYSTORE_BASE64` secret so new builds install as updates. To test against a local server, build with `-PstreetsweepBaseUrl=http://localhost:3888` and run `adb reverse tcp:3888 tcp:3888`. Release builds are signed when `android/keystore.properties` exists (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`).
 
+## iOS App
+
+`ios/` is the same kind of shell for iPhone and iPad (iOS 18.4+), written in Swift. Strava sign-in uses the system sign-in sheet and the same `/mobile-auth` handoff, exports open the share sheet, and the site's offline mode works inside the app.
+
+Requires Xcode 27 or later. Open `ios/StreetSweep.xcodeproj` and press Run, or test from the command line:
+
+```bash
+cd ios
+xcodebuild test -scheme StreetSweep -destination 'platform=iOS Simulator,name=iPhone 17'
+```
+
+To test against a local server, add `STREETSWEEP_BASE_URL=http://localhost:3888` to the `xcodebuild` command; the simulator shares the Mac's localhost. To run on your own iPhone, pick your team under Signing & Capabilities. Unlike the Android APK, iOS builds can't be installed from a GitHub release.
+
 ## Elevation Data
 
 StreetSweep uses a multi-provider fallback system to ensure reliable elevation data fetching:

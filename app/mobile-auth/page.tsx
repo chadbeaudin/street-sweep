@@ -1,19 +1,21 @@
 import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { isValidChallenge } from '@/lib/mobileAuth';
+import { handoffQuery, isValidChallenge } from '@/lib/mobileAuth';
 import StravaSignInRedirect from './StravaSignInRedirect';
 
 export const dynamic = 'force-dynamic';
 
-// Opened by the Android app in a Chrome Custom Tab: signs in with Strava here,
+type Query = { challenge?: string | string[]; platform?: string | string[] };
+
+// Opened by the mobile apps in the system browser: signs in with Strava here,
 // then /api/auth/mobile/complete hands the session back to the app.
-export default async function MobileAuthPage({ searchParams }: { searchParams: Promise<{ challenge?: string | string[] }> }) {
-    const { challenge } = await searchParams;
+export default async function MobileAuthPage({ searchParams }: { searchParams: Promise<Query> }) {
+    const { challenge, platform } = await searchParams;
     if (!isValidChallenge(challenge)) {
         return <MobileAuthMessage text="This sign-in link is invalid. Return to the StreetSweep app and try again." />;
     }
-    const completeUrl = `/api/auth/mobile/complete?challenge=${challenge}`;
+    const completeUrl = `/api/auth/mobile/complete?${handoffQuery(challenge, platform)}`;
     const session = await getServerSession(authOptions);
     if (session?.user?.id) redirect(completeUrl);
     return (

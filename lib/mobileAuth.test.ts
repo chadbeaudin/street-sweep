@@ -8,10 +8,12 @@ jest.mock('./prisma', () => ({
 import { createHash } from 'crypto';
 import { prisma } from './prisma';
 import {
-    appCallbackIntentUrl,
+    appCallbackUrl,
     challengeForVerifier,
     createHandoffCode,
     handoffPage,
+    handoffPlatform,
+    handoffQuery,
     isValidChallenge,
     redeemHandoffCode,
     sessionCookieName,
@@ -112,9 +114,33 @@ describe('cookie and callback helpers', () => {
         expect(sessionCookieName('http://localhost:3888')).toBe('next-auth.session-token');
     });
 
-    it('pins the callback intent to the app package', () => {
-        const url = appCallbackIntentUrl('a b');
+    it('pins the Android callback intent to the app package', () => {
+        const url = appCallbackUrl('a b', 'android');
         expect(url).toBe('intent://auth/callback?code=a%20b#Intent;scheme=streetsweep;package=com.streetsweep.app;end');
+    });
+
+    it('gives iOS a plain callback link (#375)', () => {
+        expect(appCallbackUrl('a b', 'ios')).toBe('streetsweep://auth/callback?code=a%20b');
+    });
+
+    it('keeps the platform between sign-in steps only when it is iOS (#375)', () => {
+        expect(handoffQuery('c', 'ios')).toBe('challenge=c&platform=ios');
+        expect(handoffQuery('c', undefined)).toBe('challenge=c');
+        expect(handoffQuery('c', 'x&y=1')).toBe('challenge=c');
+    });
+
+    it.each([
+        ['an iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15', 'ios'],
+        ['an iPad', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', 'ios'],
+        ['Android', 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36', 'android'],
+        ['Android asking for desktop sites', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36', 'android'],
+        ['no User-Agent', null, 'android'],
+    ])('answers an iOS request from %s with the right link (#375)', (_, userAgent, platform) => {
+        expect(handoffPlatform('ios', userAgent)).toBe(platform);
+    });
+
+    it('stays on Android unless iOS is asked for (#375)', () => {
+        expect(handoffPlatform(null, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)')).toBe('android');
     });
 
     it('escapes the intent URL in the handoff page', () => {
