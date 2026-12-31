@@ -81,4 +81,12 @@ describe('POST /api/auth/mobile/exchange (#358)', () => {
         const activity = readFileSync(join(process.cwd(), 'android/app/src/main/java/com/streetsweep/app/MainActivity.kt'), 'utf8');
         expect(activity).toContain('userAgentString = "$userAgentString StreetSweepAndroid/${BuildConfig.VERSION_NAME}"');
     });
+
+    it('accepts the User-Agent marker the iOS app sends (#375)', async () => {
+        const shell = readFileSync(join(process.cwd(), 'ios/StreetSweep/ShellViewController.swift'), 'utf8');
+        expect(shell).toContain('applicationNameForUserAgent = "StreetSweepIOS/\\(');
+        mockRedeem.mockResolvedValue({ sessionToken: 'tok', expires: new Date(Date.now() + 86_400_000) });
+        const res = await post('code=c&verifier=v', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 StreetSweepIOS/0.9.30');
+        expect(res.headers.get('set-cookie')).toContain('next-auth.session-token=tok');
+    });
 });

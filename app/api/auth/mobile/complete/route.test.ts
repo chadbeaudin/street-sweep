@@ -7,7 +7,12 @@ import { GET } from './route';
 import { resetRateLimits } from '@/lib/rateLimit';
 
 const CHALLENGE = 'a'.repeat(43);
-const get = (challenge: string) => GET(new Request(`https://app.test/api/auth/mobile/complete?challenge=${challenge}`));
+const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1';
+const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+const get = (query: string, userAgent = ANDROID_UA) => GET(new Request(
+    `https://app.test/api/auth/mobile/complete?challenge=${query}`,
+    { headers: { 'User-Agent': userAgent } },
+));
 
 const ORIGINAL_ENV = process.env;
 beforeEach(() => {
@@ -37,5 +42,25 @@ describe('GET /api/auth/mobile/complete', () => {
         expect(res.headers.get('cache-control')).toBe('no-store');
         const html = await res.text();
         expect(html).toMatch(/intent:\/\/auth\/callback\?code=[A-Za-z0-9_-]{43}#Intent;scheme=streetsweep;package=com\.streetsweep\.app;end/);
+    });
+
+    it('keeps the platform when a signed-out iPhone goes back to sign in (#375)', async () => {
+        mockGetServerSession.mockResolvedValue(null);
+        const res = await get(`${CHALLENGE}&platform=ios`, IPHONE_UA);
+        expect(res.headers.get('location')).toBe(`https://app.test/mobile-auth?challenge=${CHALLENGE}&platform=ios`);
+    });
+
+    it('hands the iOS app its own callback link (#375)', async () => {
+        mockGetServerSession.mockResolvedValue({ user: { id: 'user-1' } });
+        const html = await (await get(`${CHALLENGE}&platform=ios`, IPHONE_UA)).text();
+        expect(html).toMatch(/href="streetsweep:\/\/auth\/callback\?code=[A-Za-z0-9_-]{43}"/);
+        expect(html).not.toContain('intent://');
+    });
+
+    it('never gives an Android browser an unpinned link, even when it asks for iOS (#375)', async () => {
+        mockGetServerSession.mockResolvedValue({ user: { id: 'user-1' } });
+        const html = await (await get(`${CHALLENGE}&platform=ios`, ANDROID_UA)).text();
+        expect(html).toContain('package=com.streetsweep.app');
+        expect(html).not.toContain('streetsweep://');
     });
 });

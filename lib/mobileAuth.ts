@@ -1,17 +1,21 @@
 import { createHash, randomBytes } from 'crypto';
 import { prisma } from './prisma';
 
-// Strava sign-in for the Android app runs in a Chrome Custom Tab (OAuth pages
-// refuse embedded WebViews), so the session it creates lives in Chrome's cookie
-// jar, not the app's. These helpers hand it across: the app sends a challenge,
-// the signed-in tab gets a short-lived one-time code delivered only to the app's
-// package, and the app redeems code + verifier for its own session cookie.
+// Strava sign-in for the mobile apps runs in the system browser (OAuth pages
+// refuse embedded WebViews), so the session it creates lives in the browser's
+// cookie jar, not the app's. These helpers hand it across: the app sends a
+// challenge, the signed-in tab gets a short-lived one-time code delivered to the
+// app, and the app redeems code + verifier for its own session cookie.
 
 export const ANDROID_PACKAGE = 'com.streetsweep.app';
-export const ANDROID_SCHEME = 'streetsweep';
+export const APP_SCHEME = 'streetsweep';
 
-// MainActivity appends this to the WebView's User-Agent; renaming it breaks sign-in for installed apps.
-const APP_USER_AGENT_RE = /(^|\s)StreetSweepAndroid\/\d/;
+export type MobilePlatform = 'android' | 'ios';
+
+// The apps append this to the WebView's User-Agent; renaming it breaks sign-in for installed apps.
+const APP_USER_AGENT_RE = /(^|\s)StreetSweep(Android|IOS)\/\d/;
+// iPads report themselves as a Macintosh.
+const APPLE_USER_AGENT_RE = /\((iPhone|iPad|iPod|Macintosh)/;
 
 const HANDOFF_PREFIX = 'mobile-handoff:';
 const HANDOFF_TTL_MS = 5 * 60 * 1000;
@@ -27,8 +31,18 @@ export function challengeForVerifier(verifier: string): string {
     return createHash('sha256').update(verifier).digest('base64url');
 }
 
-export function isAndroidAppRequest(request: Request): boolean {
+export function isAppRequest(request: Request): boolean {
     return APP_USER_AGENT_RE.test(request.headers.get('user-agent') ?? '');
+}
+
+export function handoffQuery(challenge: string, platform: unknown): string {
+    return `challenge=${challenge}${platform === 'ios' ? '&platform=ios' : ''}`;
+}
+
+// The iOS callback can't name the app it is for, so only Apple browsers get one. On
+// Android any app could register the scheme and ask for it to dodge the package pin.
+export function handoffPlatform(requested: unknown, userAgent: string | null): MobilePlatform {
+    return requested === 'ios' && APPLE_USER_AGENT_RE.test(userAgent ?? '') ? 'ios' : 'android';
 }
 
 function hashCode(code: string): string {
@@ -77,17 +91,20 @@ export function sessionCookieName(baseUrl: string): string {
     return baseUrl.startsWith('https://') ? '__Secure-next-auth.session-token' : 'next-auth.session-token';
 }
 
-export function appCallbackIntentUrl(code: string): string {
+export function appCallbackUrl(code: string, platform: MobilePlatform): string {
+    const callback = `auth/callback?code=${encodeURIComponent(code)}`;
+    // iOS returns this only to the app that opened the sign-in sheet.
+    if (platform === 'ios') return `${APP_SCHEME}://${callback}`;
     // The package pin stops any other app that registers the same scheme from receiving the code.
-    return `intent://auth/callback?code=${encodeURIComponent(code)}#Intent;scheme=${ANDROID_SCHEME};package=${ANDROID_PACKAGE};end`;
+    return `intent://${callback}#Intent;scheme=${APP_SCHEME};package=${ANDROID_PACKAGE};end`;
 }
 
 function escapeHtml(s: string): string {
     return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-export function handoffPage(intentUrl: string): string {
-    const href = escapeHtml(intentUrl);
+export function handoffPage(callbackUrl: string): string {
+    const href = escapeHtml(callbackUrl);
     return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>StreetSweep</title>
 <style>body{font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;box-sizing:border-box;text-align:center;background:#fff;color:#111}
