@@ -53,6 +53,27 @@ describe('recomputeStats ride type breakdown', () => {
         expect(fetchGearFrameTypes).not.toHaveBeenCalled();
     });
 
+    it('persists the run, trail and walk breakdown and running insights for running only (#389)', async () => {
+        (fetchCyclingRiddenRoads as jest.Mock).mockResolvedValue({
+            riddenRoads: [track, track, track], activityElevations: [10, 200, 30], activityTypes: ['Run', 'TrailRun', 'Hike'], activityGearIds: ['', '', ''],
+            activityDistances: [5000, 8000, 4000], activityStartDates: ['2025-05-01T00:00:00Z', '2026-05-02T00:00:00Z', '2026-05-03T00:00:00Z'], activityMovingTimes: [1500, 3000, 3600],
+            totalCyclingActivities: 4, totalCyclingElevationGainMeters: 240,
+            virtualDistances: [20_000], virtualTypes: ['VirtualRun'], virtualElevations: [0], virtualStartDates: ['2026-05-04T00:00:00Z'], virtualMovingTimes: [3600],
+        });
+        await recomputeStats('42', undefined, 'running');
+        const { runTypeBreakdown, insights } = persisted();
+        expect([runTypeBreakdown.run.rides, runTypeBreakdown.trail.rides, runTypeBreakdown.walk.rides]).toEqual([1, 1, 1]);
+        expect(runTypeBreakdown.perYear.map((y: { year: number }) => y.year)).toEqual([2025, 2026]);
+        expect(insights.running.runs).toBe(3);
+        // The treadmill's 20 km in an hour is a run, but no best time.
+        expect(insights.running.bests.map((b: { key: string; seconds: number }) => [b.key, b.seconds])).toEqual([['5k', 1500]]);
+
+        (prisma.statsCache.upsert as jest.Mock).mockClear();
+        await recomputeStats('42', undefined, 'cycling');
+        expect(persisted().runTypeBreakdown).toBeUndefined();
+        expect(persisted().insights.running).toBeUndefined();
+    });
+
     it('classifies by bike frame type, per year too (#136)', async () => {
         (fetchCyclingRiddenRoads as jest.Mock).mockResolvedValueOnce({
             riddenRoads: [track, track],

@@ -17,6 +17,8 @@ interface TrainingLoadCardProps {
     ftpSource: 'strava' | 'garmin' | null;
     maxHr: number | null;
     restingHr: number | null;
+    thresholdMph?: number | null;
+    activityMode?: 'cycling' | 'running';
 }
 
 const ZONE_STYLES: Record<FormZoneKey, { badge: string; value: string }> = {
@@ -43,11 +45,13 @@ export function TrainingLoadCard({
     ftpSource,
     maxHr,
     restingHr,
+    thresholdMph = null,
+    activityMode = 'cycling',
 }: TrainingLoadCardProps) {
     const hex = useThemedHex();
     const summary = useMemo(
-        () => computeTrainingLoad(dailyEffort, { ftpWatts, maxHr, restingHr }),
-        [dailyEffort, ftpWatts, maxHr, restingHr],
+        () => computeTrainingLoad(dailyEffort, { ftpWatts, maxHr, restingHr, thresholdMph }),
+        [dailyEffort, ftpWatts, maxHr, restingHr, thresholdMph],
     );
 
     if (!summary) return null;
@@ -61,7 +65,9 @@ export function TrainingLoadCard({
         ? `${ftpWatts} W FTP${ftpSource === 'garmin' ? ' (Garmin)' : ftpSource === 'strava' ? ' (Strava)' : ''}${summary.hasHrFallback ? ' + HR fallback' : ''}`
         : summary.primarySource === 'hr'
             ? 'Heart rate load'
-            : 'Duration estimate';
+            : summary.primarySource === 'pace'
+                ? 'Pace load'
+                : 'Duration estimate';
 
     return (
         <div className="bg-gray-50 border border-gray-100 rounded-xl p-4 space-y-3">
@@ -78,7 +84,7 @@ export function TrainingLoadCard({
                 <div className="bg-white border border-gray-100 rounded-xl p-3">
                     <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
                         <span>7d Load</span>
-                        <MetricInfoTip label="What is Training Load?" text={METRIC_HELP.trainingLoad} align="left" />
+                        <MetricInfoTip label="What is Training Load?" text={activityMode === 'running' ? METRIC_HELP.runTrainingLoad : METRIC_HELP.trainingLoad} align="left" />
                     </div>
                     <div className="flex items-baseline gap-1.5 mt-0.5">
                         <span className="text-lg font-black text-gray-900 tabular-nums">{summary.load7d}</span>

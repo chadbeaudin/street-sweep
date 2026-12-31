@@ -41,6 +41,7 @@ function formatAge(refreshedAt?: string): string | null {
 
 export function StatsDialog({ isOpen, onClose, riddenRoads, stravaCredentials, activityMode }: StatsDialogProps) {
     const activityNounPlural = activityMode === 'running' ? 'runs' : 'rides';
+    const title = activityMode === 'running' ? 'Runner Insights' : 'Rider Insights';
     const [stats, setStats] = useState<StatsResponse | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -217,7 +218,7 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, stravaCredentials, a
                 <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-gray-200 sticky top-0 bg-white z-10">
                     {selectedYear !== null ? (
                         <div className="flex items-center gap-2">
-                            <button onClick={goBack} aria-label={selectedMonthName ? `Back to ${selectedYear}` : 'Back to Rider Insights'} className="text-gray-400 hover:text-gray-600 transition-colors">
+                            <button onClick={goBack} aria-label={selectedMonthName ? `Back to ${selectedYear}` : `Back to ${title}`} className="text-gray-400 hover:text-gray-600 transition-colors">
                                 <ArrowLeft className="w-5 h-5" />
                             </button>
                             <div>
@@ -227,7 +228,7 @@ export function StatsDialog({ isOpen, onClose, riddenRoads, stravaCredentials, a
                         </div>
                     ) : (
                         <div className="min-w-0">
-                            <h2 className="text-lg font-semibold text-gray-900">Rider Insights</h2>
+                            <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
                             {stats?.refreshedAt && (
                                 <div className="flex items-center gap-1.5 text-xs text-gray-500 mt-0.5">
                                     <span>Updated {formatAge(stats.refreshedAt)}</span>

@@ -8,6 +8,7 @@ import { useThemedHex } from './ThemeContext';
 import { MetricInfoTip, METRIC_HELP } from './MetricInfoTip';
 import { distanceFromMiles, distanceUnit, elevationFromFeet, elevationUnit } from '@/lib/units';
 import { formatDuration } from '@/lib/stats';
+import { formatPace, formatPaceMinutes, paceFromMph, paceUnit, strideFromMeters, strideUnit } from '@/lib/running';
 import type { MomentumStatus, RecentTrends } from '@/lib/statsInsights';
 
 interface RecentTrendCardProps {
@@ -16,7 +17,7 @@ interface RecentTrendCardProps {
 }
 
 type WindowKey = 'd7' | 'd14' | 'd28';
-type ChartMode = 'hours' | 'miles' | 'np' | 'ef';
+type ChartMode = 'hours' | 'miles' | 'np' | 'pace' | 'ef';
 
 const STATUS_META: Record<MomentumStatus, { label: string; cls: string }> = {
     steady: { label: 'Steady', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
@@ -74,8 +75,14 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
     const meta = STATUS_META[win.status];
 
     const hasWeeklyNp = !isRunning && trends.weekly12.some(w => w.avgWeightedWatts !== null);
-    const hasWeeklyEf = !isRunning && trends.weekly12.some(w => w.avgEfficiency !== null);
-    const effectiveChartMode: ChartMode = (chartMode === 'np' && !hasWeeklyNp) || (chartMode === 'ef' && !hasWeeklyEf) ? 'hours' : chartMode;
+    const hasWeeklyPace = isRunning && trends.weekly12.some(w => w.avgRunMph);
+    const hasWeeklyEf = trends.weekly12.some(w => w.avgEfficiency !== null);
+    const effectiveChartMode: ChartMode = (chartMode === 'np' && !hasWeeklyNp) || (chartMode === 'pace' && !hasWeeklyPace) || (chartMode === 'ef' && !hasWeeklyEf) ? 'hours' : chartMode;
+
+    // Stored in meters per beat when running, watts per beat when cycling.
+    const ef = (value: number) => isRunning ? strideFromMeters(value, units) : value;
+    const efUnit = isRunning ? strideUnit(units) : 'W/bpm';
+    const efHelp = isRunning ? METRIC_HELP.runEf : METRIC_HELP.ef;
 
     const chartData = trends.weekly12.map(w => ({
         label: formatWeekLabel(w.weekStart),
@@ -84,11 +91,13 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
         miles: Number(dist(w.miles).toFixed(1)),
         rollingMiles: Number(dist(w.rolling4wkMiles).toFixed(1)),
         np: w.avgWeightedWatts !== null ? Math.round(w.avgWeightedWatts) : null,
-        ef: w.avgEfficiency !== null ? Number(w.avgEfficiency.toFixed(2)) : null,
+        ef: w.avgEfficiency !== null ? Number(ef(w.avgEfficiency).toFixed(2)) : null,
+        pace: w.avgRunMph ? paceFromMph(w.avgRunMph, units) : null,
     }));
 
     const showNpCard = !isRunning && (win.avgWeightedWatts !== null || win.prevAvgWeightedWatts !== null);
-    const showEfCard = !isRunning && (win.avgEfficiency !== null || win.prevAvgEfficiency !== null);
+    const showPaceCard = isRunning && !!(win.avgRunMph || win.prevAvgRunMph);
+    const showEfCard = (win.avgEfficiency !== null || win.prevAvgEfficiency !== null);
 
     return (
         <div className="bg-gray-50 border border-gray-200/70 rounded-2xl p-4 space-y-3.5">
@@ -121,7 +130,7 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
             </div>
 
             {/* Rolling window comparison vs immediately prior window */}
-            <div className={`grid grid-cols-2 ${showNpCard || showEfCard ? 'sm:grid-cols-3' : 'sm:grid-cols-4'} gap-2.5`}>
+            <div className={`grid grid-cols-2 ${showNpCard || showPaceCard || showEfCard ? 'sm:grid-cols-3' : 'sm:grid-cols-4'} gap-2.5`}>
                 <div className="bg-white rounded-xl p-3 border border-gray-100">
                     <div className="flex items-center justify-between gap-1">
                         <span className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider truncate">
@@ -194,21 +203,37 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
                     </div>
                 )}
 
+                {showPaceCard && (
+                    <div className="bg-white rounded-xl p-3 border border-gray-100">
+                        <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Run Pace</span>
+                            {/* Compared as speed, so faster reads as up. */}
+                            <TrendDeltaBadge current={win.avgRunMph ?? 0} previous={win.prevAvgRunMph ?? 0} />
+                        </div>
+                        <div className="text-lg font-bold text-gray-900 mt-1 tabular-nums">
+                            {win.avgRunMph ? `${formatPace(win.avgRunMph, units)} ${paceUnit(units)}` : '—'}
+                        </div>
+                        <div className="text-[10px] text-gray-400 tabular-nums">
+                            {win.prevAvgRunMph ? `vs ${formatPace(win.prevAvgRunMph, units)} prior` : 'No prior runs'}
+                        </div>
+                    </div>
+                )}
+
                 {showEfCard && (
                     <div className="bg-white rounded-xl p-3 border border-gray-100">
                         <div className="flex items-center justify-between gap-1">
                             <span className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider inline-flex items-center gap-1">
                                 <span>Efficiency (EF)</span>
-                                <MetricInfoTip label="What is Aerobic Efficiency?" text={METRIC_HELP.ef} align="right" />
+                                <MetricInfoTip label={isRunning ? 'What is Running Efficiency?' : 'What is Aerobic Efficiency?'} text={efHelp} align="right" />
                             </span>
                             <TrendDeltaBadge current={win.avgEfficiency ?? 0} previous={win.prevAvgEfficiency ?? 0} />
                         </div>
                         <div className="text-lg font-bold text-gray-900 mt-1 tabular-nums">
-                            {win.avgEfficiency !== null ? `${win.avgEfficiency.toFixed(2)}` : '—'}
-                            {win.avgEfficiency !== null && <span className="text-xs font-medium text-gray-400 ml-1">W/bpm</span>}
+                            {win.avgEfficiency !== null ? `${ef(win.avgEfficiency).toFixed(2)}` : '—'}
+                            {win.avgEfficiency !== null && <span className="text-xs font-medium text-gray-400 ml-1">{efUnit}</span>}
                         </div>
                         <div className="text-[10px] text-gray-400 tabular-nums">
-                            {win.prevAvgEfficiency !== null ? `vs ${win.prevAvgEfficiency.toFixed(2)} prior` : 'No prior EF data'}
+                            {win.prevAvgEfficiency !== null ? `vs ${ef(win.prevAvgEfficiency).toFixed(2)} prior` : 'No prior EF data'}
                         </div>
                     </div>
                 )}
@@ -229,7 +254,8 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
                                 { id: 'hours', label: 'Hours', show: true, tip: 'Weekly moving hours + 4-week rolling average' },
                                 { id: 'miles', label: units === 'metric' ? 'km' : 'Miles', show: true, tip: 'Weekly distance + 4-week rolling average' },
                                 { id: 'np', label: 'NP (W)', show: hasWeeklyNp, tip: METRIC_HELP.np },
-                                { id: 'ef', label: 'EF', show: hasWeeklyEf, tip: METRIC_HELP.ef },
+                                { id: 'pace', label: 'Pace', show: hasWeeklyPace, tip: 'Weekly average pace of your runs. Higher on the chart is faster.' },
+                                { id: 'ef', label: 'EF', show: hasWeeklyEf, tip: efHelp },
                             ] as const).filter(m => m.show).map(m => (
                                 <button
                                     key={m.id}
@@ -251,7 +277,10 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
                             <ComposedChart data={chartData} margin={{ top: 6, right: 10, left: 0, bottom: 0 }}>
                                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={hex('border', 'gray-200')} />
                                 <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} interval={1} />
-                                <YAxis tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} width={34} />
+                                <YAxis
+                                    tick={{ fontSize: 10, fill: '#9CA3AF' }} axisLine={false} tickLine={false} width={34}
+                                    {...(effectiveChartMode === 'pace' ? { reversed: true, domain: ['dataMin - 0.25', 'dataMax + 0.25'], tickFormatter: (v: number) => formatPaceMinutes(v) } : {})}
+                                />
                                 <Tooltip
                                     contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #E5E7EB' }}
                                     formatter={(value, name) => {
@@ -259,7 +288,8 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
                                         if (effectiveChartMode === 'hours') return [`${v.toFixed(1)} h`, name === 'rollingHours' ? '4-wk avg' : 'Week'];
                                         if (effectiveChartMode === 'miles') return [`${v.toFixed(1)} ${dUnit}`, name === 'rollingMiles' ? '4-wk avg' : 'Week'];
                                         if (effectiveChartMode === 'np') return [`${Math.round(v)} W`, 'Avg NP'];
-                                        return [`${v.toFixed(2)} W/bpm`, 'Efficiency'];
+                                        if (effectiveChartMode === 'pace') return [`${formatPaceMinutes(v)} ${paceUnit(units)}`, 'Avg pace'];
+                                        return [`${v.toFixed(2)} ${efUnit}`, 'Efficiency'];
                                     }}
                                 />
                                 {effectiveChartMode === 'hours' && (
@@ -276,6 +306,9 @@ export function RecentTrendCard({ trends, activityMode }: RecentTrendCardProps) 
                                 )}
                                 {effectiveChartMode === 'np' && (
                                     <Line type="monotone" dataKey="np" stroke={hex('text', 'amber-600')} strokeWidth={2.5} connectNulls dot={{ r: 3, fill: hex('text', 'amber-600'), strokeWidth: 0 }} />
+                                )}
+                                {effectiveChartMode === 'pace' && (
+                                    <Line type="monotone" dataKey="pace" stroke={hex('text', 'violet-600')} strokeWidth={2.5} connectNulls dot={{ r: 3, fill: hex('text', 'violet-600'), strokeWidth: 0 }} />
                                 )}
                                 {effectiveChartMode === 'ef' && (
                                     <Line type="monotone" dataKey="ef" stroke={hex('text', 'emerald-600')} strokeWidth={2.5} connectNulls dot={{ r: 3, fill: hex('text', 'emerald-600'), strokeWidth: 0 }} />

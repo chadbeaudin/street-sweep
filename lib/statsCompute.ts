@@ -14,6 +14,7 @@ import {
     RideTypeBreakdown
 } from './stats';
 import { computeRiderInsights, type RiderInsights } from './statsInsights';
+import { computeRunTypeBreakdown, runKind, type RunTypeBreakdown } from './running';
 import { fetchCyclingRiddenRoads, fetchGearFrameTypes, type ActivityEffortSample } from './strava';
 import { prisma } from './prisma';
 import type { ActivityMode, Creds } from './riddenRoadsRefresh';
@@ -46,7 +47,8 @@ const MAX_CITIES = 5;
 // v22: Strava activity references for single-activity records (longest ride, biggest climb, peak power, max HR) (#311).
 // v23: Weekly streak start/end date ranges for Timeline drill-down (#311).
 // v24: e-mountain-bike rides counted, days and years in the rider's own time zone, freeways left out of city miles.
-export const STATS_VERSION = 24;
+// v25: running insights (pace, best times, threshold pace, efficiency) and the run/trail/walk breakdown (#389).
+export const STATS_VERSION = 25;
 
 interface CityStats {
     name: string;
@@ -71,6 +73,7 @@ export interface StatsPayload {
     ridesPerYear?: RideRecords['ridesPerYear'];
     virtualPerYear?: RideRecords['ridesPerYear'];
     rideTypeBreakdown?: RideTypeBreakdown;
+    runTypeBreakdown?: RunTypeBreakdown;
     split?: { irl: ActivityTotals; virtual: ActivityTotals };
     cities: CityStats[];
     bikingStats?: BikingGeographies;
@@ -94,6 +97,7 @@ interface VirtualActivities {
     movingTimes: number[];
     ids?: string[];
     names?: string[];
+    types?: string[];
     effort?: ActivityEffortSample[];
 }
 
@@ -134,6 +138,7 @@ async function computeStats(riddenRoads: [number, number][][], activityElevation
     const allMovingTimes = [...activityDistances.map((_, i) => activityMovingTimes[i] ?? 0), ...virtual.movingTimes];
     const allIds = [...activityDistances.map((_, i) => activityIds[i] ?? ''), ...virtual.distances.map((_, i) => virtual.ids?.[i] ?? '')];
     const allNames = [...activityDistances.map((_, i) => activityNames[i] ?? ''), ...virtual.distances.map((_, i) => virtual.names?.[i] ?? '')];
+    const allTypes = [...activityDistances.map((_, i) => activityTypes[i] ?? ''), ...virtual.distances.map((_, i) => virtual.types?.[i] ?? '')];
     const allEffort: (ActivityEffortSample | undefined)[] = [
         ...activityDistances.map((_, i) => activityEffort[i]),
         ...virtual.distances.map((_, i) => virtual.effort?.[i]),
@@ -148,8 +153,10 @@ async function computeStats(riddenRoads: [number, number][][], activityElevation
             startDate: allStartDates[i] ?? '',
             movingTimeS: allMovingTimes[i] ?? 0,
             ...allEffort[i],
+            ...(mode === 'running' ? { kind: runKind(allTypes[i]), isVirtual: i >= activityDistances.length } : {}),
         })),
         now,
+        mode,
     );
     const totalCells = buildCoverageCells(riddenRoads);
     const totalUniqueMiles = cellsToMiles(totalCells.size);
@@ -301,6 +308,7 @@ async function computeStats(riddenRoads: [number, number][][], activityElevation
         ridesPerYear: records.ridesPerYear,
         virtualPerYear: virtualRecords.ridesPerYear,
         rideTypeBreakdown: mode === 'cycling' ? computeRideTypeBreakdown(activityTypes, activityDistances, activityElevations, activityStartDates, activityGearIds, gearFrameTypes, activityMovingTimes) : undefined,
+        runTypeBreakdown: mode === 'running' ? computeRunTypeBreakdown(activityTypes, activityDistances, activityElevations, activityStartDates, activityMovingTimes) : undefined,
         split: { irl, virtual: virtualTotals },
         cities,
         bikingStats,
@@ -349,9 +357,9 @@ async function persistStats(athleteId: string, stats: StatsPayload): Promise<voi
 export async function recomputeStats(athleteId: string, creds: Creds | undefined, mode: ActivityMode): Promise<void> {
     const key = statsCacheKey(athleteId, mode);
     console.log(`${ts()} Stats: recompute starting for ${key}`);
-    const { riddenRoads, activityElevations, activityDistances, activityStartDates, activityTypes, activityGearIds, activityIds, activityNames, totalCyclingActivities, totalCyclingElevationGainMeters, virtualDistances, virtualElevations, virtualStartDates, activityMovingTimes, virtualMovingTimes, virtualIds, virtualNames, activityEffort, virtualEffort, utcOffsetMs } = await fetchCyclingRiddenRoads(creds, mode);
+    const { riddenRoads, activityElevations, activityDistances, activityStartDates, activityTypes, activityGearIds, activityIds, activityNames, totalCyclingActivities, totalCyclingElevationGainMeters, virtualDistances, virtualElevations, virtualStartDates, activityMovingTimes, virtualMovingTimes, virtualIds, virtualNames, virtualTypes, activityEffort, virtualEffort, utcOffsetMs } = await fetchCyclingRiddenRoads(creds, mode);
     const gearFrameTypes = mode === 'cycling' ? await fetchGearFrameTypes(creds, activityGearIds) : new Map<string, number>();
-    const fresh = await computeStats(riddenRoads, activityElevations, activityDistances, activityStartDates, activityTypes, activityGearIds, gearFrameTypes, mode, totalCyclingActivities, totalCyclingElevationGainMeters, { distances: virtualDistances, elevations: virtualElevations, startDates: virtualStartDates, movingTimes: virtualMovingTimes ?? [], ids: virtualIds, names: virtualNames, effort: virtualEffort }, activityMovingTimes ?? [], activityEffort ?? [], activityIds ?? [], activityNames ?? [], new Date(Date.now() + (utcOffsetMs ?? 0)));
+    const fresh = await computeStats(riddenRoads, activityElevations, activityDistances, activityStartDates, activityTypes, activityGearIds, gearFrameTypes, mode, totalCyclingActivities, totalCyclingElevationGainMeters, { distances: virtualDistances, elevations: virtualElevations, startDates: virtualStartDates, movingTimes: virtualMovingTimes ?? [], ids: virtualIds, names: virtualNames, types: virtualTypes, effort: virtualEffort }, activityMovingTimes ?? [], activityEffort ?? [], activityIds ?? [], activityNames ?? [], new Date(Date.now() + (utcOffsetMs ?? 0)));
     const previous = await prisma.statsCache.findUnique({ where: { athleteId: key } }).catch(() => null);
     fresh.cities = keepKnownCoverage(fresh.cities, (previous?.stats as unknown as StatsPayload | undefined)?.cities);
     await persistStats(key, fresh);

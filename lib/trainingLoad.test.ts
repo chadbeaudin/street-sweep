@@ -25,6 +25,21 @@ describe('trainingLoad', () => {
         expect(computeTrainingLoad([entry('2025-01-01', { fallbackHours: 1 })], { now: NOW })).toBeNull();
     });
 
+    it('loads runs without heart rate by pace: 1 hour at threshold pace = 100 load (#389)', () => {
+        const effort = [
+            entry('2026-06-14', { hours: 1, paceWork: 1 * 8 ** 2, paceHours: 1, fallbackHours: 1 }),
+            // Half the day's time was a walk, which has no pace load.
+            entry('2026-06-15', { hours: 2, paceWork: 1 * 4 ** 2, paceHours: 1, fallbackHours: 2 }),
+        ];
+        const result = computeTrainingLoad(effort, { thresholdMph: 8, now: NOW })!;
+        expect(result.primarySource).toBe('pace');
+        expect(result.series.slice(-2).map(p => p.load)).toEqual([100, 25 + 45]);
+        // With no threshold to compare against, it's time alone, as before.
+        const byTime = computeTrainingLoad(effort, { now: NOW })!;
+        expect(byTime.primarySource).toBe('duration');
+        expect(byTime.series.slice(-2).map(p => p.load)).toEqual([45, 90]);
+    });
+
     it('computes exact power-based load (1 hour at FTP = 100 load) and decays on rest days', () => {
         const ftp = 200;
         const result = computeTrainingLoad(

@@ -1,3 +1,6 @@
+import { computeRunInsights, metersPerBeat, type RunInsights, type RunKind } from './running';
+import type { ActivityMode } from './stats';
+
 const METERS_PER_MILE = 1609.344;
 const METERS_PER_KM = 1000;
 const METERS_TO_FEET = 3.28084;
@@ -119,8 +122,12 @@ export interface RollingWindowStat {
     prevActiveDays: number;
     avgWeightedWatts: number | null;
     prevAvgWeightedWatts: number | null;
+    // Watts per heartbeat when cycling, meters per heartbeat when running.
     avgEfficiency: number | null;
     prevAvgEfficiency: number | null;
+    // Runs only, so walks don't slow it down. Absent when cycling.
+    avgRunMph?: number | null;
+    prevAvgRunMph?: number | null;
     status: MomentumStatus;
 }
 
@@ -134,6 +141,7 @@ export interface WeeklyTrendPoint {
     rolling4wkMiles: number;
     avgWeightedWatts: number | null;
     avgEfficiency: number | null;
+    avgRunMph?: number | null;
 }
 
 export interface RecentTrends {
@@ -155,6 +163,9 @@ export interface DailyEffortEntry {
     allHrWeightedSum: number; // all rides with HR: sum(hours * avgHr)
     allHrHours: number;
     fallbackHours: number; // rides with neither power nor HR
+    // Runs with no HR, whose load comes from pace instead.
+    paceWork?: number; // sum(hours * mph^2); divide by threshold mph^2 * 100
+    paceHours?: number;
 }
 
 export interface RiderInsights {
@@ -188,6 +199,7 @@ export interface RiderInsights {
     heartRate?: HeartRateInsights;
     recentTrends?: RecentTrends;
     dailyEffort?: DailyEffortEntry[];
+    running?: RunInsights;
 }
 
 export interface InsightActivityInput {
@@ -205,6 +217,8 @@ export interface InsightActivityInput {
     avgHr?: number;
     maxHr?: number;
     sufferScore?: number;
+    kind?: RunKind; // running mode only
+    isVirtual?: boolean;
 }
 
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -247,6 +261,8 @@ interface TrendSample {
     elevFt: number;
     npWatts: number;
     ef: number;
+    runMiles: number;
+    runHours: number;
 }
 
 export function classifyMomentum(hours: number, prevHours: number): MomentumStatus {
@@ -267,6 +283,8 @@ function summarizeWindow(samples: TrendSample[], startMs: number, endMs: number)
     let npWeight = 0;
     let efSum = 0;
     let efWeight = 0;
+    let runMiles = 0;
+    let runHours = 0;
     const days = new Set<string>();
 
     for (const s of samples) {
@@ -279,6 +297,8 @@ function summarizeWindow(samples: TrendSample[], startMs: number, endMs: number)
         const w = s.hours > 0 ? s.hours : 1;
         if (s.npWatts > 0) { npSum += s.npWatts * w; npWeight += w; }
         if (s.ef > 0) { efSum += s.ef * w; efWeight += w; }
+        runMiles += s.runMiles;
+        runHours += s.runHours;
     }
 
     return {
@@ -289,10 +309,11 @@ function summarizeWindow(samples: TrendSample[], startMs: number, endMs: number)
         activeDays: days.size,
         avgWeightedWatts: npWeight > 0 ? npSum / npWeight : null,
         avgEfficiency: efWeight > 0 ? efSum / efWeight : null,
+        avgRunMph: runHours > 0 ? runMiles / runHours : null,
     };
 }
 
-function buildRollingWindow(samples: TrendSample[], todayMs: number, days: 7 | 14 | 28): RollingWindowStat {
+function buildRollingWindow(samples: TrendSample[], todayMs: number, days: 7 | 14 | 28, mode: ActivityMode): RollingWindowStat {
     const currStart = todayMs - (days - 1) * MS_PER_DAY;
     const prevEnd = currStart - MS_PER_DAY;
     const prevStart = prevEnd - (days - 1) * MS_PER_DAY;
@@ -314,11 +335,12 @@ function buildRollingWindow(samples: TrendSample[], todayMs: number, days: 7 | 1
         prevAvgWeightedWatts: prev.avgWeightedWatts,
         avgEfficiency: curr.avgEfficiency,
         prevAvgEfficiency: prev.avgEfficiency,
+        ...(mode === 'running' ? { avgRunMph: curr.avgRunMph, prevAvgRunMph: prev.avgRunMph } : {}),
         status: classifyMomentum(curr.hours, prev.hours),
     };
 }
 
-function computeRecentTrends(samples: TrendSample[], now: Date): RecentTrends {
+function computeRecentTrends(samples: TrendSample[], now: Date, mode: ActivityMode): RecentTrends {
     const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
     const thisWeek = weekStartMs(now);
 
@@ -334,6 +356,8 @@ function computeRecentTrends(samples: TrendSample[], now: Date): RecentTrends {
         npWeight: number;
         efSum: number;
         efWeight: number;
+        runMiles: number;
+        runHours: number;
     }[] = [];
     const byWeek = new Map<number, typeof rawWeeks[number]>();
 
@@ -350,6 +374,8 @@ function computeRecentTrends(samples: TrendSample[], now: Date): RecentTrends {
             npWeight: 0,
             efSum: 0,
             efWeight: 0,
+            runMiles: 0,
+            runHours: 0,
         };
         rawWeeks.push(entry);
         byWeek.set(ws, entry);
@@ -365,6 +391,8 @@ function computeRecentTrends(samples: TrendSample[], now: Date): RecentTrends {
         const w = s.hours > 0 ? s.hours : 1;
         if (s.npWatts > 0) { wk.npSum += s.npWatts * w; wk.npWeight += w; }
         if (s.ef > 0) { wk.efSum += s.ef * w; wk.efWeight += w; }
+        wk.runMiles += s.runMiles;
+        wk.runHours += s.runHours;
     }
 
     const weekly12: WeeklyTrendPoint[] = [];
@@ -386,14 +414,15 @@ function computeRecentTrends(samples: TrendSample[], now: Date): RecentTrends {
             rolling4wkMiles: sumM / 4,
             avgWeightedWatts: w.npWeight > 0 ? w.npSum / w.npWeight : null,
             avgEfficiency: w.efWeight > 0 ? w.efSum / w.efWeight : null,
+            ...(mode === 'running' ? { avgRunMph: w.runHours > 0 ? w.runMiles / w.runHours : null } : {}),
         });
     }
 
     return {
         windows: {
-            d7: buildRollingWindow(samples, todayMs, 7),
-            d14: buildRollingWindow(samples, todayMs, 14),
-            d28: buildRollingWindow(samples, todayMs, 28),
+            d7: buildRollingWindow(samples, todayMs, 7, mode),
+            d14: buildRollingWindow(samples, todayMs, 14, mode),
+            d28: buildRollingWindow(samples, todayMs, 28, mode),
         },
         weekly12,
     };
@@ -401,7 +430,8 @@ function computeRecentTrends(samples: TrendSample[], now: Date): RecentTrends {
 
 export function computeRiderInsights(
     activities: InsightActivityInput[],
-    now: Date = new Date()
+    now: Date = new Date(),
+    mode: ActivityMode = 'cycling',
 ): RiderInsights {
     let totalMiles = 0;
     let totalHours = 0;
@@ -433,12 +463,12 @@ export function computeRiderInsights(
     const activeYears = new Set<number>();
     const monthTotals = new Map<string, { hours: number; miles: number; rides: number }>();
 
-    const durationBuckets: DurationBucket[] = [
-        { key: 'short', label: '< 1h', rides: 0, hours: 0 },
-        { key: 'standard', label: '1–2h', rides: 0, hours: 0 },
-        { key: 'endurance', label: '2–4h', rides: 0, hours: 0 },
-        { key: 'epic', label: '4h+', rides: 0, hours: 0 },
-    ];
+    // Runs are far shorter than rides, so cycling's buckets would put nearly all of them in the first.
+    const [bucketLimits, bucketLabels] = mode === 'running'
+        ? [[0.5, 1, 1.5], ['< 30m', '30–60m', '1–1.5h', '1.5h+']]
+        : [[1, 2, 4], ['< 1h', '1–2h', '2–4h', '4h+']];
+    const durationBuckets: DurationBucket[] = (['short', 'standard', 'endurance', 'epic'] as const)
+        .map((key, i) => ({ key, label: bucketLabels[i], rides: 0, hours: 0 }));
 
     const dayOfWeek: DayOfWeekStat[] = DAY_LABELS.map(day => ({ day, rides: 0, hours: 0, miles: 0 }));
     const seasonalRaw = MONTH_LABELS.map(month => ({ month, totalHours: 0, totalMiles: 0, rides: 0 }));
@@ -515,10 +545,8 @@ export function computeRiderInsights(
                 longestRideHours = hours;
                 longestRideHoursActivity = toActivityRef(act);
             }
-            const bucket = hours < 1 ? durationBuckets[0]
-                : hours < 2 ? durationBuckets[1]
-                : hours < 4 ? durationBuckets[2]
-                : durationBuckets[3];
+            const limit = bucketLimits.findIndex(max => hours < max);
+            const bucket = durationBuckets[limit === -1 ? 3 : limit];
             bucket.rides += 1;
             bucket.hours += hours;
         }
@@ -616,7 +644,10 @@ export function computeRiderInsights(
         const trendNp = act.deviceWatts
             ? ((act.weightedWatts && act.weightedWatts > 0) ? act.weightedWatts : (act.avgWatts && act.avgWatts > 0 ? act.avgWatts : 0))
             : 0;
-        const trendEf = trendNp > 0 && avgHr > 0 ? trendNp / avgHr : 0;
+        const isRun = act.kind !== undefined && act.kind !== 'walk' && distM > 0 && secs > 0;
+        const trendEf = mode === 'running'
+            ? (isRun ? metersPerBeat(distM, secs, avgHr) : 0)
+            : (trendNp > 0 && avgHr > 0 ? trendNp / avgHr : 0);
         const dayMs = Date.UTC(year, monthIdx, dayOfMonth);
         trendSamples.push({
             dayMs,
@@ -627,6 +658,8 @@ export function computeRiderInsights(
             elevFt,
             npWatts: trendNp,
             ef: trendEf,
+            runMiles: isRun ? miles : 0,
+            runHours: isRun ? hours : 0,
         });
 
         if (hours > 0 && dayMs >= effortCutoffMs) {
@@ -654,6 +687,10 @@ export function computeRiderInsights(
                 entry.hrHours += hours;
             } else {
                 entry.fallbackHours += hours;
+            }
+            if (isRun && avgHr === 0) {
+                entry.paceWork = (entry.paceWork ?? 0) + hours * (miles / hours) ** 2;
+                entry.paceHours = (entry.paceHours ?? 0) + hours;
             }
             dailyEffortMap.set(dayKey, entry);
         }
@@ -821,7 +858,8 @@ export function computeRiderInsights(
         intensityBuckets,
     } : undefined;
 
-    const recentTrends = computeRecentTrends(trendSamples, now);
+    const recentTrends = computeRecentTrends(trendSamples, now, mode);
+    const running = mode === 'running' ? computeRunInsights(activities, now) : undefined;
     const dailyEffort = Array.from(dailyEffortMap.values()).sort((a, b) => a.date.localeCompare(b.date));
 
     return {
@@ -855,5 +893,6 @@ export function computeRiderInsights(
         ...(heartRate ? { heartRate } : {}),
         recentTrends,
         ...(dailyEffort.length > 0 ? { dailyEffort } : {}),
+        ...(running ? { running } : {}),
     };
 }

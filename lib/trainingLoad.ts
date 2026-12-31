@@ -32,7 +32,7 @@ export interface TrainingLoadSummary {
     prevLoad7d: number;
     load28d: number;
     zone: FormZone;
-    primarySource: 'power' | 'hr' | 'duration';
+    primarySource: 'power' | 'hr' | 'pace' | 'duration';
     hasHrFallback: boolean;
     series: TrainingLoadPoint[];
 }
@@ -41,6 +41,7 @@ export interface TrainingLoadOptions {
     ftpWatts?: number | null;
     maxHr?: number | null;
     restingHr?: number | null;
+    thresholdMph?: number | null; // running: loads runs without HR by pace
     now?: Date;
     displayDays?: number;
 }
@@ -82,6 +83,7 @@ export function computeTrainingLoad(
     const restHr = options.restingHr && options.restingHr >= 30 && options.restingHr <= 100
         ? options.restingHr
         : DEFAULT_RESTING_HR;
+    const threshold = options.thresholdMph && options.thresholdMph > 0 ? options.thresholdMph : null;
     const displayDays = options.displayDays ?? 90;
     const now = options.now ?? localToday();
 
@@ -98,6 +100,7 @@ export function computeTrainingLoad(
 
     let recentPowerHours = 0;
     let recentHrHours = 0;
+    let recentPaceHours = 0;
     let recentFallbackHours = 0;
     const recentWindowStartMs = todayUtcMs - (displayDays - 1) * DAY_MS;
 
@@ -119,9 +122,12 @@ export function computeTrainingLoad(
                 }
             } else {
                 const hrLoad = computeHrLoad(entry.allHrWeightedSum, entry.allHrHours, maxHr, restHr);
-                const fbHours = Math.max(0, entry.hours - entry.allHrHours);
-                load = hrLoad + fbHours * FALLBACK_LOAD_PER_HOUR;
+                const paceHours = threshold !== null ? entry.paceHours ?? 0 : 0;
+                const paceLoad = threshold !== null ? ((entry.paceWork ?? 0) / (threshold * threshold)) * 100 : 0;
+                const fbHours = Math.max(0, entry.hours - entry.allHrHours - paceHours);
+                load = hrLoad + paceLoad + fbHours * FALLBACK_LOAD_PER_HOUR;
                 if (ms >= recentWindowStartMs) {
+                    recentPaceHours += paceHours;
                     recentHrHours += entry.allHrHours;
                     recentFallbackHours += fbHours;
                 }
@@ -142,7 +148,7 @@ export function computeTrainingLoad(
     }
 
     const series = allPoints.slice(-displayDays);
-    const totalRecentHours = recentPowerHours + recentHrHours + recentFallbackHours;
+    const totalRecentHours = recentPowerHours + recentHrHours + recentPaceHours + recentFallbackHours;
     if (totalRecentHours <= 0) return null;
 
     const latest = allPoints[allPoints.length - 1];
@@ -151,12 +157,14 @@ export function computeTrainingLoad(
     const prevLoad7d = allPoints.slice(-14, -7).reduce((s, p) => s + p.load, 0);
     const load28d = allPoints.slice(-28).reduce((s, p) => s + p.load, 0);
 
-    const primarySource: 'power' | 'hr' | 'duration' =
+    const primarySource: TrainingLoadSummary['primarySource'] =
         ftp !== null && recentPowerHours >= recentHrHours && recentPowerHours > 0
             ? 'power'
-            : recentHrHours > 0 && maxHr !== null
+            : recentHrHours > 0 && maxHr !== null && recentHrHours >= recentPaceHours
                 ? 'hr'
-                : 'duration';
+                : recentPaceHours > 0
+                    ? 'pace'
+                    : 'duration';
 
     return {
         fitness: latest.fitness,

@@ -1,7 +1,9 @@
+import type { RunKind } from './running';
+
 export type TimelineFilter = 'all' | 'outdoor' | 'virtual';
 export type TimelineGranularity = 'year' | 'month' | 'week' | 'day';
 export type TimelinePreset = '30d' | '90d' | '12m' | 'ytd' | 'all';
-export type TimelineSort = 'date' | 'hours' | 'miles' | 'elevation' | 'power';
+export type TimelineSort = 'date' | 'hours' | 'miles' | 'elevation' | 'power' | 'pace';
 
 export interface TimelineActivity {
     id: string;
@@ -12,6 +14,7 @@ export interface TimelineActivity {
     hours: number;
     mountainBike: boolean;
     isVirtual: boolean;
+    kind?: RunKind; // running mode only
     deviceWatts?: boolean;
     avgWatts?: number;
     weightedWatts?: number;
@@ -163,6 +166,10 @@ export function sortTimelineActivities(activities: TimelineActivity[], sort: Tim
     if (sort === 'hours') return copy.sort((a, b) => b.hours - a.hours || b.date.localeCompare(a.date));
     if (sort === 'miles') return copy.sort((a, b) => b.miles - a.miles || b.date.localeCompare(a.date));
     if (sort === 'elevation') return copy.sort((a, b) => b.elevationFeet - a.elevationFeet || b.date.localeCompare(a.date));
+    if (sort === 'pace') {
+        const mph = (x: TimelineActivity) => (x.hours > 0 ? x.miles / x.hours : 0);
+        return copy.sort((a, b) => mph(b) - mph(a) || b.date.localeCompare(a.date));
+    }
     if (sort === 'power') {
         const p = (x: TimelineActivity) => (x.deviceWatts ? (x.weightedWatts || x.avgWatts || 0) : 0);
         return copy.sort((a, b) => p(b) - p(a) || b.date.localeCompare(a.date));
@@ -274,7 +281,9 @@ export function buildTimelineBuckets(
 export function summarizeTimeline(activities: TimelineActivity[]): TimelineSummary {
     let hours = 0;
     let miles = 0;
-    let hoursWithDistance = 0; // a trainer without a speed sensor records time but no miles
+    // For the average speed: a trainer without a speed sensor records time but no miles, and a walk isn't running pace.
+    let speedMiles = 0;
+    let speedHours = 0;
     let elevationFeet = 0;
     let outdoorHours = 0;
     let virtualHours = 0;
@@ -288,7 +297,7 @@ export function summarizeTimeline(activities: TimelineActivity[]): TimelineSumma
     for (const a of activities) {
         hours += a.hours;
         miles += a.miles;
-        if (a.miles > 0) hoursWithDistance += a.hours;
+        if (a.miles > 0 && a.kind !== 'walk') { speedMiles += a.miles; speedHours += a.hours; }
         elevationFeet += a.elevationFeet;
         if (a.isVirtual) virtualHours += a.hours;
         else outdoorHours += a.hours;
@@ -319,7 +328,7 @@ export function summarizeTimeline(activities: TimelineActivity[]): TimelineSumma
         miles,
         elevationFeet,
         activeDays: days.size,
-        avgSpeedMph: hoursWithDistance > 0 ? miles / hoursWithDistance : 0,
+        avgSpeedMph: speedHours > 0 ? speedMiles / speedHours : 0,
         avgWeightedWatts: npWeight > 0 ? npWeighted / npWeight : null,
         totalKj,
         avgHr: hrWeight > 0 ? hrWeighted / hrWeight : null,

@@ -1,4 +1,5 @@
 import { prisma } from './prisma';
+import type { ActivityMode } from './stats';
 
 export interface LeaderboardRow {
     name: string;
@@ -29,8 +30,9 @@ export function publicName(name: string | null): string {
     return `${parts[0]} ${[...parts[parts.length - 1]][0]}.`;
 }
 
-// Only riders who opted in. Eddington comes from the cycling stats row, which is keyed by the bare athlete id.
-export async function getLeaderboard(viewerId: string): Promise<LeaderboardRow[]> {
+// Only people who opted in, once for both modes. Cycling stats are keyed by the bare athlete id, running by a suffixed one (statsCacheKey).
+export async function getLeaderboard(viewerId: string, mode: ActivityMode = 'cycling'): Promise<LeaderboardRow[]> {
+    const running = mode === 'running';
     const [riders, exports] = await Promise.all([
         prisma.$queryRaw<RiderRow[]>`
             SELECT u.id, u.name,
@@ -40,10 +42,11 @@ export async function getLeaderboard(viewerId: string): Promise<LeaderboardRow[]
                 (s.stats #>> '{insights,eddington,elevationFeet100,value}')::int AS "eddingtonFeet100",
                 (s.stats #>> '{insights,eddington,elevationMeters100,value}')::int AS "eddingtonMeters100"
             FROM users u
-            LEFT JOIN stats_cache s ON s."athleteId" = u."athleteId"
+            LEFT JOIN stats_cache s ON s."athleteId" = u."athleteId" || ${running ? '__running' : ''}::text
             WHERE u."showOnLeaderboard"
         `,
-        prisma.exportedRoute.findMany({ where: { user: { showOnLeaderboard: true } }, select: { userId: true, polyline: true } }),
+        // Exports don't say which mode they were for, so only the cycling board counts them.
+        running ? [] : prisma.exportedRoute.findMany({ where: { user: { showOnLeaderboard: true } }, select: { userId: true, polyline: true } }),
     ]);
 
     // One route sent out as GPX, FIT and Garmin is stored three times but counts once.
@@ -53,7 +56,9 @@ export async function getLeaderboard(viewerId: string): Promise<LeaderboardRow[]
         routesByUser.set(userId, routes.add(encoded));
     }
 
-    return riders.map(({ id, name, eddingtonMiles, eddingtonKm, eddingtonMinutes, eddingtonFeet100, eddingtonMeters100 }) => ({
+    // Cyclists who never run would only be a row of dashes. The viewer stays, since their row is what shows the switch as on.
+    const shown = running ? riders.filter(r => r.eddingtonMinutes || r.id === viewerId) : riders;
+    return shown.map(({ id, name, eddingtonMiles, eddingtonKm, eddingtonMinutes, eddingtonFeet100, eddingtonMeters100 }) => ({
         name: publicName(name),
         isYou: id === viewerId,
         eddingtonMiles,
