@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React from 'react';
 import { Polyline, Marker, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 
@@ -144,20 +144,6 @@ export function HoverMarker({ point }: { point: { lat: number; lon: number } | n
         />
     );
 }
-
-export const SelectionTool: React.FC<{
-    onSelectionChange: (box: { north: number; south: number; east: number; west: number } | null) => void;
-}> = ({ onSelectionChange }) => {
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onSelectionChange(null);
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [onSelectionChange]);
-
-    return null;
-};
 
 function calculateBearing(lat1: number, lon1: number, lat2: number, lon2: number): number {
     const dLon = (lon2 - lon1) * Math.PI / 180;

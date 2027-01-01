@@ -17,8 +17,8 @@ const flatRoute: [number, number][] = [
     [-104.720, 39.030],
 ];
 
-function decode(route: [number, number, number?, number?][], name?: string) {
-    const bytes = buildFitCourse(route, name ?? 'Test Course');
+function decode(route: [number, number, number?, number?][], name?: string, mode?: 'cycling' | 'running') {
+    const bytes = buildFitCourse(route, name ?? 'Test Course', mode);
     const stream = Stream.fromBuffer(Buffer.from(bytes));
     const { messages } = new Decoder(stream).read();
     return messages as Record<string, any[]>;
@@ -100,6 +100,10 @@ describe('course message', () => {
     it('sport is cycling', () => {
         const msgs = decode(sampleRoute);
         expect(msgs.courseMesgs[0].sport).toBe('cycling');
+    });
+
+    it('sport is running in running mode (#370)', () => {
+        expect(decode(sampleRoute, undefined, 'running').courseMesgs[0].sport).toBe('running');
     });
 });
 

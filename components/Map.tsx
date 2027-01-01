@@ -15,7 +15,7 @@ import { useMapStyle } from './MapStyleContext';
 import { MapStylePicker } from './MapStylePicker';
 import { riddenColorFor, riddenPathOptionsFor, tileLayerProps, AVOID_ROAD_STYLE } from '@/lib/mapStyles';
 import { AvoidEraserOverlay } from './AvoidEraserOverlay';
-import { RouteDragLayer, HoverMarker, SelectionTool, RouteHoverTracker, EraserTool } from './map/MapTools';
+import { RouteDragLayer, HoverMarker, RouteHoverTracker, EraserTool } from './map/MapTools';
 import { loopTwinIndex } from '@/lib/pointMove';
 
 // Fix for default marker icon in Leaflet + Next.js
@@ -133,7 +133,7 @@ export interface MapProps {
     isLassoMode?: boolean;
     selectionBoxes: { north: number; south: number; east: number; west: number }[];
     selectionPolygons: [number, number][][];
-    onSelectionChange: (box: { north: number; south: number; east: number; west: number } | null) => void;
+    onSelectionChange: (box: { north: number; south: number; east: number; west: number }) => void;
     onSelectionPolygonChange?: (polygon: [number, number][] | null) => void;
     onSelectionModeChange?: (isSelectionMode: boolean) => void;
     onLassoModeChange?: (isLassoMode: boolean) => void;
@@ -642,9 +642,6 @@ const Map: React.FC<MapProps> = ({ bbox, onBBoxChange, route, hoveredPoint, stra
                 <GeolocateOnMount fallback={startPoint} />
                 <InvalidateSizeOnRoute route={route} />
                 <MapRefCapture mapRef={mapRef} onZoomChange={setZoom} />
-
-                {/* Escape key handler for selection mode */}
-                <SelectionTool onSelectionChange={onSelectionChange} />
 
                 {/* Eraser Tool */}
                 {isEraserMode && route && (

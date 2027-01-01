@@ -37,13 +37,13 @@ function makeRequest(body: any): Request {
 }
 
 // Returns the mock post spy and the captured payload after calling POST
-async function callAndCapture(route: any[], name = 'Test') {
+async function callAndCapture(route: any[], name = 'Test', activityMode?: string) {
     const mockPost = jest.fn().mockResolvedValue({});
     (GarminConnect as jest.Mock).mockImplementationOnce(() => ({
         login: jest.fn(),
         client: { post: mockPost },
     }));
-    await POST(makeRequest({ route, name, email: 'a@b.com', password: 'pw' }));
+    await POST(makeRequest({ route, name, email: 'a@b.com', password: 'pw', activityMode }));
     const [url, payload] = mockPost.mock.calls[0];
     return { url, payload, mockPost };
 }
@@ -248,6 +248,14 @@ describe('POST /api/export/garmin — course payload structure', () => {
         const route = [[-104.70, 39.02, 100], [-104.71, 39.03, 110]];
         const { payload } = await callAndCapture(route);
         expect(payload.activityTypePk).toBe(2);
+    });
+
+    it('is a running course at a running speed in running mode (#370)', async () => {
+        const route = [[-104.70, 39.02, 100], [-104.71, 39.03, 110]];
+        const ride = await callAndCapture(route), run = await callAndCapture(route, 'Test', 'running');
+        expect(run.payload.activityTypePk).toBe(1);
+        expect(ride.payload.geoPoints[1].time).toBe(20); // 100 m apart
+        expect(run.payload.geoPoints[1].time).toBe(33);
     });
 });
 

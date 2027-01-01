@@ -1,6 +1,7 @@
 import fs from 'fs';
 import type { Page } from '@playwright/test';
 import { test, expect, openApp, addPoints, routeAfter, lengthM, waypoints, CORNERS as C } from './app';
+import { Decoder, Stream } from '@garmin/fitsdk';
 import { buildFitCourse } from '../lib/fit';
 import { buildTcxCourse } from '../lib/tcx';
 
@@ -59,6 +60,17 @@ test('an exported FIT course holds the same route', async ({ page }) => {
     const { coordinates } = await response.json();
     expect(coordinates).toHaveLength(route.length);
     expect(Math.abs(lengthM(coordinates) - lengthM(route))).toBeLessThan(1);
+});
+
+test('courses exported in running mode are marked as running (#370)', async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem('activity_mode', 'running'));
+    await openApp(page);
+    await addPoints(page, [C.firstAndHelena, C.firstAndCrestline]);
+    const gpxFile = await download(page, () => page.getByRole('button', { name: 'GPX', exact: true }).click());
+    expect(gpxFile.toString()).toContain('<type>running</type>');
+    const fitFile = await download(page, () => page.getByTitle('Download FIT (Garmin native format)').click());
+    const { messages } = new Decoder(Stream.fromBuffer(fitFile)).read();
+    expect((messages as { courseMesgs: { sport: string }[] }).courseMesgs[0].sport).toBe('running');
 });
 
 test('a failed FIT download says so', async ({ page }) => {

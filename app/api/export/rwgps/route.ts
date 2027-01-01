@@ -5,10 +5,10 @@ import { z } from 'zod';
 import { sessionUserId, getRwgpsToken } from '@/lib/rwgpsToken';
 import { buildGpxCourse } from '@/lib/gpx';
 import { uploadRouteToRwgps, RwgpsRouteName } from '@/lib/rwgps';
-import { Route, parseBody } from '@/lib/validation';
+import { ActivityModeOrCycling, Route, parseBody } from '@/lib/validation';
 import { ROUTE_BODY_BYTES } from '@/lib/requestBody';
 
-const Body = z.object({ route: Route.min(2), name: RwgpsRouteName });
+const Body = z.object({ route: Route.min(2), name: RwgpsRouteName, activityMode: ActivityModeOrCycling });
 
 async function handlePOST(req: Request) {
     try {
@@ -20,9 +20,9 @@ async function handlePOST(req: Request) {
 
         const parsed = await parseBody(req, Body, ROUTE_BODY_BYTES);
         if ('error' in parsed) return parsed.error;
-        const { route, name } = parsed.data;
+        const { route, name, activityMode } = parsed.data;
 
-        const gpx = buildGpxCourse(route as [number, number, number?, number?][], name || 'StreetSweep Route');
+        const gpx = buildGpxCourse(route as [number, number, number?, number?][], name || 'StreetSweep Route', activityMode);
         const result = await uploadRouteToRwgps(accessToken, gpx, name || 'StreetSweep Route');
 
         return NextResponse.json(result);

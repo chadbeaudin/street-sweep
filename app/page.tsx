@@ -967,7 +967,7 @@ export default function Home() {
     const downloadGPX = async () => {
         if (!route) return;
         recordExport('gpx');
-        const gpx = buildGpxCourse(route, routeName);
+        const gpx = buildGpxCourse(route, routeName, activityMode);
         await shareOrDownloadGpx(gpx, 'route.gpx');
     };
 
@@ -980,7 +980,7 @@ export default function Home() {
             const res = await fetch('/api/export/fit', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ route, name: routeName }),
+                body: JSON.stringify({ route, name: routeName, activityMode }),
             });
             if (!res.ok) throw new Error('FIT export failed');
             recordExport('fit');
@@ -1014,7 +1014,7 @@ export default function Home() {
             const res = await fetch('/api/export/garmin', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ route, name, email, password }),
+                body: JSON.stringify({ route, name, email, password, activityMode }),
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Garmin upload failed');
@@ -1077,7 +1077,7 @@ export default function Home() {
             const res = await fetch('/api/rwgps/save-route', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ route, name, oldRouteId: rwgpsSourceRouteId }),
+                body: JSON.stringify({ route, name, oldRouteId: rwgpsSourceRouteId, activityMode }),
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'RideWithGPS update failed');
@@ -1124,7 +1124,7 @@ export default function Home() {
             const res = await fetch('/api/export/rwgps', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ route, name }),
+                body: JSON.stringify({ route, name, activityMode }),
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'RideWithGPS upload failed');
@@ -2875,29 +2875,22 @@ export default function Home() {
                     selectionBoxes={selectionBoxes}
                     selectionPolygons={selectionPolygons}
                     preAreaPointCount={preAreaPointCount}
-                    onSelectionChange={(box: { north: number; south: number; east: number; west: number } | null) => {
-                        if (box) {
-                            const newBoxes = [...selectionBoxesRef.current, box];
-                            selectionBoxesRef.current = newBoxes;
-                            setSelectionBoxes(newBoxes);
-                            // See the lasso handler: a prior sweep's auto-computed endpoint
-                            // is superseded by this new area rather than backtracked to.
-                            dropComputedEndpoint();
-                            showModeHint('Area added — back to Point mode');
-                            // Remember where in the point sequence this area was drawn (#52).
-                            setAreaAnchors({ ...areaAnchorsRef.current, boxes: [...areaAnchorsRef.current.boxes, pointsRef.current.length] });
-                            const snapshot = { points: [...pointsRef.current], route: [...manualRouteRef.current], selectionBoxes: newBoxes, selectionPolygons: [...selectionPolygonsRef.current], areaAnchors: areaAnchorsRef.current };
-                            const newHistory = historyRef.current.slice(0, historyIndexRef.current + 1);
-                            historyRef.current = [...newHistory, snapshot];
-                            historyIndexRef.current = historyRef.current.length - 1;
-                            setHistory(historyRef.current);
-                            setHistoryIndex(historyIndexRef.current);
-                        } else {
-                            selectionBoxesRef.current = [];
-                            setSelectionBoxes([]);
-                            setAreaAnchors({ ...areaAnchorsRef.current, boxes: [] });
-                            clearRouteIfNothingToRide();
-                        }
+                    onSelectionChange={(box: { north: number; south: number; east: number; west: number }) => {
+                        const newBoxes = [...selectionBoxesRef.current, box];
+                        selectionBoxesRef.current = newBoxes;
+                        setSelectionBoxes(newBoxes);
+                        // See the lasso handler: a prior sweep's auto-computed endpoint
+                        // is superseded by this new area rather than backtracked to.
+                        dropComputedEndpoint();
+                        showModeHint('Area added — back to Point mode');
+                        // Remember where in the point sequence this area was drawn (#52).
+                        setAreaAnchors({ ...areaAnchorsRef.current, boxes: [...areaAnchorsRef.current.boxes, pointsRef.current.length] });
+                        const snapshot = { points: [...pointsRef.current], route: [...manualRouteRef.current], selectionBoxes: newBoxes, selectionPolygons: [...selectionPolygonsRef.current], areaAnchors: areaAnchorsRef.current };
+                        const newHistory = historyRef.current.slice(0, historyIndexRef.current + 1);
+                        historyRef.current = [...newHistory, snapshot];
+                        historyIndexRef.current = historyRef.current.length - 1;
+                        setHistory(historyRef.current);
+                        setHistoryIndex(historyIndexRef.current);
                     }}
                     onSelectionPolygonChange={(polygon: [number, number][] | null) => {
                         if (polygon) {

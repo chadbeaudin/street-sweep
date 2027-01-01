@@ -18,6 +18,10 @@ describe('buildGpxCourse', () => {
         expect(gpx).toContain('<type>cycling</type>');
     });
 
+    it('tags the track as running in running mode (#370)', () => {
+        expect(buildGpxCourse(sampleRoute, 'My Route', 'running')).toContain('<type>running</type>');
+    });
+
     it('escapes < and > in route name', () => {
         const gpx = buildGpxCourse(sampleRoute, 'Route <1>');
         expect(gpx).not.toContain('<name>Route <1></name>');

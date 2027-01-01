@@ -1,12 +1,15 @@
 const FIT_EPOCH_OFFSET = 631065600;
 import { haversineM, toSemicircles } from './geometry';
 import { calculateElevationGainLoss } from './elevation';
+import type { ActivityMode } from './stats';
 
 const UINT8  = 0x02;
 const UINT16 = 0x84;
 const UINT32 = 0x86;
 const SINT32 = 0x85;
 const STRING = 0x07;
+
+const FIT_SPORT: Record<ActivityMode, number> = { running: 1, cycling: 2 };
 
 function fitNow(): number {
     return Math.floor(Date.now() / 1000) - FIT_EPOCH_OFFSET;
@@ -50,7 +53,8 @@ function def(local: number, global: number, fields: [number, number, number][]):
 
 export function buildFitCourse(
     route: [number, number, number?, number?][],
-    name = 'StreetSweep Course'
+    name = 'StreetSweep Course',
+    mode: ActivityMode = 'cycling'
 ): Uint8Array {
     const data: number[] = [];
     const ts = fitNow();
@@ -80,7 +84,7 @@ export function buildFitCourse(
     ]));
     data.push(1);
     data.push(...nameBytes);
-    u8(data, 2); // sport = cycling (2)
+    u8(data, FIT_SPORT[mode]); // sport
 
     // ── event: timer start (local 2, global 21) ──────────────────────────────
     data.push(...def(2, 21, [

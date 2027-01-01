@@ -1,6 +1,6 @@
 {
   "name": "street-sweep",
-  "version": "0.9.43",
+  "version": "0.9.44",
   "private": true,
   "scripts": {
     "dev": "next dev -p 3888",
@@ -64,6 +64,8 @@
       "postcss": "^8.5.32"
     },
     "effect": "^3.22.1",
-    "mysql2": "^3.25.0"
+    "mysql2": "^3.25.0",
+    "glob@>=10": "^15.0.14",
+    "minimatch@>=9": "^11.0.8"
   }
 }

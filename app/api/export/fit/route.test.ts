@@ -11,6 +11,7 @@ jest.mock('next/server', () => ({
     },
 }));
 
+import { Decoder, Stream } from '@garmin/fitsdk';
 import { POST } from './route';
 
 const post = (body: unknown) => POST(new Request('http://localhost/api/export/fit', { method: 'POST', body: JSON.stringify(body) }) as any) as Promise<any>;
@@ -27,6 +28,14 @@ describe('POST /api/export/fit (#193)', () => {
         expect(res.status).toBe(200);
         expect(res.headers['Content-Disposition']).toBe('attachment; filename="Hill_loop.fit"');
         expect(res.body.byteLength).toBeGreaterThan(0);
+    });
+
+    it('marks the course with the chosen activity, and as cycling when none is sent (#370)', async () => {
+        const sport = async (body: object) => (new Decoder(Stream.fromBuffer((await post({ route: ROUTE, ...body })).body)).read().messages as any).courseMesgs[0].sport;
+        expect(await sport({ activityMode: 'running' })).toBe('running');
+        expect(await sport({ activityMode: 'cycling' })).toBe('cycling');
+        expect(await sport({})).toBe('cycling');
+        expect((await post({ route: ROUTE, activityMode: 'swimming' })).status).toBe(400);
     });
 
     it('rejects a malformed, too short or oversized route', async () => {
