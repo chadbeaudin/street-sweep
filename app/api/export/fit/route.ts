@@ -4,18 +4,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { errorResponse } from '@/lib/apiErrors';
 import { z } from 'zod';
 import { buildFitCourse } from '@/lib/fit';
-import { Route, parseBody } from '@/lib/validation';
+import { ActivityModeOrCycling, Route, parseBody } from '@/lib/validation';
 import { ROUTE_BODY_BYTES } from '@/lib/requestBody';
 
-const Body = z.object({ route: Route.min(2), name: z.string().max(200).optional().nullable() });
+const Body = z.object({ route: Route.min(2), name: z.string().max(200).optional().nullable(), activityMode: ActivityModeOrCycling });
 
 async function handlePOST(req: NextRequest) {
     try {
         const parsed = await parseBody(req, Body, ROUTE_BODY_BYTES);
         if ('error' in parsed) return parsed.error;
-        const { route, name } = parsed.data;
+        const { route, name, activityMode } = parsed.data;
 
-        const fitBytes = buildFitCourse(route as [number, number, number?, number?][], name ?? 'StreetSweep Course');
+        const fitBytes = buildFitCourse(route as [number, number, number?, number?][], name ?? 'StreetSweep Course', activityMode);
 
         const fitBuffer = Buffer.from(fitBytes);
 

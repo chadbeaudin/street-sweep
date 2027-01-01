@@ -1,3 +1,5 @@
+import type { ActivityMode } from './stats';
+
 export type GpxCoord = [number, number] | [number, number, number]; // [lon, lat] | [lon, lat, ele]
 
 function extractAttr(attrs: string, name: string): string | null {
@@ -84,7 +86,8 @@ function escapeXml(str: string): string {
 
 export function buildGpxCourse(
     route: [number, number, number?, number?][],
-    name = 'StreetSweep Course'
+    name = 'StreetSweep Course',
+    mode: ActivityMode = 'cycling'
 ): string {
     const safeName = escapeXml(name);
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -94,7 +97,7 @@ export function buildGpxCourse(
   </metadata>
   <trk>
     <name>${safeName}</name>
-    <type>cycling</type>
+    <type>${mode}</type>
     <trkseg>
 ${route.map(pt => `      <trkpt lat="${pt[1]}" lon="${pt[0]}">${pt[2] != null && Number.isFinite(pt[2]) ? `\n        <ele>${pt[2]}</ele>` : ''}
       </trkpt>`).join('\n')}

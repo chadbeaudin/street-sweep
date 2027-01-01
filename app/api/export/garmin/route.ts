@@ -7,14 +7,21 @@ import { authOptions } from '@/lib/auth';
 import { haversineM } from '@/lib/geometry';
 import { calculateElevationGainLoss } from '@/lib/elevation';
 import { z } from 'zod';
-import { Route, parseBody } from '@/lib/validation';
+import { ActivityModeOrCycling, Route, parseBody } from '@/lib/validation';
 import { ROUTE_BODY_BYTES } from '@/lib/requestBody';
+
+// Garmin's activity type ids, and a typical speed (m/s) for the course's times.
+const GARMIN_COURSE = {
+    running: { activityTypePk: 1, speed: 3 },
+    cycling: { activityTypePk: 2, speed: 5 },
+};
 
 const Body = z.object({
     route: Route.min(1),
     name: z.string().max(200).optional().nullable(),
     email: z.string().min(1).max(320),
     password: z.string().min(1).max(500),
+    activityMode: ActivityModeOrCycling,
 });
 
 async function handlePOST(req: Request) {
@@ -27,7 +34,7 @@ async function handlePOST(req: Request) {
 
         const parsed = await parseBody(req, Body, ROUTE_BODY_BYTES);
         if ('error' in parsed) return parsed.error;
-        const { route, name, email, password } = parsed.data;
+        const { route, name, email, password, activityMode } = parsed.data;
 
         const GCClient = new GarminConnect({ username: email, password });
         try {
@@ -41,14 +48,14 @@ async function handlePOST(req: Request) {
         let totalTime = 0;
         // The same noise filter as the page and the FIT file: summing every tiny rise overstates the climb.
         const { gain: totalAscent, loss: totalDescent } = calculateElevationGainLoss(route.map(pt => pt[2] ?? 0), 4.5);
-        const MOCK_SPEED = 5;
+        const { activityTypePk, speed } = GARMIN_COURSE[activityMode];
 
         const geoPoints = route.map((pt: any, i: number) => {
             if (i > 0) {
                 const p1 = route[i - 1];
                 const d = haversineM(p1[1], p1[0], pt[1], pt[0]);
                 totalDist += d;
-                totalTime += Math.max(1, Math.round(d / MOCK_SPEED));
+                totalTime += Math.max(1, Math.round(d / speed));
             }
             return {
                 latitude: pt[1],
@@ -61,7 +68,7 @@ async function handlePOST(req: Request) {
 
         const coursePayload = {
             courseName: name || 'StreetSweep Route',
-            activityTypePk: 2,
+            activityTypePk,
             rulePK: 2,
             sourceTypeId: 2,
             totalAscent: totalAscent,

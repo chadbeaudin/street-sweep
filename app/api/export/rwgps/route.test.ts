@@ -58,4 +58,12 @@ describe('POST /api/export/rwgps (#190)', () => {
         expect(res._data).toEqual({ routeId: 7, routeUrl: 'u' });
         expect(uploadRouteToRwgps).toHaveBeenCalledWith('tok', expect.stringContaining('<name>Loop</name>'), 'Loop');
     });
+
+    it('marks the uploaded route with the chosen activity (#370)', async () => {
+        (uploadRouteToRwgps as jest.Mock).mockResolvedValue({ routeId: 7, routeUrl: 'u' });
+        await post({ ...body, activityMode: 'running' });
+        await post(body);
+        const types = (uploadRouteToRwgps as jest.Mock).mock.calls.map(([, gpx]) => /<type>(.*)<\/type>/.exec(gpx)![1]);
+        expect(types).toEqual(['running', 'cycling']);
+    });
 });

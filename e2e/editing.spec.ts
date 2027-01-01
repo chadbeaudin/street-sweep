@@ -1,4 +1,4 @@
-import { test, expect, openApp, addPoints, clickMap, deleteWaypoint, waypoints, routeAfter, lengthM, distanceTo, dragMap, between, CORNERS as C } from './app';
+import { test, expect, openApp, addPoints, clickMap, deleteWaypoint, waypoints, routeAfter, lengthM, distanceTo, dragMap, drawBox, pixelOf, rect, between, CORNERS as C } from './app';
 
 const routeStats = 'text=/^miles$/i';
 
@@ -77,6 +77,33 @@ test('a click in Area mode does not add an area too small to see', async ({ page
     await clickMap(page, C.pacificAndMagnolia);
     await page.waitForTimeout(300);
     await expect(page.getByTitle('Clear selection area')).toHaveCount(0);
+});
+
+test('Escape leaves drawn areas alone, in a dialog and while drawing another (#373)', async ({ page }) => {
+    const clearAreas = page.getByTitle('Clear selection area');
+    await routeAfter(page, () => drawBox(page, rect(47.6566, -117.3835, 47.6549, -117.3790)));
+    await expect(clearAreas).toBeVisible();
+    await page.getByTitle('Preferences').first().click();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    await expect(clearAreas).toBeVisible();
+    await page.getByRole('heading', { name: 'Preferences' }).locator('..').getByRole('button').click();
+
+    await page.getByTitle('Area Selection (A)').click();
+    const from = await pixelOf(page, C.firstAndHelena), to = await pixelOf(page, C.pacificAndMagnolia);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 5 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    await expect(clearAreas).toBeVisible();
+    await expect(page.locator(routeStats)).toBeVisible();
+
+    await clearAreas.click();
+    await expect(clearAreas).toHaveCount(0);
+    await page.getByRole('button', { name: 'Undo' }).first().click();
+    await expect(clearAreas).toBeVisible();
 });
 
 test('importing a route replaces a lasso drawn before it', async ({ page }) => {

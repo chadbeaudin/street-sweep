@@ -53,4 +53,12 @@ describe('POST /api/rwgps/save-route (#190)', () => {
         (deleteRwgpsRoute as jest.Mock).mockRejectedValue(new Error('nope'));
         expect((await post(body) as any)._data.routeId).toBe(8);
     });
+
+    it('marks the uploaded route with the chosen activity (#370)', async () => {
+        (uploadRouteToRwgps as jest.Mock).mockResolvedValue({ routeId: 7, routeUrl: 'u' });
+        await post({ ...body, activityMode: 'running' });
+        await post(body);
+        const types = (uploadRouteToRwgps as jest.Mock).mock.calls.map(([, gpx]) => /<type>(.*)<\/type>/.exec(gpx)![1]);
+        expect(types).toEqual(['running', 'cycling']);
+    });
 });

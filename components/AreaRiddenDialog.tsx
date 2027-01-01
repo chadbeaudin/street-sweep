@@ -6,12 +6,10 @@ import { Check } from 'lucide-react';
 export function AreaRiddenDialog({ onClose }: { onClose: () => void }) {
     useEffect(() => {
         const close = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
-            e.stopPropagation(); // on the map, Escape clears the area
-            onClose();
+            if (e.key === 'Escape') onClose();
         };
-        window.addEventListener('keydown', close, true);
-        return () => window.removeEventListener('keydown', close, true);
+        window.addEventListener('keydown', close);
+        return () => window.removeEventListener('keydown', close);
     }, [onClose]);
 
     return (

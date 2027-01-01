@@ -13,6 +13,9 @@ import { BodyTooLargeError, DEFAULT_BODY_BYTES, withRequestBody } from './reques
 // or handed to the routing engine), not to constrain legitimate usage --
 // real routes/activities/imports never come remotely close to these sizes.
 
+// Pages opened before running mode sent this leave it out.
+export const ActivityModeOrCycling = z.enum(['cycling', 'running']).default('cycling');
+
 export const LatLon = z.object({
     lat: z.number().finite().min(-90).max(90),
     lon: z.number().finite().min(-180).max(180),
