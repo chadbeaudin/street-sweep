@@ -46,7 +46,7 @@ export function ridesAlong(streets: string[]): ReturnType<typeof fixtureRides> {
     }).map((ride, i) => ({ id: 1000 + i, ...ride }));
 }
 
-// Enough of a stats payload for the Stats panel to render; the Eddington numbers are what the leaderboard reads.
+// Enough of a stats payload for the Stats panel to render.
 export function seededStats() {
     const e = (value: number) => ({ value, nextTarget: value + 1, daysNeeded: 1 });
     return {

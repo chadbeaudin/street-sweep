@@ -10,7 +10,6 @@ import { parseBody } from '@/lib/validation';
 
 const AccountPatchBody = z.object({
     creditRoutesOnStrava: z.boolean(),
-    showOnLeaderboard: z.boolean(),
 }).partial();
 
 async function sessionUserId(): Promise<string | undefined> {

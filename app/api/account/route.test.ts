@@ -103,12 +103,10 @@ describe('PATCH /api/account', () => {
         expect(res._data).toEqual({ creditRoutesOnStrava: false });
     });
 
-    it('changes leaderboard visibility without touching the credit setting (#334)', async () => {
+    it('ignores settings it does not offer, such as the removed leaderboard opt-in (#394)', async () => {
         mockedSession.mockResolvedValue({ user: { id: 'user-1' } });
-        const res = await patch({ showOnLeaderboard: true, isAdmin: true }) as unknown as { _data: unknown };
-
-        expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'user-1' }, data: { showOnLeaderboard: true } });
-        expect(res._data).toEqual({ showOnLeaderboard: true });
+        await patch({ creditRoutesOnStrava: true, showOnLeaderboard: true, isAdmin: true });
+        expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'user-1' }, data: { creditRoutesOnStrava: true } });
     });
 
     it('rejects a non-boolean value', async () => {

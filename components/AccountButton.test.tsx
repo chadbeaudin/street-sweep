@@ -48,13 +48,6 @@ describe('AccountButton (#126)', () => {
         expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument();
     });
 
-    it('no longer lists the leaderboard, which moved to Stats (#337)', () => {
-        mockUseSession.mockReturnValue({ data: { user: { name: 'Rider' } }, status: 'authenticated' });
-        render(<AccountButton />);
-        fireEvent.click(screen.getByText('Rider'));
-        expect(screen.queryByText('Leaderboard')).not.toBeInTheDocument();
-    });
-
     it('clears the account data from this browser when signing out', () => {
         mockUseSession.mockReturnValue({ data: { user: { name: 'Rider' } }, status: 'authenticated' });
         render(<AccountButton />);

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import {
     Clock, Route, Mountain, Award, Flame, Compass, TrendingUp, TrendingDown,
     Zap, Calendar, Globe, Map as MapIcon, Landmark, Building2, MapPin,
-    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale, Info, Trophy, Footprints,
+    ChevronDown, ChevronRight, X, Loader2, Gauge, Timer, Bike, Heart, Activity, Scale, Info, Footprints,
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useUnits } from './UnitsContext';
@@ -13,7 +13,6 @@ import { StatsBarChart } from './StatsBarChart';
 import { StatsTimelinePanel, type RangeStep } from './StatsTimelinePanel';
 import { formatShortRange, monthRange } from '@/lib/statsTimeline';
 import { RecentTrendCard } from './RecentTrendCard';
-import { LeaderboardPanel } from './LeaderboardPanel';
 import { TrainingLoadCard } from './TrainingLoadCard';
 import { ActivityLink } from './ActivityLink';
 import { RunningPaceCard } from './RunningPaceCard';
@@ -81,7 +80,7 @@ interface StatsInsightsPanelProps {
     onSelectYear: (year: number) => void;
 }
 
-type InsightsTab = 'overview' | 'effort' | 'timeline' | 'exploration' | 'leaderboard';
+type InsightsTab = 'overview' | 'effort' | 'timeline' | 'exploration';
 type GeoKey = 'countries' | 'states' | 'counties' | 'cities';
 interface DrillStep { level: GeoKey; label: string; country?: string; state?: string; county?: string }
 
@@ -282,7 +281,6 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
         { id: 'effort', label: isRunning ? 'Time & Effort' : 'Saddle & Effort', Icon: Clock },
         { id: 'timeline', label: 'Timeline', Icon: Calendar },
         { id: 'exploration', label: 'Exploration', Icon: Compass },
-        { id: 'leaderboard', label: 'Leaderboard', Icon: Trophy },
     ];
 
     const years = (() => {
@@ -1321,7 +1319,6 @@ export function StatsInsightsPanel({ stats, ftpReadings, biometrics, canEditBiom
                 />
             )}
 
-            {tab === 'leaderboard' && <LeaderboardPanel activityMode={activityMode} />}
 
             {/* ================= EXPLORATION TAB ================= */}
             {tab === 'exploration' && (
