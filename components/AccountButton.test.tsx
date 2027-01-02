@@ -22,7 +22,7 @@ describe('AccountButton (#126)', () => {
     it('offers a single Strava sign-in when signed out', () => {
         mockUseSession.mockReturnValue({ data: null, status: 'unauthenticated' });
         render(<AccountButton />);
-        fireEvent.click(screen.getByRole('button', { name: 'Sign in with Strava' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Connect with Strava' }));
         expect(mockSignIn).toHaveBeenCalledWith('strava');
         expect(screen.getAllByRole('button')).toHaveLength(1);
     });
@@ -30,7 +30,7 @@ describe('AccountButton (#126)', () => {
     it('shows the account menu instead when signed in', () => {
         mockUseSession.mockReturnValue({ data: { user: { name: 'Rider' } }, status: 'authenticated' });
         render(<AccountButton />);
-        expect(screen.queryByText('Sign in with Strava')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Connect with Strava' })).not.toBeInTheDocument();
         expect(screen.getByText('Rider')).toBeInTheDocument();
     });
 

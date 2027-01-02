@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { useSession, signIn } from 'next-auth/react';
-import { LogIn, LogOut } from 'lucide-react';
+import { useSession } from 'next-auth/react';
+import { LogOut } from 'lucide-react';
 import { signOutAndClear } from '@/lib/accountData';
 import { DeleteAccountDialog } from './DeleteAccountDialog';
+import { ConnectWithStravaButton } from './ConnectWithStravaButton';
 import { StravaCreditToggle } from './StravaCreditToggle';
 
 // Purely presentational auth control (#87 foundation) -- signing in/out works
@@ -70,14 +71,5 @@ export function AccountButton() {
     }
 
     // Strava is the only sign-in (#126): signing in is also what connects Strava.
-    return (
-        <button
-            onClick={() => signIn('strava')}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 transition-all hover:border-gray-400 shadow-sm"
-            title="Sign in with Strava"
-        >
-            <LogIn className="w-4 h-4" />
-            Sign in with Strava
-        </button>
-    );
+    return <ConnectWithStravaButton />;
 }

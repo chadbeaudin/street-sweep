@@ -4,8 +4,8 @@ import { DEFAULT_AVOID_STRENGTH, DEFAULT_PREFER_STRENGTH } from '@/lib/markedRoa
 import { joinContiguousSegments } from '@/lib/joinContiguousSegments';
 import dynamic from 'next/dynamic';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { signIn } from 'next-auth/react';
-import { Loader2, Undo2, Redo2, Settings2, ChevronDown, Eraser, Settings, BarChart3, Home as HomeIcon, X, Menu, MoreVertical, Download, Sparkles, ThumbsUp, Bike, Footprints } from 'lucide-react';
+import { Loader2, Undo2, Redo2, Settings2, ChevronDown, Eraser, BarChart3, Home as HomeIcon, X, Menu, MoreVertical, Download, Sparkles, ThumbsUp, Bike, Footprints } from 'lucide-react';
+import { ConnectWithStravaButton } from '@/components/ConnectWithStravaButton';
 import { AccountButton } from '@/components/AccountButton';
 import { shouldShowStatsButton } from '@/lib/stats';
 import { boundsOf, placeSuggestedRoute, suggestTargetMessage } from '@/lib/suggestRoute';
@@ -2447,12 +2447,9 @@ export default function Home() {
                                             </button>
                                         </>
                                     ) : (
-                                        <button
-                                            onClick={() => { signIn('strava'); setShowMobileMenu(false); }}
-                                            className="w-full text-left px-4 py-2.5 min-h-[44px] text-sm text-gray-700 hover:bg-gray-100 flex items-center border-b border-gray-100"
-                                        >
-                                            Sign in with Strava
-                                        </button>
+                                        <div className="px-4 py-2.5 border-b border-gray-100">
+                                            <ConnectWithStravaButton onClick={() => setShowMobileMenu(false)} />
+                                        </div>
                                     )}
                                     <button
                                         onClick={() => { setShowRwgpsSettings(true); setShowMobileMenu(false); }}
@@ -2679,20 +2676,16 @@ export default function Home() {
                             <div className="text-gray-600 mb-8 font-medium leading-relaxed space-y-4 text-left">
                                 <p>
                                     <strong>Street Sweep</strong> helps cyclists, runners, and hikers explore new areas they have not previously traveled.
-                                    Sign in with Strava to import all your activities, which will be displayed on a single map.
+                                    Connect with Strava to import all your activities, which will be displayed on a single map.
                                     StreetSweep will then help you generate optimized routes, previously untraveled by you, with minimal backtracking.
                                 </p>
                                 <p className="text-indigo-600 text-sm italic">
-                                    To get started, sign in with Strava. Your account keeps your rides synced on every device.
+                                    To get started, connect with Strava. Your account keeps your rides synced on every device.
                                 </p>
                             </div>
-                            <button
-                                onClick={() => signIn('strava')}
-                                className="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-[#FC4C02] text-white rounded-xl text-sm font-bold hover:bg-[#e34402] transition-colors shadow-md shadow-orange-200"
-                            >
-                                <Settings className="w-4 h-4" />
-                                Sign in with Strava
-                            </button>
+                            <div className="flex justify-center">
+                                <ConnectWithStravaButton />
+                            </div>
                         </div>
                     </div>
                 )}
