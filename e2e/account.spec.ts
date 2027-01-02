@@ -5,7 +5,7 @@ import { fixtureRides, giveReplacedToken, outdateStats } from './seed';
 test('signed out: a rider is asked to sign in, and nothing about anyone is shown', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByText('Welcome to StreetSweep')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Sign in with Strava' }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Connect with Strava' }).first()).toBeVisible();
     await expect(page.getByTitle('View coverage stats')).toHaveCount(0);
 });
 
@@ -14,7 +14,7 @@ test('signing out clears the rider\'s rides, roads and start point', async ({ pa
     await page.evaluate(() => localStorage.setItem('streetsweep_start', JSON.stringify({ lat: 47.6562, lon: -117.3872, label: 'Home' })));
     await page.getByTitle(`Signed in as ${rider.name}`).click();
     await page.getByRole('button', { name: /sign out/i }).click();
-    await expect(page.getByTitle('Sign in with Strava')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Connect with Strava' }).first()).toBeVisible();
     await expect(page.getByTitle('View coverage stats')).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem('streetsweep_start'))).toBeNull();
     expect((await page.request.post('/api/stats', { data: {} })).status()).toBe(401);
