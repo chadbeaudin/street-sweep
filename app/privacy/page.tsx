@@ -8,7 +8,7 @@ export default function PrivacyPolicyPage() {
     return (
         <main className="max-w-3xl mx-auto px-6 py-12 text-gray-800">
             <h1 className="text-3xl font-bold mb-2">Privacy Policy</h1>
-            <p className="text-sm text-gray-500 mb-8">Last updated: December 28, 2026</p>
+            <p className="text-sm text-gray-500 mb-8">Last updated: January 1, 2027</p>
 
             <p className="mb-6">
                 StreetSweep (&quot;we&quot;, &quot;us&quot;) helps cyclists and runners find and route streets
@@ -45,41 +45,19 @@ export default function PrivacyPolicyPage() {
                 <li>To generate street-coverage routes and maps for your account.</li>
                 <li>To keep your connected accounts (Strava, Ride with GPS) linked.</li>
                 <li>To save and let you retrieve your generated routes and collections.</li>
-                <li>
-                    To show you on the leaderboard, only if you turn on &quot;Show me on the
-                    leaderboard&quot;.
-                </li>
             </ul>
             <p className="mb-6">
                 We do not sell your personal information, and we do not use your GPS or
                 activity data for advertising.
             </p>
 
-            <h2 className="text-xl font-semibold mt-8 mb-2">Your Data Is Private Unless You Join the Leaderboard</h2>
+            <h2 className="text-xl font-semibold mt-8 mb-2">Your Data Is Private</h2>
             <p className="mb-6">
                 Your account, activity, and route data are private to your account.
                 Other StreetSweep users cannot see or access your GPS traces, ridden
                 streets, saved routes, or collections. StreetSweep staff do not access
                 individual user data except as needed to operate the Service (e.g.
                 debugging an error you report) or where required by law.
-            </p>
-            <p className="mb-2">
-                The one exception is the leaderboard, which is optional and off by default.
-                If you turn on &quot;Show me on the leaderboard&quot;, everyone signed in to
-                StreetSweep can see:
-            </p>
-            <ul className="list-disc pl-6 space-y-2 mb-4">
-                <li>your first name and last initial;</li>
-                <li>
-                    your cycling Eddington numbers for distance, minutes of moving time and
-                    elevation gained, which we calculate from your Strava activities; and
-                </li>
-                <li>how many routes you have exported from StreetSweep.</li>
-            </ul>
-            <p className="mb-6">
-                The leaderboard never shows your activities, GPS traces, routes, locations,
-                or heart rate, power, or weight. You can turn it off in the leaderboard at any
-                time, which removes you from it right away.
             </p>
 
             <h2 className="text-xl font-semibold mt-8 mb-2">Third-Party Services</h2>

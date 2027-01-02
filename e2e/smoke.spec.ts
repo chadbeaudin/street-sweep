@@ -1,7 +1,6 @@
 import fs from 'fs';
 import { test, expect } from '@playwright/test';
 import { haversineM } from '../lib/geometry';
-import { test as own, openApp } from './app';
 import { E2E_BASE_URL, E2E_ENV, E2E_LIVE, E2E_MAP_CENTER, E2E_SESSION_TOKEN } from './env';
 
 // Covers both clicks (about 500 m either side of the centre) plus room for the route to wander.
@@ -20,30 +19,6 @@ test('the live street and elevation services answer', async ({ request }) => {
     const elevation = await request.get(`${E2E_ENV.OPEN_TOPO_URL}/v1/copernicus90?locations=${latitude},${longitude}`);
     expect(elevation.status()).toBe(200);
     expect((await elevation.json()).results[0].elevation).toBeGreaterThan(0);
-});
-
-own('a rider joins and leaves the leaderboard (#334)', async ({ page, rider }) => {
-    void rider;
-    await openApp(page);
-    await page.getByTitle('View coverage stats').click();
-    await page.getByRole('tab', { name: 'Leaderboard' }).click();
-
-    const you = page.getByRole('row', { name: /Test R\. \(you\)/ });
-    const visible = page.getByRole('switch', { name: 'Show me on the leaderboard' });
-    await expect(visible).toHaveAttribute('aria-checked', 'false');
-    await expect(you).toHaveCount(0);
-
-    // The same route exported twice counts once.
-    for (const format of ['gpx', 'fit']) {
-        const res = await page.request.post('/api/exported-routes', { data: { route: [[-117.4, 47.6], [-117.4, 47.7]], format } });
-        expect(await res.json()).toEqual({ recorded: true });
-    }
-    await visible.click();
-    await expect(you.getByRole('cell')).toHaveText([/^\d+$/, 'Test R. (you)', '42', '75', '3', '1']);
-
-    await visible.click();
-    await expect(visible).toHaveAttribute('aria-checked', 'false');
-    await expect(you).toHaveCount(0);
 });
 
 test('a signed-in rider sees their rides, routes between two points and exports a GPX', async ({ page, context }) => {

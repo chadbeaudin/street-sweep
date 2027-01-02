@@ -68,9 +68,9 @@ for (const [method, path, data] of [
     ['POST', '/api/stats/range', { startDate: '2026-01-01', endDate: '2026-12-31' }], ['POST', '/api/ftp', {}],
     ['POST', '/api/ridden-roads', { bbox: { south: 47.65, north: 47.66, west: -117.39, east: -117.38 } }],
     ['POST', '/api/suggest', { start: { lat: 47.655, lon: -117.385 } }], ['POST', '/api/suggest/target', {}],
-    ['GET', '/api/account', undefined], ['PATCH', '/api/account', { showOnLeaderboard: true }], ['DELETE', '/api/account', undefined],
+    ['GET', '/api/account', undefined], ['PATCH', '/api/account', { creditRoutesOnStrava: true }], ['DELETE', '/api/account', undefined],
     ['GET', '/api/biometrics', undefined], ['PATCH', '/api/biometrics', { weightKg: 70 }], ['POST', '/api/biometrics', { action: 'sync' }],
-    ['GET', '/api/avoided-roads', undefined], ['PUT', '/api/preferred-roads', { roads: [] }], ['GET', '/api/leaderboard', undefined],
+    ['GET', '/api/avoided-roads', undefined], ['PUT', '/api/preferred-roads', { roads: [] }],
     ['POST', '/api/export/garmin', { route: [[-117, 47]], email: 'a@b.c', password: 'x' }],
 ] as const) {
     test(`signed out, ${method} ${path} is refused`, async ({ page }) => {

@@ -79,11 +79,11 @@ describe('signOutAndClear', () => {
 
     it('clears the stats saved for offline (#352)', async () => {
         await saveResponse('stats:cycling', { totalActivities: 3 });
-        await saveResponse('leaderboard', { ok: true });
+        await saveResponse('stats:running', { ok: true });
         expect((await getSavedResponse('stats:cycling'))?.data).toEqual({ totalActivities: 3 });
         await signOutAndClear();
         expect(await getSavedResponse('stats:cycling')).toBeNull();
-        expect(await getSavedResponse('leaderboard')).toBeNull();
+        expect(await getSavedResponse('stats:running')).toBeNull();
         expect((await getCachedRoads(riderA))).toBeNull();
     });
 

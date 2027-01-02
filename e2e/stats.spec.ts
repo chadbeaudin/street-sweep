@@ -8,7 +8,8 @@ test('every stats tab opens without an error', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.getByTitle('View coverage stats').click();
-    for (const name of ['Overview', 'Saddle & Effort', 'Timeline', 'Exploration', 'Leaderboard']) {
+    await expect(page.getByRole('tab')).toHaveCount(4);
+    for (const name of ['Overview', 'Saddle & Effort', 'Timeline', 'Exploration']) {
         await page.getByRole('tab', { name }).click();
         await expect(page.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
     }
@@ -54,7 +55,7 @@ test('manual weight is saved and converted', async ({ page }) => {
     expect((await page.request.patch('/api/biometrics', { data: { weightKg: 5 } })).status()).toBe(400);
 });
 
-test('running mode has its own stats: pace, race times, efficiency and the leaderboard (#389)', async ({ page, rider }) => {
+test('running mode has its own stats: pace, race times and efficiency (#389)', async ({ page, rider }) => {
     test.setTimeout(120_000);
     await seedRuns(rider);
     const stats = async () => (await page.request.post('/api/stats', { data: { activityMode: 'running' } })).json();
@@ -85,12 +86,4 @@ test('running mode has its own stats: pace, race times, efficiency and the leade
     await expect(page.getByRole('row').filter({ hasText: 'Easy five' })).toContainText('9:00 /mi');
     await page.getByLabel('Sort activities').selectOption('pace');
     await expect(page.getByTitle('View on Strava').first()).toHaveText('Parkrun');
-
-    // One switch covers both boards.
-    await page.getByRole('tab', { name: 'Leaderboard' }).click();
-    await page.getByRole('switch', { name: 'Show me on the leaderboard' }).click();
-    await expect(page.getByRole('row').filter({ hasText: '(you)' })).toBeVisible();
-    const you = async (query: string) => (await (await page.request.get(`/api/leaderboard${query}`)).json()).rows.find((r: { isYou: boolean }) => r.isYou);
-    expect((await you('')).eddingtonMiles).toBe(42);
-    expect((await you('?activityMode=running')).eddingtonMiles).toBeGreaterThan(2);
 });
