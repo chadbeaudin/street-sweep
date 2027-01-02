@@ -54,7 +54,9 @@ test('a signed-in rider sees their rides, routes between two points and exports 
     await page.getByRole('button', { name: 'GPX', exact: true }).click();
     const gpx = fs.readFileSync(await (await download).path(), 'utf8');
     const points = [...gpx.matchAll(/<trkpt lat="([-\d.]+)" lon="([-\d.]+)"/g)].map(m => ({ lat: Number(m[1]), lon: Number(m[2]) }));
-    expect(points.length).toBeGreaterThan(10);
+    // Not a point count: a zoom click can be missed, which changes how far apart the two points land.
+    const meters = points.slice(1).reduce((sum, p, i) => sum + haversineM(points[i].lat, points[i].lon, p.lat, p.lon), 0);
+    expect(meters).toBeGreaterThan(400);
     for (const p of points) {
         expect(haversineM(p.lat, p.lon, E2E_MAP_CENTER.latitude, E2E_MAP_CENTER.longitude)).toBeLessThan(MAX_ROUTE_RADIUS_M);
     }
